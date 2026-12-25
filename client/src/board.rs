@@ -12,6 +12,8 @@ pub type Id = [u8; 32];
 pub struct Board {
     /// Shown as the heading.
     pub name: String,
+    /// Shown at the bottom of every page.
+    pub motto: String,
     pub tag: String,
     pub admin: [u8; 32],
     pub issuer: IssuerCert,

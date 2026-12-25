@@ -1,4 +1,4 @@
-import { expect, inside, test, url } from "./board";
+import { expect, inside, motto, test, url } from "./board";
 
 const novels = "Reading thread: long novels";
 const maps = "Maps drawn by hand";
@@ -138,4 +138,17 @@ test("a web address opens in a new tab that cannot reach back", async ({ app }) 
   await expect(link).toHaveAttribute("href", "https://example.org/a?b=1&c=2");
   await expect(link).toHaveAttribute("target", "_blank");
   await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+});
+
+test("every page ends with the motto and a link to the source", async ({ page, app }) => {
+  // Nothing leaves this computer.
+  const source = "https://github.com/ofansifkapital/freechan";
+  await page.context().route(`${source}**`, (route) => route.fulfill({ body: "the source" }));
+  for (const place of ["", "#/nothing", await app.locator("h2 a").first().getAttribute("href")]) {
+    await page.goto(url + place);
+    await expect(app.locator("footer p").last()).toHaveText(motto);
+    const tab = page.waitForEvent("popup");
+    await app.locator("footer").getByRole("link", { name: "freechan" }).click();
+    await expect(await tab).toHaveURL(source);
+  }
 });

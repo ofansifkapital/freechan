@@ -36,7 +36,7 @@ fn App() -> Element {
 
 #[component]
 fn Page(board: Board) -> Element {
-    let name = board.name.clone();
+    let (name, motto) = (board.name.clone(), board.motto.clone());
     let shown = Shown::new();
     let reader = use_coroutine(move |wanted| reader::follow(board.clone(), wanted, shown));
     let route = place::follow(shown, reader);
@@ -75,7 +75,14 @@ fn Page(board: Board) -> Element {
         }
         main {
             {page}
-            footer { "an instance of freechan, free software" }
+            footer {
+                p {
+                    "an instance of "
+                    Web { address: "https://github.com/ofansifkapital/freechan", "freechan" }
+                    ", free software"
+                }
+                p { "{motto}" }
+            }
         }
     }
 }
@@ -96,6 +103,14 @@ fn Note(text: String) -> Element {
 fn Go(to: Route, #[props(default)] class: String, children: Element) -> Element {
     rsx! {
         a { class, href: "{to}", "data-freenet-no-intercept": "true", {children} }
+    }
+}
+
+/// A link that leaves the board. It opens in a new tab, which cannot reach back.
+#[component]
+fn Web(address: String, children: Element) -> Element {
+    rsx! {
+        a { href: "{address}", target: "_blank", rel: "noopener noreferrer", {children} }
     }
 }
 

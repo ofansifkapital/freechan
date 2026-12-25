@@ -1,6 +1,6 @@
 //! The page of a thread.
 
-use crate::{image::Image, Go, Heading, Note, Tags, Time};
+use crate::{image::Image, Go, Heading, Note, Tags, Time, Web};
 use dioxus::prelude::*;
 use freechan_client::{hex, short, Body, Piece, Route, TextLine, ThreadPage};
 
@@ -79,7 +79,7 @@ fn Line(line: TextLine) -> Element {
                 match piece {
                     Piece::Text(text) => rsx! { "{text}" },
                     Piece::Web(address) => rsx! {
-                        a { href: "{address}", target: "_blank", rel: "noopener noreferrer", "{address}" }
+                        Web { address: address.clone(), "{address}" }
                     },
                     Piece::Post(text, post) => rsx! {
                         Go { to: Route::to_post(&post), "{text}" }

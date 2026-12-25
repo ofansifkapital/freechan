@@ -235,6 +235,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .collect();
     let board = Board {
         name: "freechan".into(),
+        motto: "a motto for tests".into(),
         tag: "test".into(),
         admin: public(&admin),
         issuer: certify(&admin, &issuer, now),
