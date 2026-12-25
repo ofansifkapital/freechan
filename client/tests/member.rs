@@ -64,7 +64,7 @@ fn an_exported_key_can_be_imported() {
 
 #[test]
 fn a_wrong_key_is_refused_with_a_reason() {
-    let text = member().to_string();
+    let text = member().export();
     let error = |text: &str, admin| Member::read(text, &board(admin)).err().unwrap();
     assert!(error(&text, 5).contains("for another board"));
     assert!(error("", 1).contains("not a complete"));
@@ -75,7 +75,7 @@ fn a_wrong_key_is_refused_with_a_reason() {
     // The secret of one member with the proof of another.
     let mut mixed = member();
     mixed.key = key(8);
-    let mixed = mixed.to_string();
+    let mixed = mixed.export();
     assert!(error(&mixed, 1).contains("damaged"));
     // No message may repeat the secret.
     let secret = text.lines().find_map(|l| l.strip_prefix("Seed: ")).unwrap();

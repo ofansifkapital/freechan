@@ -5,7 +5,6 @@ use crate::{Board, Id};
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use ed25519_dalek::{SigningKey, VerifyingKey};
 use freechan_common::SkeletonKeyCredential;
-use std::fmt::{self, Display};
 
 const START: &str = "-----BEGIN SKELETONKEY-----";
 const SIGNATURE: &str = "-----BEGIN SKELETONKEY SIGNATURE-----";
@@ -13,7 +12,7 @@ const END: &str = "-----END SKELETONKEY SIGNATURE-----";
 /// The line with the secret. The issuer does not sign it.
 const SECRET: &str = "Seed: ";
 
-/// Has no `Debug`, so that the secret cannot end up in a message by accident.
+/// Has no `Debug` or `Display`, so that the secret cannot end up in a message by accident.
 #[derive(Clone, PartialEq)]
 pub struct Member {
     pub key: SigningKey,
@@ -64,17 +63,14 @@ impl Member {
     }
 }
 
-/// The whole SkeletonKey, with the secret.
-impl Display for Member {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+impl Member {
+    /// The whole SkeletonKey, with the secret.
+    pub fn export(&self) -> String {
         let secret = B64.encode(self.key.to_bytes());
         let SkeletonKeyCredential {
             body,
             signature_b64,
         } = &self.credential;
-        write!(
-            f,
-            "{START}\n{body}{SECRET}{secret}\n{SIGNATURE}\n{signature_b64}\n{END}\n"
-        )
+        format!("{START}\n{body}{SECRET}{secret}\n{SIGNATURE}\n{signature_b64}\n{END}\n")
     }
 }

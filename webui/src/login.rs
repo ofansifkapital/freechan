@@ -31,7 +31,7 @@ pub fn Login(board: Board) -> Element {
                 },
                 oncancel: move |_| open.set(false),
                 if let Some(member) = known {
-                    Export { text: member.to_string(), done: move |_| open.set(false) }
+                    Export { text: member.export(), done: move |_| open.set(false) }
                 } else {
                     Import {
                         board,

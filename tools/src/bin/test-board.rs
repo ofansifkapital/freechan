@@ -300,6 +300,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("front page: {} bytes", state.len());
     put(&mut node, contract(&index_code, pack(&params)), state).await?;
     std::fs::write(file, serde_json::to_string(&board)?)?;
-    std::fs::write(keys, members[0].to_string())?;
+    std::fs::write(keys, members[0].export())?;
     Ok(())
 }
