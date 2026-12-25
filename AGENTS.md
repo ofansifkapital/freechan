@@ -116,9 +116,9 @@ cargo make build-wasms                          # the contracts
 ```
 
 If `cargo make` is not installed, `Makefile.toml` holds the plain commands. Run long
-builds with `nice -n 19` and `CARGO_BUILD_JOBS=2`: building at full speed has frozen one
-of the user's machines before. Build and test on the disk, in a folder under the home
-folder, never in `/tmp`, which is small.
+builds with `nice -n 19`. On a small computer, such as a Raspberry Pi, also set
+`CARGO_BUILD_JOBS=2`: building at full speed has frozen one before. Build and test on the
+disk, in a folder under the home folder, never in `/tmp`, which is small.
 
 The old tools and scripts were thrown away. Do not trust them or port them: write what we
 need from scratch, and look things up in them at most. `HANDOFF.md` says where they are.
