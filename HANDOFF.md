@@ -1,10 +1,11 @@
 # Handoff
 
-Written on commit: 7e01a5f
+Written on commit: 39a5336
 Date: 25 December 2026
-Branch: claude/webui-reading
+Branch: claude/names
 
-Sessions 1 to 5 are done. **Next: session 6, names and logging in.**
+Sessions 1 to 6 are done. **Next: session 7, the front page, and posting.** Its decided part,
+the checks of the front page, was begun on a branch of its own, `claude/front-page-checks`.
 
 ## What we are doing
 
@@ -38,6 +39,27 @@ From its next restart, this computer has 8 processors and 16 GB of memory (check
 
 The user is here most of the day until 1 January. Use that time to talk and decide.
 
+## What session 6 did
+
+Every name now comes from the member's key, and the names contract is gone. In the webUI,
+"Import ID" logs in with a SkeletonKey, pasted or from a file, and "Export ID" gives it back.
+The code is in `client/src/name.rs`, `client/src/member.rs` and `webui/src/login.rs`. A fresh
+review found six faults; all are fixed.
+
+- The four characters after the word come from the slow hash of the key, not from the key
+  itself. Finding a key with the same name is then 65,536 times harder. The user asked for
+  "four characters of the key", so tell them.
+- Measured: a name takes 1 to 2 ms in Chromium. A thread with 500 different authors would
+  take about a second.
+- `UNWANTED` in `client/src/name.rs` lists rude words that names must not contain. **The user
+  should look at it, before the trial starts.** After that, any change renames members.
+- The key stays only in the memory of the tab. A test checks that it is in nothing that is sent.
+- For later: when a dialog closes, the keyboard starts again at the top of the page. A key
+  copied from an email with `> ` before each line is refused with a misleading reason.
+- Learned: Dioxus needs its feature `mounted` for `onmounted`, and is silent without it. A file
+  button sends "cancel" too, not only Escape. A link to a file must be a `blob:` link, because
+  browsers keep the address of a download, and a `data:` link would hold the key.
+
 ## What session 5 did
 
 The new webUI can read a board: the front page, threads, images, links, and a box under the
@@ -57,7 +79,7 @@ others are listed under sessions 7 and 9.
 - Two nodes must not share a port. The script refuses a port that is taken.
 - `~/freechan-webui-work` (outside this repository) holds the tools: `. env.sh` sets the
   paths to `wasm-bindgen`, to copies of the node and `fdev`, and to the browser. A test
-  board may still run in its folder `net7`; stop it with `tools/test-board.sh stop`.
+  board may still run in its folder `net8`; stop it with `tools/test-board.sh stop`.
 - A page inside Freenet's wrapper: links need `data-freenet-no-intercept`, or a click closes the
   connection. The wrapper owns the address bar, and is told of each change. When it refuses a
   connection it says only "error". The library's own handler for that fails in a browser, so
@@ -138,13 +160,6 @@ The numbers changed on 25 December. Older notes may use the old ones.
 
 Before the trial:
 
-6. **Names, and logging in.** Remove custom names: today, two claims of one name at the
-   same moment split the board for good. Every name comes from the person's key. Make
-   the Turko-Mongol and Lovecraftian generator richer (`web/src/v2/anonname.ts`). Decide
-   what happens when two keys give the same name: members keep a name for years and
-   build a reputation on it, so two of them must never be mistaken for each other. The
-   webUI: log in with a key, and show names.
-   - The rest of the voting waits for 11.
 7. **The front page, and posting.** Give the front page, tag pages and profiles the same
    three steps as the thread. Copies compare a short summary to see whether they
    differ. On the front page it misses a note that is not newer than the thread's last
@@ -300,7 +315,7 @@ If time runs out, 15, 16 and 17 can follow the launch, but only once 10 works.
 
 ## Decided by the user
 
-For session 6 (25 December):
+In session 6:
 
 - Every member has a name, because names make the board human. It is worked out from the key,
   and four characters of the key always follow it: `cthuulkhan-7f3a`.
@@ -398,6 +413,6 @@ Before that:
 
 ## Questions for the user
 
-- Session 6: can the names contract go altogether?
+- Is anything missing in the list of rude words, in a language that you know?
 - Session 12: between the launch and session 19, does the old shop sell keys, or do you
   hand them out?
