@@ -1,0 +1,85 @@
+//! The text of a post, taken apart into what a page shows. Only addresses that start with
+//! `http://` or `https://` become links, so a link can never run a program.
+
+use crate::route::hex;
+use freechan_common::v2::PostRef;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextLine {
+    /// Starts with `>`, but not with `>>`.
+    pub quote: bool,
+    pub pieces: Vec<Piece>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Piece {
+    Text(String),
+    Web(String),
+    /// `>>1a2b3c4d`, and the post it means.
+    Post(String, PostRef),
+}
+
+/// `known` holds the posts that `>>` can mean. The first one that fits is taken.
+pub fn read_text(text: &str, known: &[PostRef]) -> Vec<TextLine> {
+    text.lines().map(|line| read_line(line, known)).collect()
+}
+
+fn read_line(line: &str, known: &[PostRef]) -> TextLine {
+    let mut pieces = Vec::new();
+    let mut plain = String::new();
+    let mut rest = line;
+    while let Some(next) = rest.chars().next() {
+        let found = web(rest).or_else(|| post(rest, known));
+        let length = match found {
+            Some((piece, length)) => {
+                if !plain.is_empty() {
+                    pieces.push(Piece::Text(std::mem::take(&mut plain)));
+                }
+                pieces.push(piece);
+                length
+            }
+            None => {
+                plain.push(next);
+                next.len_utf8()
+            }
+        };
+        rest = &rest[length..];
+    }
+    if !plain.is_empty() {
+        pieces.push(Piece::Text(plain));
+    }
+    TextLine {
+        quote: line.starts_with('>') && !line.starts_with(">>"),
+        pieces,
+    }
+}
+
+/// An address at the start of the text, without the punctuation of the sentence around it.
+fn web(text: &str) -> Option<(Piece, usize)> {
+    let scheme = ["https://", "http://"]
+        .into_iter()
+        .find(|s| text.starts_with(s))?;
+    let end = text.find(|c: char| c.is_whitespace() || "<>\"".contains(c));
+    let mut address = &text[..end.unwrap_or(text.len())];
+    while let Some(last) = address.chars().last() {
+        let count = |c| address.matches(c).count();
+        let extra = ".,;:!?'".contains(last) || (last == ')' && count(')') > count('('));
+        if !extra {
+            break;
+        }
+        address = &address[..address.len() - last.len_utf8()];
+    }
+    (address.len() > scheme.len()).then(|| (Piece::Web(address.into()), address.len()))
+}
+
+fn post(text: &str, known: &[PostRef]) -> Option<(Piece, usize)> {
+    let id = text.strip_prefix(">>")?;
+    let end = id.find(|c: char| !c.is_ascii_hexdigit());
+    let id = &id[..end.unwrap_or(id.len())];
+    if id.len() < 8 {
+        return None;
+    }
+    let meant = known.iter().find(|p| hex(&p.post_id).starts_with(id))?;
+    let shown = &text[..2 + id.len()];
+    Some((Piece::Post(shown.into(), *meant), shown.len()))
+}

@@ -1,4 +1,4 @@
-//! What a page shows, worked out from the contents of the boxes.
+//! What the front page shows.
 
 use crate::Id;
 use freechan_common::v2::{MediaCommitments, NoticeAction, PostNotice};

@@ -1,0 +1,80 @@
+//! The links inside a board. They name a thread or post by its ID, never by the address of
+//! a box, so that they survive a move to other boxes.
+
+use crate::Id;
+use freechan_common::v2::PostRef;
+use std::fmt::{self, Display, Write};
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Route {
+    /// Counts from 1.
+    Front { page: usize },
+    /// `post` is the start of a post's ID, long enough that nobody can make another post
+    /// with the same one.
+    Thread { thread: Id, post: Option<[u8; 8]> },
+}
+
+impl Route {
+    pub fn to_post(post: &PostRef) -> Self {
+        Self::Thread {
+            thread: post.thread_id,
+            post: Some(post.post_id[..8].try_into().expect("an ID is longer")),
+        }
+    }
+
+    pub fn parse(link: &str) -> Option<Self> {
+        let path = link.trim_start_matches('#').trim_matches('/');
+        match path.split('/').collect::<Vec<_>>()[..] {
+            [""] => Some(Self::Front { page: 1 }),
+            ["page", page] => {
+                let page = page.parse().ok().filter(|p| *p > 0)?;
+                Some(Self::Front { page })
+            }
+            ["p", thread] => Some(Self::Thread {
+                thread: from_hex(thread)?,
+                post: None,
+            }),
+            ["p", thread, post] => Some(Self::Thread {
+                thread: from_hex(thread)?,
+                post: Some(from_hex(post)?),
+            }),
+            _ => None,
+        }
+    }
+}
+
+impl Display for Route {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Self::Front { page: 1 } => f.write_str("#/"),
+            Self::Front { page } => write!(f, "#/page/{page}"),
+            Self::Thread { thread, post: None } => write!(f, "#/p/{}", hex(thread)),
+            Self::Thread {
+                thread,
+                post: Some(post),
+            } => write!(f, "#/p/{}/{}", hex(thread), hex(post)),
+        }
+    }
+}
+
+pub fn hex(bytes: &[u8]) -> String {
+    let mut text = String::new();
+    for byte in bytes {
+        write!(text, "{byte:02x}").expect("writing to memory cannot fail");
+    }
+    text
+}
+
+/// How a page shows an ID.
+pub fn short(id: &Id) -> String {
+    hex(&id[..4])
+}
+
+fn from_hex<const N: usize>(text: &str) -> Option<[u8; N]> {
+    if text.len() != 2 * N || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let byte = |i| u8::from_str_radix(&text[2 * i..2 * i + 2], 16).ok();
+    let bytes: Option<Vec<u8>> = (0..N).map(byte).collect();
+    bytes?.try_into().ok()
+}

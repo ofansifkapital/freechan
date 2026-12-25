@@ -2,9 +2,15 @@
 //! out what to show.
 
 mod board;
+mod front;
 mod node;
-mod page;
+mod route;
+mod text;
+mod thread;
 
 pub use board::{cbor, Board, Id};
+pub use front::{ago, front_page, posts, FrontPage, Line, Row};
 pub use node::Node;
-pub use page::{ago, front_page, posts, FrontPage, Line, Row};
+pub use route::{hex, short, Route};
+pub use text::{read_text, Piece, TextLine};
+pub use thread::{thread_page, Body, Post, ThreadPage};

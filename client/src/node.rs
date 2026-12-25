@@ -40,7 +40,7 @@ impl Node {
         let (opened, mut open) = mpsc::unbounded::<Result<(), String>>();
         let (failed, broken) = (opened.clone(), answer.clone());
         let api = WebApi::start(
-            socket,
+            socket.clone(),
             move |result| drop(answer.unbounded_send(result)),
             move |e| {
                 let _ = failed.unbounded_send(Err(e.to_string()));
@@ -48,6 +48,8 @@ impl Node {
             },
             move || drop(opened.unbounded_send(Ok(()))),
         );
+        // The library's handler fails on the errors that browsers send. A close follows each.
+        socket.set_onerror(None);
         open.next().await.unwrap_or(Err("no answer".into()))?;
         Ok(Self { api, answers })
     }
