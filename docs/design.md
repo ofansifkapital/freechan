@@ -60,7 +60,8 @@ new box:
 1. **Check** each record by itself: its signature, its credential, and that it is filed in
    its own place. One forged record refuses the whole delivery.
 2. **Add** the records. Where two are about the same thing, the newer one wins, or for
-   quotes the older one, and between two equally new ones the one with the smaller bytes.
+   quotes the older one. Between two equally new votes the approving one wins, and between
+   other records the one with the smaller bytes.
    This must agree with step 3: when a limit keeps the oldest, the oldest must win here
    too, or three copies can go round in a circle.
 3. **Settle**: leave out what the bans, the closing and the limits do not allow. This

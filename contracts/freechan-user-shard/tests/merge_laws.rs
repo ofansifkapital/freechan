@@ -659,6 +659,38 @@ fn copy_with_a_borrowed_credential_is_refused() {
     assert!(!accepts(&p, &s));
 }
 
+/// Merging does not repair these, so a computer that took one would differ for good.
+#[test]
+fn a_new_profile_in_an_odd_form_is_refused() {
+    let owner = owner_key();
+    let owner_vk = owner.verifying_key().to_bytes();
+    let p = user_params(owner_vk, None);
+    let mut s = UserShardState::default();
+    for id in [1, 2] {
+        let n = notice(&owner, [3; 32], [id; 32], NoticeAction::Reply, 1);
+        apply_notice(&mut s, &owner_vk, &n).unwrap();
+    }
+    let valid = |bytes| {
+        UserShardContract::validate_state(
+            Parameters::from(packed(&p)),
+            State::from(bytes),
+            RelatedContracts::default(),
+        )
+        .is_ok()
+    };
+    assert_eq!(s.notices.len(), 2);
+    assert!(valid(packed(&s)));
+
+    let mut unsorted = s.clone();
+    unsorted.notices.reverse();
+    let mut no_votes = s.clone();
+    no_votes.votes.insert([9; 32], Default::default());
+    let mut rubbish = packed(&s);
+    rubbish.push(0);
+    let odd = [packed(&unsorted), packed(&no_votes), rubbish];
+    assert_eq!(odd.map(valid), [false; 3], "unsorted, empty votes, rubbish");
+}
+
 #[test]
 fn copies_agree_when_a_post_has_two_notes() {
     let owner = owner_key();

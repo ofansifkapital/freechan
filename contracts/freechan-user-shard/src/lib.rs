@@ -3,7 +3,7 @@
 //! Anyone may deliver a note, but it must be signed by the member.
 
 use freechan_common::v2::{
-    digest, keep, replaces, NoticeAction, PostNotice, TombstoneNotice, VoteRecord, VoteTarget,
+    digest, keep, pack, replaces, NoticeAction, PostNotice, TombstoneNotice, VoteRecord, VoteTarget,
 };
 use freenet_stdlib::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -264,12 +264,6 @@ fn decode_state(bytes: &[u8]) -> Result<UserShardState, ContractError> {
     ciborium::de::from_reader(bytes).map_err(|e| invalid(format!("state CBOR: {e}")))
 }
 
-fn encode_state(st: &UserShardState) -> Result<Vec<u8>, ContractError> {
-    let mut buf = Vec::new();
-    ciborium::ser::into_writer(st, &mut buf).map_err(|e| invalid(format!("state CBOR: {e}")))?;
-    Ok(buf)
-}
-
 #[contract]
 impl ContractInterface for UserShardContract {
     fn validate_state(
@@ -289,15 +283,25 @@ impl ContractInterface for UserShardContract {
             .map(|k| ed25519_dalek::VerifyingKey::from_bytes(&k))
             .transpose()
             .map_err(|e| invalid(format!("bad admin key: {e}")))?;
-        let mut seen = std::collections::BTreeSet::new();
+        // Merging does not repair an odd form, so a copy in one would differ from the others for
+        // good. Reading also skips what it does not know, which could hide megabytes of rubbish.
+        if pack(&st) != state.as_ref() {
+            return Err(invalid("holds more than its records".to_string()));
+        }
+        if !st
+            .notices
+            .is_sorted_by(|a, b| a.reply_post_id < b.reply_post_id)
+        {
+            return Err(invalid("notices out of order, or twice".to_string()));
+        }
+        if st.votes.values().any(|votes| votes.is_empty()) {
+            return Err(invalid("a voter without votes".to_string()));
+        }
         let (mut ops, mut replies) = (0usize, 0usize);
         for n in &st.notices {
             n.verify().map_err(invalid)?;
             if n.author != owner {
                 return Err(invalid("foreign notice in a param-bound shard".to_string()));
-            }
-            if !seen.insert(n.reply_post_id) {
-                return Err(invalid("duplicate notice in state".to_string()));
             }
             match n.action {
                 NoticeAction::Op => ops += 1,
@@ -466,7 +470,7 @@ impl ContractInterface for UserShardContract {
             };
             apply_notice(&mut st, &params.author_vk, &n).map_err(invalid)?;
         }
-        let buf = encode_state(&st)?;
+        let buf = pack(&st);
         Ok(UpdateModification::valid(State::from(buf)))
     }
 
