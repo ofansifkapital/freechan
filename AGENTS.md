@@ -10,7 +10,9 @@ with different software, so nothing you know about it applies here.
 Read these first:
 
 1. `docs/what-freechan-is.md`: what we are building, and for whom.
-2. `HANDOFF.md`: what is decided, and which session is next.
+2. `HANDOFF.md`: what is decided, and which session is next. It names the commit it was
+   written on. Run `git log --oneline <that commit>..HEAD`: anything beyond the handoff
+   itself and its merge means that it may be out of date.
 
 ## How we work
 
@@ -33,7 +35,8 @@ Read these first:
 - Test the webUI in a real browser, as Freenet serves it, not on the development server.
 - When a session's work is finished, a fresh agent reviews it.
 - While the user is away, do only work that is already decided.
-- End each session by rewriting `HANDOFF.md` from scratch and committing it last.
+- End each session by rewriting `HANDOFF.md` from scratch and committing it last. It starts
+  with three lines: `Written on commit:` (the last commit before it), `Date:` and `Branch:`.
 
 ## Never
 

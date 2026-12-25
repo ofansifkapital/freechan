@@ -1,6 +1,9 @@
 # Handoff
 
+Written on commit: 9926de8
 Date: 2026-12-25
+Branch: `claude/test-audit`, merged into `master`
+
 Sessions 1 to 4 are done. **Next: session 5, the webUI for reading.**
 
 ## What we are doing
