@@ -65,8 +65,11 @@ fn Import(board: Board, done: EventHandler<Option<Member>>) -> Element {
         input {
             r#type: "file",
             aria_label: "File with your SkeletonKey",
+            // The dialog would take this for Escape. It comes when no other file is chosen.
+            oncancel: move |event| event.stop_propagation(),
             onchange: move |event| async move {
                 if let Some(file) = event.files().first() {
+                    wrong.set(None);
                     match file.read_string().await {
                         Ok(read) => text.set(read),
                         Err(_) => wrong.set(Some("This file cannot be read.".into())),

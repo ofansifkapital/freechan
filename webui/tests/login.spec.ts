@@ -85,7 +85,14 @@ test("the copy button copies the whole key", async ({ page, app }) => {
 
 test("a key can come from a file", async ({ app }) => {
   await button(app, "Import ID").click();
-  await app.getByLabel("File with your SkeletonKey").setInputFiles(file);
+  await button(app, "Import").click();
+  await expect(app.getByRole("alert")).toBeVisible();
+  const chooser = app.getByLabel("File with your SkeletonKey");
+  await chooser.setInputFiles(file);
+  await expect(box(app)).toHaveValue(key);
+  await expect(app.getByRole("alert")).toHaveCount(0);
+  // The browser says "cancel" when no other file was chosen. That is not Escape.
+  await chooser.setInputFiles(file);
   await expect(box(app)).toHaveValue(key);
   await button(app, "Import").click();
   await expect(app.locator(".login .author")).toHaveText(name);
