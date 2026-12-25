@@ -540,6 +540,16 @@ fn votes_with_a_forged_credential_are_refused() {
         "{err}"
     );
 
+    let alone = freechan_common::v2::DeltaEnvelope {
+        payload: freechan_common::v2::DeltaPayload::Vote(vote.clone()),
+    };
+    let sent = UserShardContract::update_state(
+        Parameters::from(packed(&p)),
+        State::from(vec![]),
+        vec![UpdateData::Delta(alone.encode().into())],
+    );
+    assert!(sent.is_err());
+
     let mut copy = UserShardState::default();
     apply_vote(&mut copy, &owner_vk, &vote).unwrap();
     assert!(merge(&p, &UserShardState::default(), &copy).is_err());
