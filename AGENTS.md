@@ -121,6 +121,16 @@ cargo test --target x86_64-unknown-linux-gnu    # Rust tests
 cargo make build-wasms                          # the contracts
 ```
 
+The browser tests of the webUI read a test board, which they expect to have 90 threads:
+
+```
+export BOARD=~/<some folder>
+tools/test-board.sh start $BOARD 90
+cd webui/tests && npm install && npx playwright install chromium && npx playwright test
+```
+
+After a change to the webUI, `tools/test-board.sh page $BOARD` publishes it again.
+
 If `cargo make` is not installed, `Makefile.toml` holds the plain commands. Run long
 builds with `nice -n 19`. On a small computer, such as a Raspberry Pi, also set
 `CARGO_BUILD_JOBS=2`: building at full speed has frozen one before. Build and test on the

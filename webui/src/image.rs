@@ -5,13 +5,20 @@ use freechan_common::v2::MediaCommitments;
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 
+/// With `grows`, a click shows it in full size, and another one makes it small again.
 #[component]
-pub fn Image(media: MediaCommitments) -> Element {
+pub fn Image(media: MediaCommitments, #[props(default)] grows: bool) -> Element {
+    let mut large = use_signal(|| false);
     let source = use_resource(move || async move { load(media).await.ok() });
     let shown = source.read().clone().flatten();
+    let class = match (grows, large()) {
+        (false, _) => "thumb",
+        (true, false) => "thumb grows",
+        (true, true) => "large",
+    };
     rsx! {
         if let Some(source) = shown {
-            img { class: "thumb", src: "{source}", alt: "" }
+            img { class, src: "{source}", alt: "", onclick: move |_| large.set(grows && !large()) }
         }
     }
 }

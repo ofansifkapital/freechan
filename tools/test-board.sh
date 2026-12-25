@@ -3,6 +3,7 @@
 #
 #   test-board.sh start <folder> [threads]    new network, new keys, new board
 #   test-board.sh page <folder>               publish the webUI again, at the same address
+#   test-board.sh restart <folder>            stop node B and start it again
 #   test-board.sh stop <folder>
 #
 # The board is made on node A (port 7571). Read it on node B (port 7572): then it has
@@ -31,6 +32,14 @@ node() { # name, port for clients, port for nodes, more options
         sleep 0.2
     done
     echo "node $name does not start, see $folder/$name.log" >&2; exit 1
+}
+
+node_b() {
+    # Node B must know A's public key, but the node only stores the secret one.
+    secret="$(cat "$(find "$folder/A" -name 'transport_keypair*' | head -1)")"
+    public="$(printf '302e020100300506032b656e04220420%s' "$secret" | xxd -r -p |
+        openssl pkey -inform DER -pubout -outform DER | tail -c 32 | xxd -p -c 32)"
+    node B 7572 31372 --gateway "127.0.0.1:31371,$public"
 }
 
 stop() {
@@ -64,15 +73,15 @@ start)
     cargo build -q --target "$linux" -p freechan-tools
     node A 7571 31371 --is-gateway \
         --public-network-address 127.0.0.1 --public-network-port 31371
-    # Node B must know A's public key, but the node only stores the secret one.
-    secret="$(cat "$(find "$folder/A" -name 'transport_keypair*' | head -1)")"
-    public="$(printf '302e020100300506032b656e04220420%s' "$secret" | xxd -r -p |
-        openssl pkey -inform DER -pubout -outform DER | tail -c 32 | xxd -p -c 32)"
-    node B 7572 31372 --gateway "127.0.0.1:31371,$public"
+    node_b
     "$built/$linux/debug/test-board" 127.0.0.1:7571 "$wasm" "$threads" "$folder/board.json"
     XDG_CONFIG_HOME="$folder" "$fdev" website init test > /dev/null
     publish ;;
 page) publish ;;
+restart)
+    old="$(cat "$folder/B.pid")"; kill "$old"
+    while kill -0 "$old" 2>/dev/null; do sleep 0.1; done
+    node_b ;;
 stop) stop ;;
 *) sed -n 's/^#   //p' "$0"; exit 1 ;;
 esac

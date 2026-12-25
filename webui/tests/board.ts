@@ -1,0 +1,22 @@
+// Opens the test board of `tools/test-board.sh start $BOARD 90` as a member does: in a real
+// browser, inside Freenet's page wrapper, from the node that did not make the board.
+import { test as base, type FrameLocator, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+
+export const folder = process.env.BOARD ?? "";
+const address = readFileSync(`${folder}/address`, "utf8").trim();
+export const url = `http://127.0.0.1:7572/v1/contract/web/${address}/`;
+
+export const inside = (page: Page): FrameLocator => page.frameLocator("iframe#app");
+
+/** The app, open on the front page. Errors in the browser fail the test. */
+export const test = base.extend<{ app: FrameLocator }>({
+  app: async ({ page }, use) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(String(error)));
+    await page.goto(url);
+    await use(inside(page));
+    base.expect(errors).toEqual([]);
+  },
+});
+export { expect } from "@playwright/test";

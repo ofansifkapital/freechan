@@ -1,0 +1,141 @@
+import { expect, inside, test, url } from "./board";
+
+const novels = "Reading thread: long novels";
+const maps = "Maps drawn by hand";
+
+test("the front page lists the threads, the newest first", async ({ app }) => {
+  await expect(app.locator("article")).toHaveCount(40);
+  await expect(app.locator("h2").first()).toHaveText("What did you repair this winter?");
+  const second = app.locator("article").nth(1);
+  await expect(second.locator("h2")).toHaveText(novels);
+  // Seven replies, one of them hidden, and the first post.
+  await expect(second.locator(".meta")).toContainText("with 7 posts / books / craft /");
+  await expect(second.locator(".reply")).toHaveCount(2);
+  await expect(app.locator("main > nav").last()).toContainText("/ empty /");
+});
+
+test("one link after another opens, over the same connection", async ({ page, app }) => {
+  let connections = 0;
+  page.on("websocket", (socket) => {
+    if (socket.url().includes("/contract/command")) connections++;
+  });
+  await page.reload();
+  for (const title of [novels, maps, novels]) {
+    await app.getByRole("link", { name: title }).first().click();
+    await expect(app.locator("h1")).toHaveText(title);
+    await expect(app.locator("article.post").nth(1)).toBeVisible();
+    await app.getByRole("link", { name: "front page" }).click();
+    await expect(app.locator("h1")).toHaveText("freechan");
+  }
+  expect(connections).toBe(1);
+  await expect(app.getByRole("status")).toHaveCount(0);
+});
+
+test("a thread shows its posts, quotes and what the admin hid", async ({ app }) => {
+  await app.getByRole("link", { name: novels }).first().click();
+  const posts = app.locator("article.post");
+  await expect(posts).toHaveCount(8);
+  await expect(posts.nth(1)).toContainText("Hidden by the admin: a test");
+  await expect(posts.nth(1).locator(".text")).toHaveCount(0);
+  const answer = posts.nth(3);
+  await expect(answer.locator(".quote")).toHaveText("> a quote");
+  await expect(posts.nth(2)).toContainText("referenced by:");
+  await answer.locator(".text a").click();
+  await expect(posts.nth(2)).toHaveClass(/wanted/);
+});
+
+test("a closed thread says so", async ({ app }) => {
+  await app.getByRole("link", { name: maps }).first().click();
+  await expect(app.getByText("This thread is closed.")).toBeVisible();
+});
+
+test("a link to a reply opens its thread at that reply", async ({ page, app }) => {
+  const reply = app.locator("article").nth(4).locator(".reply a").last();
+  const id = (await reply.getAttribute("href"))!.split("/").pop()!;
+  await reply.click();
+  const wanted = app.locator("article.wanted");
+  await expect(wanted).toHaveAttribute("id", id);
+  await expect(wanted).toBeInViewport();
+  // The address bar can be copied, and a reload stays here.
+  await expect(page).toHaveURL(/#\/p\/[0-9a-f]{64}\/[0-9a-f]{16}$/);
+  const link = page.url();
+  await page.reload();
+  await expect(wanted).toBeInViewport();
+  const other = await page.context().newPage();
+  await other.goto(link);
+  await expect(inside(other).locator("article.wanted")).toBeInViewport();
+});
+
+test("going back returns to the same place on the front page", async ({ page, app }) => {
+  const far = app.locator("article").nth(25);
+  await far.scrollIntoViewIfNeeded();
+  await far.locator("h2 a").click();
+  await expect(app.locator("article.post").first()).toBeInViewport();
+  await page.goBack();
+  await expect(app.locator("article")).toHaveCount(40);
+  await expect(far).toBeInViewport();
+});
+
+test("the pages of the front page show every thread once", async ({ app }) => {
+  const seen = new Set<string>();
+  for (const [number, count] of [[1, 40], [2, 40], [3, 10]]) {
+    if (number > 1) await app.locator(".pages").getByTitle(`page ${number}`).click();
+    await expect(app.locator("article")).toHaveCount(count);
+    await expect(app.locator('.pages [aria-current="page"]')).toHaveAttribute("title", `page ${number}`);
+    for (const link of await app.locator("h2 a").all()) seen.add((await link.getAttribute("href"))!);
+  }
+  expect(seen.size).toBe(90);
+});
+
+test("a link to a post that is gone says so, and shows the thread", async ({ page, app }) => {
+  const thread = await app.locator("article").nth(1).locator("h2 a").getAttribute("href");
+  await page.goto(`${url}${thread}/0123456789abcdef`);
+  await expect(app.getByText("Post not found.")).toBeVisible();
+  await expect(app.locator("article.post")).toHaveCount(8);
+});
+
+test("a link to nothing says so", async ({ page, app }) => {
+  await expect(app.locator("article").first()).toBeVisible();
+  await page.goto(`${url}#/nothing`);
+  await expect(app.locator("h1")).toHaveText("There is no such page");
+  await page.goto(`${url}#/p/${"0".repeat(64)}`);
+  await expect(app.locator("h1")).toHaveText("Thread not found", { timeout: 50_000 });
+});
+
+test("an image grows with a click, and a false one is not shown", async ({ page, app }) => {
+  await app.locator("h2 a").first().click();
+  const image = app.locator("article.post img");
+  await expect(image).toHaveClass(/thumb/);
+  const small = (await image.boundingBox())!.width;
+  await image.click();
+  await expect(image).toHaveClass("large");
+  expect((await image.boundingBox())!.width).toBeGreaterThan(small);
+
+  await page.goto(url);
+  const fetched = page.waitForResponse((r) => r.url().endsWith("/image.avif"));
+  await app.locator("article").nth(3).locator("h2 a").click();
+  await expect(app.locator("article.post").first()).toBeVisible();
+  expect((await fetched).ok()).toBe(true);
+  await page.waitForTimeout(1000);
+  await expect(app.locator("article.post img")).toHaveCount(0);
+});
+
+test("text from posts never runs", async ({ page, app }) => {
+  await app.locator("article").nth(6).locator("h2 a").click();
+  const text = app.locator("article.post").first().locator(".text");
+  await expect(text).toContainText("<script>document.title='broken in'</script><img src=x");
+  await expect(app.locator(".text script, .text img")).toHaveCount(0);
+  await expect(text.locator("a")).toHaveCount(0);
+  await app.getByRole("link", { name: "front page" }).click();
+  await expect(app.locator("h2 b")).toHaveCount(0);
+  await expect(app.locator("h2").nth(5)).toHaveText('<b>Not bold</b> & "quoted"');
+  await expect(page).toHaveTitle("freechan");
+});
+
+test("a web address opens in a new tab that cannot reach back", async ({ app }) => {
+  await app.locator("article").nth(5).locator("h2 a").click();
+  const link = app.locator("article.post").first().locator(".text a");
+  await expect(link).toHaveAttribute("href", "https://example.org/a?b=1&c=2");
+  await expect(link).toHaveAttribute("target", "_blank");
+  await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+});

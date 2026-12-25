@@ -1,7 +1,14 @@
 //! Fills a test board, with new throwaway keys, and writes its settings to a file.
+//!
+//! Every third thread has a picture, and a thread has 0 to 24 replies. Some threads are
+//! special, for the browser tests:
+//!
+//! - 1: each third reply quotes the one before it, and the first reply is hidden.
+//! - 2: it is closed.
+//! - 3: its picture is not the one that the post promises.
 
 use ed25519_dalek::{Signature, Signer, SigningKey};
-use freechan_client::{cbor, Board, Id, Node};
+use freechan_client::{cbor, short, Board, Id, Node};
 use freechan_common::v2::*;
 use freechan_index::{tag_body, AddTag, DeltaWrap, IndexContract, ModeDelta};
 use freechan_thread_shard::ThreadShard;
@@ -32,6 +39,14 @@ const TITLES: [&str; 6] = [
     "Eski haritalar",
     "<b>Not bold</b> & \"quoted\"",
 ];
+
+/// One thread, ready to send.
+struct Made {
+    params: Vec<u8>,
+    state: Vec<u8>,
+    /// For the front page.
+    notes: Vec<Vec<u8>>,
+}
 
 struct Member {
     key: SigningKey,
@@ -94,14 +109,14 @@ fn change(delta: ModeDelta, op_post: Option<PostV2>) -> Vec<u8> {
     cbor(&DeltaWrap { delta, op_post })
 }
 
-/// Makes one thread: its settings, its contents, and its notes for the front page.
 fn thread(
     t: usize,
     now: i64,
+    admin: &SigningKey,
     members: &[Member],
     images: &[MediaCommitments],
     board: &Board,
-) -> (Vec<u8>, Vec<u8>, Vec<Vec<u8>>) {
+) -> Made {
     let started = now - 3600 * (t as i64 * 7 + 1);
     let author = &members[t % members.len()];
     let tags = TAGS[..4].iter().skip(t % 4).take(1 + t % 3);
@@ -116,6 +131,9 @@ fn thread(
         media: t.is_multiple_of(3).then(|| images[t / 3 % images.len()]),
         post_refs: vec![],
     };
+    if let Some(media) = body.media.as_mut().filter(|_| t == 3) {
+        media.image_hash = [0; 32];
+    }
     let first = author.post(body.clone());
     let id = first.post_id();
     let mut notes = vec![
@@ -126,22 +144,73 @@ fn thread(
         change(ModeDelta::Notice(author.note(id, &first)), None),
     ];
     let mut posts = vec![DeltaPayload::Post(first)];
+    let mut replies = vec![];
     (body.thread_id, body.title, body.media) = (Some(id), None, None);
     body.tags.clear();
     for r in 0..t * 7 % 25 {
         let author = &members[(t + r + 1) % members.len()];
         body.timestamp = started + 120 * (r as i64 + 1);
         body.content = TEXTS[(t + r + 3) % TEXTS.len()].into();
+        body.post_refs.clear();
+        if t == 1 && r % 3 == 2 {
+            let post_id = *replies.last().expect("not the first reply");
+            body.post_refs.push(PostRef {
+                post_id,
+                thread_id: id,
+            });
+            body.content = format!(">>{}\n> a quote\nAn answer.", short(&post_id));
+        }
         let reply = author.post(body.clone());
+        replies.push(reply.post_id());
         notes.push(change(ModeDelta::Notice(author.note(id, &reply)), None));
         posts.push(DeltaPayload::Post(reply));
+    }
+    if t == 1 {
+        let (hidden, notice) = hide(admin, id, replies[0]);
+        posts.push(DeltaPayload::Tombstone(hidden));
+        notes.push(change(ModeDelta::TombstoneNotice(notice), None));
+    }
+    if t == 2 {
+        posts.push(DeltaPayload::CloseThread(close(admin, id, now, &replies)));
     }
     let posts = posts
         .into_iter()
         .map(|payload| DeltaEnvelope { payload }.encode());
     let params = board.thread_params(id);
     let state = apply::<ThreadShard>(&params, posts.collect()).expect("an allowed thread");
-    (cbor(&params), state, notes)
+    Made {
+        params: cbor(&params),
+        state,
+        notes,
+    }
+}
+
+fn hide(admin: &SigningKey, thread_id: Id, post_id: Id) -> (TombstoneRecordV2, TombstoneNotice) {
+    let mut record = TombstoneRecordV2 {
+        post_id,
+        timestamp: 0,
+        reason: "a test".into(),
+        signature: Signature::from_bytes(&[0; 64]),
+    };
+    record.signature = admin.sign(&record.signing_bytes());
+    let mut notice = TombstoneNotice {
+        post_id,
+        thread_id,
+        reason: "a test".into(),
+        signature: record.signature,
+    };
+    notice.signature = admin.sign(&notice.signing_bytes());
+    (record, notice)
+}
+
+fn close(admin: &SigningKey, thread_id: Id, timestamp: i64, kept: &[Id]) -> CloseRecord {
+    let mut record = CloseRecord {
+        kept: kept.iter().copied().collect(),
+        timestamp,
+        signature: Signature::from_bytes(&[0; 64]),
+    };
+    record.signature = admin.sign(&record.signing_bytes(&thread_id));
+    record
 }
 
 #[tokio::main]
@@ -192,7 +261,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             change(ModeDelta::AddTag(tag), None)
         })
         .collect();
-    let make = |t| thread(t, now, &members, &images, &board);
+    let make = |t| thread(t, now, &admin, &members, &images, &board);
     let workers = std::thread::available_parallelism()?.get();
     let made: Vec<_> = std::thread::scope(|scope| {
         let part = |w| scope.spawn(move || (w..threads).step_by(workers).map(make).collect());
@@ -200,11 +269,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let done = parts
             .into_iter()
             .map(|p| p.join().expect("a thread could not be made"));
-        done.collect::<Vec<Vec<_>>>().concat()
+        done.flat_map(|part: Vec<Made>| part).collect()
     });
-    for (params, state, notes) in made {
-        index.extend(notes);
-        put(&mut node, contract(&thread_code, params), state).await?;
+    for thread in made {
+        index.extend(thread.notes);
+        let box_ = contract(&thread_code, thread.params);
+        put(&mut node, box_, thread.state).await?;
     }
     let params = board.index_params(None);
     let state = apply::<IndexContract>(&params, index)?;

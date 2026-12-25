@@ -9,10 +9,16 @@ license = "GPL-3.0-only"
 freechan-client = { path = "../client" }
 freechan-common = { path = "../common" }
 freechan-index = { path = "../contracts/freechan-index", default-features = false }
+freechan-thread-shard = { path = "../contracts/freechan-thread-shard", default-features = false }
 dioxus = { version = "0.7.10", default-features = false, features = ["minimal", "web"] }
 blake3.workspace = true
+futures = { version = "0.3", default-features = false }
+gloo-timers = { version = "0.3", features = ["futures"] }
 bs58 = "0.5"
 js-sys = "0.3"
 wasm-bindgen = "=0.2.131"
 wasm-bindgen-futures = "0.4"
-web-sys = { version = "0.3", features = ["Blob", "BlobPropertyBag", "Document", "Element", "Location", "Response", "Url", "Window"] }
+web-sys = { version = "0.3", features = [
+    "Blob", "BlobPropertyBag", "Document", "Element", "History", "Location", "MessageEvent", "Response",
+    "ScrollRestoration", "Url", "Window", "console",
+] }

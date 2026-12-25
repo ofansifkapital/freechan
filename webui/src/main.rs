@@ -1,10 +1,14 @@
 //! Shows a board in the browser. What to show is worked out in the client.
 
+mod front;
 mod image;
+mod place;
+mod reader;
+mod thread;
 
 use dioxus::prelude::*;
-use freechan_client::{ago, front_page, posts, Board, FrontPage, Node, Row};
-use freechan_index::ModeState;
+use freechan_client::{Board, Route};
+use reader::{Lookup, Shown};
 
 fn main() {
     dioxus::launch(App);
@@ -12,10 +16,6 @@ fn main() {
 
 fn window() -> web_sys::Window {
     web_sys::window().expect("this only runs in a browser")
-}
-
-fn now() -> i64 {
-    (js_sys::Date::now() / 1000.0) as i64
 }
 
 fn board() -> Result<Board, String> {
@@ -26,66 +26,76 @@ fn board() -> Result<Board, String> {
     Board::from_json(&json)
 }
 
-async fn read_front_page(board: Board) -> Result<FrontPage, String> {
-    let host = window().location().host().map_err(|e| format!("{e:?}"))?;
-    let mut node = Node::connect(&host).await?;
-    match node.read(board.front_page().id()).await? {
-        Some(ModeState::Index(index)) => Ok(front_page(&index)),
-        _ => Err("Freenet cannot find this board.".into()),
+#[component]
+fn App() -> Element {
+    match use_hook(board) {
+        Ok(board) => rsx! { Page { board } },
+        Err(why) => rsx! { Note { text: why } },
     }
 }
 
 #[component]
-fn App() -> Element {
-    let board = use_hook(board);
-    let name = board.as_ref().map_or("freechan", |b| &b.name).to_string();
-    let page = use_resource(move || {
-        let board = board.clone();
-        async move { read_front_page(board?).await }
-    });
+fn Page(board: Board) -> Element {
+    let name = board.name.clone();
+    let shown = Shown::new();
+    let reader = use_coroutine(move |wanted| reader::follow(board.clone(), wanted, shown));
+    let route = place::follow(shown, reader);
+
+    let page = match &*route.read() {
+        Some(Route::Front { page }) => match &*shown.front.read() {
+            Lookup::Reading => {
+                rsx! { Heading { text: name.clone() } Note { text: "Loading threads ..." } }
+            }
+            Lookup::Missing => {
+                rsx! { Heading { text: name.clone() } Note { text: "Freenet cannot find this board." } }
+            }
+            Lookup::Found(front) => rsx! {
+                front::Front { name: name.clone(), front: front.clone(), page: *page }
+            },
+        },
+        Some(Route::Thread { thread, post }) => match &*shown.thread.read() {
+            Lookup::Found(found) if found.posts[0].at.thread_id == *thread => rsx! {
+                thread::Thread { page: found.clone(), wanted: *post }
+            },
+            Lookup::Missing => rsx! { Heading { text: "Thread not found" }
+                Note { text: "It may not have reached your node yet, or the link is wrong." }
+            },
+            _ => rsx! { Note { text: "Loading the thread ..." } },
+        },
+        None => rsx! { Heading { text: "There is no such page" } },
+    };
     rsx! {
         header {
-            a { href: "#", "data-freenet-no-intercept": "true",
+            Go { to: Route::Front { page: 1 },
                 img { src: "logo.png", alt: "{name}, front page" }
+            }
+            if *shown.lost.read() {
+                p { role: "status", "No connection to Freenet. Trying again ..." }
             }
         }
         main {
-            h1 { "{name}" }
-            match &*page.read() {
-                None => rsx! { p { class: "note", "Loading threads ..." } },
-                Some(Err(why)) => rsx! { p { class: "note", "{why}" } },
-                Some(Ok(page)) => rsx! {
-                    for row in page.threads.iter().take(40) {
-                        Thread { key: "{bs58::encode(row.thread).into_string()}", row: row.clone() }
-                    }
-                    nav { Tags { tags: page.tags.iter().map(|(tag, _)| tag.clone()).collect::<Vec<_>>() } }
-                },
-            }
+            {page}
             footer { "an instance of freechan, free software" }
         }
     }
 }
 
 #[component]
-fn Thread(row: Row) -> Element {
+fn Heading(text: String) -> Element {
+    rsx! { h1 { "{text}" } }
+}
+
+#[component]
+fn Note(text: String) -> Element {
+    rsx! { p { class: "note", "{text}" } }
+}
+
+/// A link inside the board. Without the mark, Freenet's page wrapper takes the click for
+/// leaving the page, and closes our connection.
+#[component]
+fn Go(to: Route, #[props(default)] class: String, children: Element) -> Element {
     rsx! {
-        article {
-            if let Some(media) = row.image {
-                image::Image { media }
-            }
-            h2 { "{row.title}" }
-            p { class: "excerpt", "{row.excerpt}" }
-            p { class: "meta",
-                "posted {ago(row.posted, now())} with {posts(row.posts)}"
-                span { class: "tags", Tags { tags: row.tags } }
-            }
-            for line in row.newest {
-                p { class: "reply",
-                    "{line.text}"
-                    time { "{ago(line.posted, now())}" }
-                }
-            }
-        }
+        a { class, href: "{to}", "data-freenet-no-intercept": "true", {children} }
     }
 }
 
@@ -98,4 +108,17 @@ fn Tags(tags: Vec<String>) -> Element {
             " {tag} /"
         }
     }
+}
+
+/// How long ago, with the exact time in a tooltip.
+#[component]
+fn Time(at: i64) -> Element {
+    let now = (js_sys::Date::now() / 1000.0) as i64;
+    let date = js_sys::Date::new(&(at as f64 * 1000.0).into());
+    let exact = if date.get_time().is_nan() {
+        String::new()
+    } else {
+        date.to_iso_string().into()
+    };
+    rsx! { time { title: exact, "{freechan_client::ago(at, now)}" } }
 }
