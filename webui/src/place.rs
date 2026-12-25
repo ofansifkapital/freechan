@@ -1,6 +1,7 @@
 //! Where the reader is: the address in the address bar, and the place on the page.
 
-use crate::reader::{Lookup, Shown};
+use crate::hover::Hover;
+use crate::reader::{Lookup, Shown, Want};
 use crate::window;
 use dioxus::prelude::*;
 use freechan_client::{hex, Route};
@@ -8,7 +9,7 @@ use js_sys::Reflect;
 use wasm_bindgen::{closure::Closure, JsCast, JsValue};
 
 /// Follows the address, and has the reader read each new page.
-pub fn follow(shown: Shown, reader: Coroutine<Route>) -> Signal<Option<Route>> {
+pub fn follow(shown: Shown, reader: Coroutine<Want>, hover: Hover) -> Signal<Option<Route>> {
     let mut route = use_signal(current);
     let mut arrived = use_signal(|| true);
     let mut front_place = use_signal(|| 0.0);
@@ -20,7 +21,7 @@ pub fn follow(shown: Shown, reader: Coroutine<Route>) -> Signal<Option<Route>> {
         }
         tell_wrapper();
         if let Some(route) = current() {
-            reader.send(route);
+            reader.send(Want::Page(route));
         }
         listen("hashchange", move |_| {
             if matches!(&*route.peek(), Some(Route::Front { .. })) {
@@ -29,8 +30,10 @@ pub fn follow(shown: Shown, reader: Coroutine<Route>) -> Signal<Option<Route>> {
             tell_wrapper();
             let next = current();
             if let Some(next) = next.clone() {
-                reader.send(next);
+                shown.expect(&next);
+                reader.send(Want::Page(next));
             }
+            hover.close();
             route.set(next);
             arrived.set(true);
         });
@@ -55,14 +58,15 @@ pub fn follow(shown: Shown, reader: Coroutine<Route>) -> Signal<Option<Route>> {
 
     // Once the page is there, go to the right place on it.
     use_effect(move || {
-        let place = match (&*route.read(), &*shown.front.read(), &*shown.thread.read()) {
-            (Some(Route::Front { .. }), Lookup::Found(_), _) => Some(None),
-            (Some(Route::Thread { thread, post }), _, Lookup::Found(page))
-                if page.posts[0].at.thread_id == *thread =>
-            {
-                Some(Some(*post))
+        let place = match &*route.read() {
+            Some(Route::Front { .. }) => {
+                matches!(&*shown.front.read(), Lookup::Found(_)).then_some(None)
             }
-            _ => None,
+            Some(Route::Thread { thread, post }) => {
+                let threads = shown.threads.read();
+                matches!(threads.get(thread), Some(Lookup::Found(_))).then_some(Some(*post))
+            }
+            None => None,
         };
         let Some(place) = place.filter(|_| *arrived.peek()) else {
             return;

@@ -1,6 +1,7 @@
 //! Shows a board in the browser. What to show is worked out in the client.
 
 mod front;
+mod hover;
 mod image;
 mod place;
 mod reader;
@@ -39,7 +40,8 @@ fn Page(board: Board) -> Element {
     let (name, motto) = (board.name.clone(), board.motto.clone());
     let shown = Shown::new();
     let reader = use_coroutine(move |wanted| reader::follow(board.clone(), wanted, shown));
-    let route = place::follow(shown, reader);
+    let hover = hover::Hover::new();
+    let route = place::follow(shown, reader, hover);
 
     let page = match &*route.read() {
         Some(Route::Front { page }) => match &*shown.front.read() {
@@ -53,11 +55,11 @@ fn Page(board: Board) -> Element {
                 front::Front { name: name.clone(), front: front.clone(), page: *page }
             },
         },
-        Some(Route::Thread { thread, post }) => match &*shown.thread.read() {
-            Lookup::Found(found) if found.posts[0].at.thread_id == *thread => rsx! {
+        Some(Route::Thread { thread, post }) => match shown.threads.read().get(thread) {
+            Some(Lookup::Found(found)) => rsx! {
                 thread::Thread { page: found.clone(), wanted: *post }
             },
-            Lookup::Missing => rsx! { Heading { text: "Thread not found" }
+            Some(Lookup::Missing) => rsx! { Heading { text: "Thread not found" }
                 Note { text: "It may not have reached your node yet, or the link is wrong." }
             },
             _ => rsx! { Note { text: "Loading the thread ..." } },
@@ -84,6 +86,7 @@ fn Page(board: Board) -> Element {
                 p { "{motto}" }
             }
         }
+        hover::HoverBox { shown }
     }
 }
 

@@ -3,9 +3,12 @@
 //! Every third thread has a picture, and a thread has 0 to 24 replies. Some threads are
 //! special, for the browser tests:
 //!
-//! - 1: each third reply quotes the one before it, and the first reply is hidden.
+//! - 1: each third reply quotes the one before it. The first reply is hidden, and the second
+//!   quotes it.
 //! - 2: it is closed.
 //! - 3: its picture is not the one that the post promises.
+//! - 4: its first reply quotes thread 6, which has a picture, and a post that never was; its
+//!   second is long, and its third quotes the second.
 
 use ed25519_dalek::{Signature, Signer, SigningKey};
 use freechan_client::{cbor, short, Board, Id, Node};
@@ -117,24 +120,10 @@ fn thread(
     images: &[MediaCommitments],
     board: &Board,
 ) -> Made {
-    let started = now - 3600 * (t as i64 * 7 + 1);
     let author = &members[t % members.len()];
-    let tags = TAGS[..4].iter().skip(t % 4).take(1 + t % 3);
-    let mut body = SigningBodyV2 {
-        thread_id: None,
-        author: [0; 32],
-        author_name: None,
-        timestamp: started,
-        content: TEXTS[t % TEXTS.len()].into(),
-        title: Some(TITLES[t % TITLES.len()].into()),
-        tags: tags.map(|t| t.to_string()).collect(),
-        media: t.is_multiple_of(3).then(|| images[t / 3 % images.len()]),
-        post_refs: vec![],
-    };
-    if let Some(media) = body.media.as_mut().filter(|_| t == 3) {
-        media.image_hash = [0; 32];
-    }
-    let first = author.post(body.clone());
+    let first = first_post(t, now, members, images);
+    let mut body = first.body.clone();
+    let started = body.timestamp;
     let id = first.post_id();
     let mut notes = vec![
         change(
@@ -152,13 +141,27 @@ fn thread(
         body.timestamp = started + 120 * (r as i64 + 1);
         body.content = TEXTS[(t + r + 3) % TEXTS.len()].into();
         body.post_refs.clear();
-        if t == 1 && r % 3 == 2 {
-            let post_id = *replies.last().expect("not the first reply");
-            body.post_refs.push(PostRef {
-                post_id,
-                thread_id: id,
-            });
-            body.content = format!(">>{}\n> a quote\nAn answer.", short(&post_id));
+        let here = |post_id| PostRef {
+            post_id,
+            thread_id: id,
+        };
+        match (t, r) {
+            (1, 1) | (4, 2) => {
+                body.post_refs = vec![here(replies[r - 1])];
+                body.content = format!(">>{}", short(&replies[r - 1]));
+            }
+            (1, _) if r % 3 == 2 => {
+                body.post_refs = vec![here(replies[r - 1])];
+                body.content = format!(">>{}\n> a quote\nAn answer.", short(&replies[r - 1]));
+            }
+            (4, 0) => {
+                let thread_id = first_post(6, now, members, images).post_id();
+                let quote = |post_id| PostRef { post_id, thread_id };
+                body.post_refs = vec![quote(thread_id), quote([0; 32])];
+                body.content = format!(">>{} and >>00000000", short(&thread_id));
+            }
+            (4, 1) => body.content = "A long post.\n".repeat(60),
+            _ => {}
         }
         let reply = author.post(body.clone());
         replies.push(reply.post_id());
@@ -183,6 +186,25 @@ fn thread(
         state,
         notes,
     }
+}
+
+fn first_post(t: usize, now: i64, members: &[Member], images: &[MediaCommitments]) -> PostV2 {
+    let tags = TAGS[..4].iter().skip(t % 4).take(1 + t % 3);
+    let mut body = SigningBodyV2 {
+        thread_id: None,
+        author: [0; 32],
+        author_name: None,
+        timestamp: now - 3600 * (t as i64 * 7 + 1),
+        content: TEXTS[t % TEXTS.len()].into(),
+        title: Some(TITLES[t % TITLES.len()].into()),
+        tags: tags.map(|t| t.to_string()).collect(),
+        media: t.is_multiple_of(3).then(|| images[t / 3 % images.len()]),
+        post_refs: vec![],
+    };
+    if let Some(media) = body.media.as_mut().filter(|_| t == 3) {
+        media.image_hash = [0; 32];
+    }
+    members[t % members.len()].post(body)
 }
 
 fn hide(admin: &SigningKey, thread_id: Id, post_id: Id) -> (TombstoneRecordV2, TombstoneNotice) {

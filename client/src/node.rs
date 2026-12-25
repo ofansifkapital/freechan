@@ -73,38 +73,51 @@ impl Node {
         answer.map_err(|e| e.to_string())
     }
 
-    /// Reads a box. `None` if Freenet cannot find it.
-    pub async fn read<T: DeserializeOwned>(
-        &mut self,
-        address: &ContractInstanceId,
-    ) -> Result<Option<T>, String> {
+    /// Asks for the contents of a box.
+    pub async fn ask(&mut self, address: &ContractInstanceId) -> Result<(), String> {
         self.send(ContractRequest::Get {
             key: *address,
             return_contract_code: false,
             subscribe: false,
             blocking_subscribe: false,
         })
-        .await?;
+        .await
+    }
+
+    /// The next box that arrives. `None` if Freenet cannot find it.
+    pub async fn answer(&mut self) -> Result<(ContractInstanceId, Option<Vec<u8>>), String> {
         loop {
-            match self.receive().await? {
-                HostResponse::ContractResponse(ContractResponse::GetResponse {
-                    key,
-                    state,
-                    ..
-                }) if key.id() == address => {
-                    return ciborium::from_reader(state.as_ref())
-                        .map(Some)
-                        .map_err(|e| format!("cannot read the contents of {address}: {e}"));
+            let HostResponse::ContractResponse(answer) = self.receive().await? else {
+                continue;
+            };
+            match answer {
+                ContractResponse::GetResponse { key, state, .. } => {
+                    return Ok((*key.id(), Some(state.to_vec())))
                 }
-                HostResponse::ContractResponse(ContractResponse::NotFound { instance_id })
-                    if instance_id == *address =>
-                {
-                    return Ok(None)
-                }
+                ContractResponse::NotFound { instance_id } => return Ok((instance_id, None)),
                 _ => {}
             }
         }
     }
+
+    /// Reads one box. `None` if Freenet cannot find it.
+    pub async fn read<T: DeserializeOwned>(
+        &mut self,
+        address: &ContractInstanceId,
+    ) -> Result<Option<T>, String> {
+        self.ask(address).await?;
+        loop {
+            let (from, contents) = self.answer().await?;
+            if from == *address {
+                return contents.map(|contents| read(&contents)).transpose();
+            }
+        }
+    }
+}
+
+/// Reads the contents of a box.
+pub fn read<T: DeserializeOwned>(contents: &[u8]) -> Result<T, String> {
+    ciborium::from_reader(contents).map_err(|e| format!("cannot read the contents of a box: {e}"))
 }
 
 /// `native` is the encoding that this library speaks.

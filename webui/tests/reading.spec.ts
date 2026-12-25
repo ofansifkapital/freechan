@@ -152,3 +152,55 @@ test("every page ends with the motto and a link to the source", async ({ page, a
     await expect(await tab).toHaveURL(source);
   }
 });
+
+test("an image under the mouse is shown large, on every page", async ({ app }) => {
+  const box = app.locator("img.hover");
+  const image = app.locator("article").first().locator("img");
+  for (const page of ["front", "thread"]) {
+    await image.hover();
+    await expect(box).toBeInViewport({ ratio: 1 });
+    expect((await box.boundingBox())!.width).toBeGreaterThan((await image.boundingBox())!.width);
+    await app.locator("h1").hover();
+    await expect(box).toHaveCount(0);
+    await image.hover();
+    await expect(box).toHaveCount(1);
+    await image.click();
+    await expect(box).toHaveCount(0);
+    if (page === "front") await expect(app.locator("article.post").first()).toBeVisible();
+  }
+});
+
+test("a link to a post shows the start of the post under the mouse", async ({ app }) => {
+  await app.locator("article").nth(4).locator("h2 a").click();
+  const posts = app.locator("main article.post");
+  await expect(posts).toHaveCount(4);
+  const box = app.locator("div.hover");
+
+  // A long post is cut off.
+  await posts.nth(3).locator(".text a").hover();
+  await expect(box).toContainText("A long post.");
+  await expect(box).toBeInViewport({ ratio: 1 });
+  expect((await box.boundingBox())!.height).toBeLessThanOrEqual(800 * 0.45 + 1);
+
+  // A post in another thread comes with its image, and this page stays.
+  const [other, gone] = await posts.nth(1).locator(".text a").all();
+  await other.hover();
+  await expect(box.locator(".author")).toBeVisible();
+  await expect(box.locator("img")).toBeVisible();
+  await expect(posts).toHaveCount(4);
+  await gone.hover();
+  await expect(box).toHaveText("Post not found.");
+
+  // A click still leads there, and closes the box.
+  await other.click();
+  await expect(app.locator("article.wanted")).toBeInViewport();
+  await expect(box).toHaveCount(0);
+});
+
+test("the box does not reveal a hidden post", async ({ app }) => {
+  await app.getByRole("link", { name: novels }).first().click();
+  await app.locator("article.post").nth(2).locator(".text a").hover();
+  const box = app.locator("div.hover");
+  await expect(box).toContainText("Hidden by the admin: a test");
+  await expect(box.locator(".text")).toHaveCount(0);
+});

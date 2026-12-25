@@ -18,6 +18,9 @@ linux="x86_64-unknown-linux-gnu"
 
 node() { # name, port for clients, port for nodes, more options
     name="$1"; ws="$2"; port="$3"; shift 3
+    if curl -s -o /dev/null "http://127.0.0.1:$ws/"; then
+        echo "port $ws is taken, perhaps by another test board" >&2; exit 1
+    fi
     mkdir -p "$folder/$name/config" "$folder/$name/data" "$folder/$name/log"
     XDG_CACHE_HOME="$folder/$name/cache" FREENET_LOG_TO_STDERR=1 RUST_LOG=info \
         setsid "$freenet" network --ws-api-address 127.0.0.1 --ws-api-port "$ws" \

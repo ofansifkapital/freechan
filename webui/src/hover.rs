@@ -1,0 +1,107 @@
+//! A box over the page with what the mouse is on: an image in full size, or a post.
+
+use crate::reader::{Lookup, Shown, Want};
+use crate::{thread::Post, window, Go, Note};
+use dioxus::prelude::*;
+use freechan_client::Route;
+use freechan_common::v2::PostRef;
+
+#[derive(Clone, PartialEq)]
+pub enum Under {
+    Image(String),
+    Post(PostRef),
+}
+
+/// What the mouse is on, and where it came in.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Hover(Signal<Option<(Under, f64, f64)>>);
+
+impl Hover {
+    pub fn new() -> Self {
+        Self(use_context_provider(|| Self(Signal::new(None))).0)
+    }
+
+    pub fn close(mut self) {
+        self.0.set(None);
+    }
+}
+
+#[component]
+pub fn Hoverable(under: Under, children: Element) -> Element {
+    let mut hover = use_context::<Hover>();
+    let reader = use_coroutine_handle::<Want>();
+    rsx! {
+        span {
+            // Not on entering: a new page can put a link under a mouse that rests.
+            onpointermove: move |event| {
+                // A finger only taps.
+                if event.pointer_type() != "mouse" || hover.0.peek().is_some() {
+                    return;
+                }
+                if let Under::Post(post) = under {
+                    reader.send(Want::Post(post));
+                }
+                let at = event.client_coordinates();
+                hover.0.set(Some((under.clone(), at.x, at.y)));
+            },
+            onpointerleave: move |_| hover.close(),
+            onclick: move |_| hover.close(),
+            {children}
+        }
+    }
+}
+
+/// A link to a post, which shows the post under the mouse.
+#[component]
+pub fn PostLink(to: PostRef, text: String) -> Element {
+    rsx! {
+        Hoverable { under: Under::Post(to), Go { to: Route::to_post(&to), "{text}" } }
+    }
+}
+
+/// It opens towards the side of the window that has more room.
+#[component]
+pub fn HoverBox(shown: Shown) -> Element {
+    let hover = use_context::<Hover>();
+    let Some((under, x, y)) = hover.0.read().clone() else {
+        return rsx! {};
+    };
+    let size = |side: Result<_, _>| {
+        side.ok()
+            .and_then(|s: js_sys::wasm_bindgen::JsValue| s.as_f64())
+    };
+    let width = size(window().inner_width()).unwrap_or_default();
+    let height = size(window().inner_height()).unwrap_or_default();
+    let place = |at: f64, whole: f64, start: &str, end: &str| {
+        if at < whole / 2.0 {
+            (format!("{start}: {}px;", at + 12.0), whole - at - 24.0)
+        } else {
+            (format!("{end}: {}px;", whole - at + 12.0), at - 24.0)
+        }
+    };
+    let (across, room) = place(x, width, "left", "right");
+    let (down, _) = place(y, height, "top", "bottom");
+    match under {
+        Under::Image(source) => rsx! {
+            img { class: "hover", style: "{across} max-width: {room}px", src: "{source}", alt: "" }
+        },
+        Under::Post(at) => {
+            let threads = shown.threads.read();
+            let found = match threads.get(&at.thread_id) {
+                Some(Lookup::Found(page)) => {
+                    page.find(&at.post_id).cloned().ok_or("Post not found.")
+                }
+                Some(Lookup::Missing) => Err("Post not found."),
+                _ => Err("Loading ..."),
+            };
+            rsx! {
+                div { class: "hover", style: "{across} {down} max-width: {room}px",
+                    match found {
+                        Ok(post) => rsx! { Post { post, preview: true } },
+                        Err(why) => rsx! { Note { text: why } },
+                    }
+                }
+            }
+        }
+    }
+}

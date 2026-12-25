@@ -1,15 +1,16 @@
 //! The page of a thread.
 
-use crate::{image::Image, Go, Heading, Note, Tags, Time, Web};
+use crate::{hover::PostLink, image::Image, Go, Heading, Note, Tags, Time, Web};
 use dioxus::prelude::*;
 use freechan_client::{hex, short, Body, Piece, Route, TextLine, ThreadPage};
 
 /// `wanted` is the start of the ID of the post that the link named.
 #[component]
 pub fn Thread(page: ThreadPage, wanted: Option<[u8; 8]>) -> Element {
-    let is_wanted =
-        |post: &freechan_client::Post| wanted.is_some_and(|w| post.at.post_id[..8] == w);
-    let missing = wanted.is_some() && !page.posts.iter().any(is_wanted);
+    let found = wanted
+        .and_then(|wanted| page.find(&wanted))
+        .map(|post| post.at);
+    let missing = wanted.is_some() && found.is_none();
     let title = if page.title.is_empty() {
         "Hidden thread".into()
     } else {
@@ -22,7 +23,7 @@ pub fn Thread(page: ThreadPage, wanted: Option<[u8; 8]>) -> Element {
             Note { text: "Post not found. It may have been removed, or it has not reached your node yet." }
         }
         for post in page.posts {
-            Post { key: "{hex(&post.at.post_id)}", wanted: is_wanted(&post), post }
+            Post { key: "{hex(&post.at.post_id)}", wanted: found == Some(post.at), post }
         }
         if page.closed {
             Note { text: "This thread is closed." }
@@ -31,10 +32,16 @@ pub fn Thread(page: ThreadPage, wanted: Option<[u8; 8]>) -> Element {
 }
 
 #[component]
-fn Post(post: freechan_client::Post, wanted: bool) -> Element {
+pub fn Post(
+    post: freechan_client::Post,
+    #[props(default)] wanted: bool,
+    #[props(default)] preview: bool,
+) -> Element {
+    // An ID may be on the page only once.
+    let id = (!preview).then(|| hex(&post.at.post_id[..8]));
     rsx! {
         article {
-            id: "{hex(&post.at.post_id[..8])}",
+            id,
             class: if wanted { "post wanted" } else { "post" },
             p { class: "meta",
                 span { class: "author", style: "background: {color(&post.author)}",
@@ -58,12 +65,12 @@ fn Post(post: freechan_client::Post, wanted: bool) -> Element {
                     }
                 },
             }
-            if !post.quoted_by.is_empty() {
+            if !preview && !post.quoted_by.is_empty() {
                 p { class: "meta",
                     "referenced by:"
                     for quoting in post.quoted_by {
                         " "
-                        Go { to: Route::to_post(&quoting), ">>{short(&quoting.post_id)}" }
+                        PostLink { to: quoting, text: ">>{short(&quoting.post_id)}" }
                     }
                 }
             }
@@ -82,7 +89,7 @@ fn Line(line: TextLine) -> Element {
                         Web { address: address.clone(), "{address}" }
                     },
                     Piece::Post(text, post) => rsx! {
-                        Go { to: Route::to_post(&post), "{text}" }
+                        PostLink { to: post, text }
                     },
                 }
             }

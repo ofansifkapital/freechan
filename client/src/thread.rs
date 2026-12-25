@@ -15,6 +15,13 @@ pub struct ThreadPage {
     pub posts: Vec<Post>,
 }
 
+impl ThreadPage {
+    /// The post with an ID that starts like this.
+    pub fn find(&self, id: &[u8]) -> Option<&Post> {
+        self.posts.iter().find(|p| p.at.post_id.starts_with(id))
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Post {
     pub at: PostRef,
