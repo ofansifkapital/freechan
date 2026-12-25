@@ -6,7 +6,7 @@ description = "Freechan: the front page of a board, and its tag pages"
 license = "GPL-3.0-only"
 
 [dependencies]
-freenet-stdlib = { version = "0.8", features = ["contract"], default-features = false }
+freenet-stdlib = { version = "0.12.4", features = ["contract"], default-features = false }
 freechan-common = { path = "../../common" }
 serde.workspace = true
 ciborium.workspace = true
