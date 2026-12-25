@@ -6,8 +6,10 @@ members = [
     "contracts/freechan-name-registry",
     "contracts/freechan-index",
     "contracts/freechan-user-shard",
+    "client",
 ]
-resolver = "2"
+# 3 is 2, and also picks packages that work with our compiler.
+resolver = "3"
 
 [workspace.dependencies]
 # Serialization
