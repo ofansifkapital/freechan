@@ -913,3 +913,19 @@ fn votes_and_named_posts_need_a_claimed_name() {
     assert!(update(&without, &s, vec![change(v)]).is_err());
     assert!(update(&without, &s, vec![change(bobs)]).is_ok());
 }
+
+/// The admin can remove a name. That must not keep a copy with older posts out.
+#[test]
+fn what_a_copy_already_holds_needs_no_name() {
+    let (p, s, reply) = thread();
+    let name = Some("bob".to_string());
+    let named = post_with(&bob(), |b| b.author_name = name);
+    let s = send(&p, &s, DeltaPayload::Post(named));
+    let ours = send(&p, &s, DeltaPayload::Vote(vote(&bob(), &reply, true, 1)));
+    let theirs = send(&p, &ours, DeltaPayload::Post(post(&carol(), "new", 9)));
+    let mut removed = names();
+    removed.claims.remove(&id_of(&bob()));
+    let data = vec![copy(&theirs), names_from(NAMES, &removed)];
+    let new = update(&p, &ours, data).unwrap().unwrap_valid();
+    assert_eq!(new.as_ref(), cbor(&theirs));
+}
