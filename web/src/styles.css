@@ -1,0 +1,849 @@
+/* Freechan — visual parity with sofiechan.com.
+   Design tokens captured directly from sofiechan's live CSS (Aug 2026).
+   Palette: off-white paper bg, white floating cards with soft shadow
+   (NO borders), system sans-serif, small body, light h1, muted pink
+   links, green for endorse, red only for "hide". */
+
+:root {
+    --bgmain: #f8f8f8;   /* page background */
+    --bgtext: #ffffff;   /* card / input background */
+    --bgtarget: #f0f0f0; /* hover background */
+    --fgtext: #222222;   /* near-black text */
+    --fggrey: #777777;   /* muted text */
+    --pink: #aa5588;     /* link accent (sofiechan --pink) */
+    --green: #88aa77;    /* in-post quoted text */
+    --upvote: #5a9;   /* endorse green (ADR 0021 D8: sofiechan-exact, NOT #55aa99) */
+    --dnvote: #c65;   /* reject / hide red-brown (ADR 0021 D8: sofiechan-exact, NOT #cc6655) */
+    --shadow: #2221;     /* soft card shadow (12% black) */
+
+    /* human-readable display name chip background (ADR 0008 Part B).
+       Fallback mute; real per-pseudonym colors are derived per-post. */
+    --chip-bg: #e8e4e8;
+
+    --post-radius: 4px;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+    font-family: sans-serif;
+    font-size: 15px;
+    line-height: 1.4;
+    color: var(--fgtext);
+    background-color: var(--bgmain);
+}
+
+/* sofiechan keeps an 8px gutter, centered 800px column */
+main, .container {
+    max-width: 800px;
+    margin: 0 auto;
+    padding: 0 8px;
+    margin-bottom: 20em;
+}
+
+a { color: var(--pink); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+h1 { font-weight: 200; font-size: 26px; }
+
+/* ─── Header / toolbar (sofiechan slim top bar) ─── */
+
+/* Slim 45px-ish top bar. Per sofiechan, the instance logo sits top-left
+   and the controls (pseudonym, conn status, +new thread, log in) sit
+   right — so the bar is space-between. */
+.header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--bgtarget);
+}
+
+/* Instance logo (ADR 0023) — left-most in the
+   header, exactly where sofiechan puts its inline SVG logo. Like sofiechan,
+   the logo is wrapped in a link back home and given horizontal px-1 padding.
+   Doubled from the initial 28px per review. */
+.header-left {
+    display: flex;
+    align-items: center;
+}
+.instance-logo-link {
+    display: flex;
+    align-items: center;
+    padding-right: 0.5em;
+    padding-left: 0.5em;
+    text-decoration: none;
+}
+.instance-logo {
+    height: 56px;
+    width: auto;
+    display: block;
+}
+
+.header-right {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+}
+
+/* Large light site heading below the bar, per sofiechan: font-weight 200
+   (ultra-light), ~30px, generous ~20px vertical margin. On a thread view it
+   shows the thread title; the 'Freechan' wordmark links home. */
+.site-heading {
+    font-weight: 200;
+    font-size: 30px;
+    line-height: 1.2;
+    margin: 20px 0;
+    color: var(--fgtext);
+}
+.site-heading .header-link {
+    color: var(--fgtext);
+    text-decoration: none;
+    font-weight: 200;
+    font-size: inherit;
+}
+.site-heading .header-link:hover { text-decoration: underline; }
+
+.pseudonym {
+    font-size: 13px;
+    color: var(--fggrey);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.pseudonym .anonid { font-size: 13px; }
+.status-connected { color: var(--upvote); font-size: 13px; }
+.status-disconnected { color: var(--fggrey); font-size: 13px; }
+/* B7 (t_73d60cd2): degraded-but-honest live-update marker (header, next
+   to the connection dot). Amber-ish, not red — reads work; only the
+   node's live update notifications are unavailable. */
+.live-status-degraded { color: #b3660a; font-size: 13px; }
+
+.status {
+    padding: 6px 10px;
+    background: var(--bgtext);
+    box-shadow: 0 0 4px var(--shadow);
+    border-radius: var(--post-radius);
+    margin-bottom: 12px;
+    font-size: 13px;
+    color: var(--fggrey);
+}
+
+/* ─── Pseudonym chip (sofiechan .anonid) ─── */
+
+/* Text color is pinned near-black unconditionally, matching sofiechan:
+   the username sits on a vibrant pastel chip, so it must NOT flip light in
+   dark mode (readability). Only the chip background differs per nym. */
+.anonid {
+    border-radius: var(--post-radius);
+    padding: 0 4px;
+    white-space: nowrap;
+    color: #222222;
+    font-size: 14px;
+}
+a.anonid { text-decoration: none; }
+
+/* ─── Posts (sofiechan .post card) ───
+   Thread VIEW posts are white shadowed cards. The landing page (index) is
+   deliberately cardless — plain content on the page background with a thin
+   separator between threads, matching sofiechan's clean index. */
+
+article.post, .thread-op-detail, .reply, .new-thread-form, .reply-form {
+    overflow-wrap: break-word;
+    overflow: auto;
+    padding: 8px;
+    margin: 8px -8px;
+    background: var(--bgtext);
+    border-radius: var(--post-radius);
+    box-shadow: 0 0 4px var(--shadow);
+}
+
+article.post { cursor: default; }
+
+/* Landing page thread cards are plain (no white card / shadow). Only the
+   title+preview body (.linktitle) is the clickable link, not the whole card. */
+.thread-op {
+    padding: 10px 0;
+    margin: 0;
+    border-bottom: 1px solid var(--bgtarget);
+    background: transparent;
+    box-shadow: none;
+}
+.thread-op:last-child { border-bottom: none; }
+
+/* sofiechan index title + preview — the whole body is a link. The title is
+   only slightly larger than the body and normal weight (not bold), so it
+   blends with the preview text — that's the sofiechan balance. */
+.linktitle { color: unset; text-decoration: none; }
+.linktitle:hover { text-decoration: underline; }
+.indextitle { font-size: 110%; font-weight: 400; color: var(--fgtext); }
+/* ADR 0021 D9: no pre-wrap on the index preview — sofiechan's .preview
+   has no pre-wrap; the flattening (D1) turns multi-line into one flow
+   and the CSS must not re-wrap it. Thread view (.post-content) still has
+   white-space: pre-wrap for normal line breaks. */
+.preview { color: var(--fggrey); font-size: 90%; font-weight: normal; overflow-wrap: break-word; }
+
+/* 'posted X ago with N replies' meta line below the preview (sofiechan:
+   grey options row — meta text and vote buttons sit close together, NOT
+   pushed to opposite ends; the buttons follow the text with a small gap). */
+.options.line {
+    display: flex;
+    justify-content: flex-start;
+    align-items: baseline;
+    gap: 8px;
+    margin-top: 4px;
+    font-size: 90%;
+    font-weight: normal;
+    color: var(--fggrey);
+}
+.options .options-left { color: var(--fggrey); }
+
+/* sofiechan .plain — a link that looks like static text (inherits color
+   and font), used for reply previews on the homepage (ADR 0021 D9). */
+a.plain { color: inherit; text-decoration: none; font-size: inherit; font-weight: inherit; }
+a.plain:hover { text-decoration: underline; }
+
+/* Homepage OP thumbnail (ADR 0021 D9): right-floated, smaller than the
+   thread-view .post-thumbnail, matching sofiechan's img.indexop. */
+.indexop { float: right; max-width: 140px; max-height: 105px; margin: 0 0 0.5em 0.5em; border-radius: var(--post-radius); }
+/* The thumb's link wrapper (text-thumbnail-fixes, 10-05: thumbs
+   link to the thread OP — sofiechan wraps img.indexop in its own <a
+   href="/p/<id>">, measured live). The float lives on the IMG; the <a>
+   wrapper is inline and must not introduce underline/pink on hover —
+   a thumbnail is not a text link. */
+a.thumb-link { display: block; text-decoration: none; }
+a.thumb-link:hover img { opacity: 0.85; }
+@media (max-width: 1246px) {
+    .indexop { max-width: 100px; max-height: 75px; }
+}
+
+/* New thread link in the header (ADR 0021 D9): sofiechan's compose lives
+   in the header, not on the homepage itself. */
+.new-thread-link { font-size: 13px; color: var(--fggrey); text-decoration: none; }
+.new-thread-link:hover { color: var(--pink); text-decoration: underline; }
+
+/* "Get SkeletonKey" link in the header: points users without a key at
+   the page that sells them. Hidden once logged
+   in — render() toggles it together with #login-btn. */
+.get-skeletonkey-link { font-size: 13px; color: var(--fggrey); text-decoration: none; }
+.get-skeletonkey-link:hover { color: var(--pink); text-decoration: underline; }
+
+
+/* Post header line — sofiechan's grey "said in #N time ago:" h4 */
+.post-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+    color: var(--fggrey);
+    margin-bottom: 0;
+    font-weight: normal;
+    padding: 0;
+    border-bottom: none;
+}
+.post-header-left {
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
+    flex-wrap: wrap;
+}
+.post-header .said { color: var(--fggrey); font-size: 14px; }
+
+.post-number {
+    font-size: 14px;
+    color: var(--fggrey);
+}
+.post-number.clickable {
+    color: var(--pink);
+    cursor: pointer;
+    text-decoration: none;
+}
+.post-number.clickable:hover { text-decoration: underline; }
+
+.post-author { font-family: inherit; font-size: 14px; }
+
+.post-time {
+    font-size: 13px;
+    color: var(--fggrey);
+    cursor: help;
+    margin-left: auto;
+}
+
+/* Vote buttons (ADR 0021 D8) — sofiechan's two-button textbtn pair on the
+   right of the post header: endorse tick (hovergreen) + hide cross
+   (hoverred), colored only on hover. Copied from sofiechan's live CSS. */
+.post-header-right {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    white-space: nowrap;
+}
+/* sofiechan .icon sizing: 1em square, baseline-aligned */
+.icon {
+    width: 1em;
+    height: 1em;
+    vertical-align: -0.125em;
+}
+/* borderless, inline text-size transparent buttons (sofiechan textbtn) */
+button.textbtn {
+    font-family: inherit;
+    font-size: inherit;
+    border: none;
+    background: unset;
+    padding: 0 2px;
+    margin: 0;
+    color: inherit;
+    cursor: pointer;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+}
+.vote-icon { display: inline-flex; align-items: center; color: inherit; }
+/* idle pair: colored only on hover (sofiechan hovergreen/hoverred) */
+button.textbtn.hovergreen:hover { background: var(--upvote); color: var(--bgmain); }
+button.textbtn.hoverred:hover { background: var(--dnvote); color: var(--bgmain); }
+/* Gated vote pair (t_5545d248): the gate itself is real — the button carries
+   `disabled`, so no click ever reaches the handler — but until this rule the
+   pair LOOKED live: full opacity, pointer cursor, and the two :hover colours
+   above (CSS applies :hover to disabled buttons too). Dim it and drop the
+   hover paint so the control reads as unavailable. MUST stay after the
+   hovergreen/hoverred rules: equal specificity, source order decides. */
+button.textbtn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+}
+button.textbtn:disabled:hover {
+    background: unset;
+    color: inherit;
+}
+/* already-judged state utilities (unused in the stub; land with voting) */
+.green { color: var(--upvote); }
+.red { color: var(--dnvote); }
+
+/* ─── Thread title & content ─── */
+
+/* sofiechan quoted text in green (ADR 0021 D2: live .quote spans, exact
+   sofiechan #88aa77 via --green, NOT 4chan's #789922) */
+.post-content { white-space: pre-wrap; overflow-wrap: break-word; }
+.quote { color: var(--green); }
+
+/* "referenced by" backlinks (ADR 0021 D4) — an h4 block at the bottom of a
+   post listing the posts that >>XXXX-reference it. Thread view only. */
+.referenced-by {
+    font-size: 14px;
+    font-weight: normal;
+    color: var(--fggrey);
+    margin-top: 6px;
+}
+/* v2 refs + backlinks render through .quoteref (linkifyRefs, ADR 0021
+   D5 uniform rule). */
+.referenced-by .quoteref { color: var(--pink); }
+
+/* ─── Hover parent preview (ADR 0021 D3) ────────────────────────────────
+   Copied verbatim from sofiechan's live stylesheet (.link-preview rule):
+   absolute, hidden by default, capped at 45vh with overflow hidden; the
+   bottom fade is toggled at runtime by flagOverflow (scrollHeight >
+   clientHeight -> .overflowing). The popup renders the FULL post markup but
+   the box clips it — NOT char truncation. */
+.link-preview {
+    position: absolute;
+    display: none;
+    background: var(--bgtext);
+    border: 1px solid var(--fggrey);
+    border-radius: 3px;
+    padding: 8px;
+    min-width: 400px;
+    max-width: 50vw; /* desktop. mobile breakpoint allows 90vw */
+    max-height: 45vh; /* never let the preview run off screen */
+    overflow-y: hidden;
+    z-index: 102;
+    box-shadow: 0 0 4px var(--shadow);
+}
+.link-preview.overflowing::after {
+    content: "";
+    position: absolute;
+    width: 100%;
+    height: 40px;
+    bottom: 0;
+    left: 0;
+    z-index: 103;
+    background: linear-gradient(to bottom, transparent, var(--bgtext));
+}
+.link-preview .nostyle { pointer-events: none; }
+.link-preview .preview-header {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    flex-wrap: wrap;
+    font-weight: normal;
+    font-size: 14px;
+    color: var(--fggrey);
+    margin-bottom: 4px;
+}
+.link-preview .said-in { color: var(--fggrey); }
+.link-preview .preview-age { color: var(--fggrey); }
+.link-preview .rendered {
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    font-size: 15px;
+    color: var(--fgtext);
+}
+.link-preview .rendered .quote { color: var(--green); }
+/* sofiechan parity: a `>>XXXX` hover preview includes the referenced post's
+   image as a compact thumbnail (floated, capped so it doesn't crowd the popup
+   or overflow the preview's max-height). */
+.link-preview .post-thumbnail {
+    float: right;
+    max-width: 120px;
+    max-height: 90px;
+    margin: 0 0 0.5em 0.5em;
+}
+@media (max-width: 900px) {
+    .link-preview { min-width: 40vw !important; max-width: 90vw !important; }
+}
+
+/* ─── Homepage thread list (sofiechan index) ─── */
+
+/* Landing-page reply previews — sofiechan's indented (.tabbed) feed.
+   Flush under the OP (no separate card), greyed preview text, with the
+   post number / time / score controls on one meta line. */
+.reply-preview {
+    padding-left: 2em;              /* sofiechan .tabbed indent */
+    padding-bottom: 6px;
+    margin-top: 4px;
+}
+.rep-preview-text {
+    color: var(--fggrey);
+    font-size: 90%;
+    overflow-wrap: break-word;
+}
+.rep-preview-text a { color: var(--pink); }
+.rep-preview-meta {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    margin-top: 2px;
+    font-size: 13px;
+    color: var(--fggrey);
+}
+/* The shared .post-time rule sets margin-left: auto (for the thread-view
+   header, where time + vote buttons sit right); in the index reply preview
+   sofiechan places the meta directly below the preview text, left-aligned —
+   so cancel the auto-margin here. */
+.rep-preview-meta .post-time { margin-left: 0; }
+.rep-preview-meta .post-number { font-size: 13px; }
+
+.orphan-section { margin-top: 8px; }
+.orphan-heading {
+    font-size: 13px;
+    color: var(--fggrey);
+    margin-bottom: 4px;
+}
+
+/* ─── New thread / reply form (sofiechan composeblock) ─── */
+
+.new-thread-form, .reply-form {
+    padding: 8px;
+}
+.form-heading {
+    font-size: 18px;
+    font-weight: 200;
+    margin-bottom: 8px;
+    color: var(--fgtext);
+}
+
+.title-input, .post-input, .login-input {
+    font-family: inherit;
+    font-size: inherit;
+    line-height: inherit;
+    width: 100%;
+    box-sizing: border-box;
+    border: none;
+    outline: 1px solid var(--fggrey);
+    border-radius: var(--post-radius);
+    background: var(--bgtext);
+    color: var(--fgtext);
+    padding: 4px;
+    margin: 3px 0;
+}
+.title-input:focus, .post-input:focus, .login-input:focus { outline: 1px solid var(--pink); }
+.post-input { min-height: 120px; resize: vertical; }
+/* The login textarea is a multi-line paste box — rectangular (not a small
+   square), tall enough to read pasted skeletonkey credentials comfortably. */
+.login-input { min-height: 180px; resize: vertical; }
+
+.image-input { font-size: 13px; margin: 3px 0; }
+
+/* "× remove" button for a selected image file — mirrors the tag-chip-remove
+   styling (tag selection/removal, ADR 0025 D8) so removing a picked image is
+   visually consistent with removing a chosen tag. */
+.image-remove {
+    margin-left: 4px;
+    color: var(--pink);
+    font-size: 12px;
+}
+.image-remove:hover { text-decoration: underline; }
+
+.submit-btn, .new-thread-btn {
+    font-family: inherit;
+    font-size: 13px;
+    padding: 0.2em 1em;
+    border-radius: var(--post-radius);
+    border: 1px solid var(--fggrey);
+    background: var(--bgtext);
+    color: var(--fgtext);
+    cursor: pointer;
+    white-space: nowrap;
+}
+.submit-btn:hover, .new-thread-btn:hover {
+    background: var(--fggrey);
+    color: var(--bgtext);
+    text-decoration: none;
+}
+.submit-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+.submit-btn:disabled:hover {
+    background: var(--bgtext);  /* undo hover effect when disabled */
+    color: var(--fgtext);
+}
+.new-thread-btn { display: inline-block; }
+
+/* ─── Post images (ADR 0002) — sofiechan .thumb float ─── */
+
+.post-thumbnail {
+    float: right;
+    margin: 0 0 0.5em 0.5em;
+    max-width: 200px;
+    max-height: 150px;
+    border-radius: var(--post-radius);
+    cursor: zoom-in;
+}
+/* sofiechan behavior: clicking enlarges the image IN PLACE — drops the
+   float and size caps so the full image reflows in the document (page may
+   scroll/grow). No overlay/lightbox. Click again to shrink back. */
+.post-thumbnail.clicked {
+    float: none;
+    display: block;
+    max-width: 100%;
+    max-height: 100vh;
+    width: auto;
+    height: auto;
+    margin: 0.5em auto;
+}
+@media (max-width: 1246px) {
+    .post-thumbnail { max-width: 140px; max-height: 105px; }
+}
+
+/* ─── Thread detail ─── */
+
+.thread-detail { display: flex; flex-direction: column; }
+.replies { display: flex; flex-direction: column; }
+
+/* ─── Voting (stub) — sofiechan endorse/hide affordances ─── */
+
+.approve-btn {
+    font-family: inherit;
+    font-size: 13px;
+    padding: 0.2em 1em;
+    border-radius: var(--post-radius);
+    border: 1px solid var(--fggrey);
+    background: var(--bgtext);
+    color: var(--fgtext);
+    cursor: pointer;
+    white-space: nowrap;
+}
+.approve-btn:hover {
+    background: var(--upvote);
+    border-color: var(--upvote);
+    color: var(--bgtext);
+}
+
+.empty {
+    text-align: center;
+    color: var(--fggrey);
+    padding: 24px 0;
+    font-style: italic;
+}
+
+/* ─── Profile page feed wrapper + heading (ADR 0024) ──── */
+
+/* ─── Tag chips + tag selector (ADR 0025) ─────────────────────────── */
+
+/* Tag chips on OP cards rendered inline in the options line (sofiechan
+   parity): `<span class="pl-1"><a class="preview pr-1">tag</a></span>`,
+   same muted grey .preview font-size as the "posted …" text. Hover keeps the
+   grey (sofiechan does NOT color the tag purple on hover) — only underline. */
+.pl-1.tag-inline { display: inline; }
+.pl-1.tag-inline a.preview { color: var(--fggrey); font-size: inherit; }
+.pl-1.tag-inline a.preview:hover { color: var(--fggrey); text-decoration: underline; }
+
+/* The reply-count label ("no replies"/"N replies") on OP cards is a link to
+   the thread OP, styled in the sofiechan link pink (same as the title link),
+   not the muted grey of the surrounding options text. */
+.reply-count-link { color: var(--pink); text-decoration: none; }
+.reply-count-link:hover { text-decoration: underline; }
+
+/* Thread view tag editor (sofiechan's `<nav id="tageditor" class="my-1">`):
+   plain tag links between the `<h1>` title and the OP post — already in the
+   sofiechan link pink, no chip background. */
+nav#tageditor.tag-editor { display: flex; flex-wrap: wrap; gap: 8px; margin: 0.5em 0; }
+nav#tageditor.tag-editor .tag-link { color: var(--pink); text-decoration: none; }
+nav#tageditor.tag-editor .tag-link:hover { text-decoration: underline; }
+
+/* New-thread tag selector (ADR 0025 D8): constrained dropdown + chosen chips. */
+.tag-selector {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 4px 0;
+    font-size: 13px;
+    color: var(--fggrey);
+}
+.tag-label {
+    font-size: inherit;
+}
+.tag-input {
+    font-family: inherit;
+    font-size: inherit;
+    padding: 2px 4px;
+    border: none;
+    outline: 1px solid var(--fggrey);
+    border-radius: var(--post-radius);
+    background: var(--bgtext);
+    color: var(--fgtext);
+}
+.tag-input:focus { outline: 1px solid var(--pink); }
+.tag-add-btn { font-size: 12px; padding: 2px 8px; }
+.tag-hint { font-size: 12px; }
+/* ADR 0025 (amended): no genesis tags deployed — the form can't build a
+   tag selector and no thread can be posted. Amber warning. */
+.tag-selector-empty .tag-hint {
+    color: var(--pink);
+    font-weight: 500;
+}
+.tag-chosen {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    align-items: center;
+}
+.tag-chosen-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--fgtext);
+    background: var(--bgtarget);
+    border-radius: var(--post-radius);
+    padding: 1px 6px;
+}
+.tag-chip-remove {
+    border: none;
+    background: unset;
+    color: inherit;
+    cursor: pointer;
+    font-size: 12px;
+    line-height: 1;
+    padding: 0;
+}
+.tag-chip-remove:hover { color: var(--dnvote); }
+
+/* ─── Profile page feed wrapper + heading (ADR 0024) ──── */
+
+/* Sofiechan's .mt50 feed wrapper on the profile page. */
+.mt50 {
+    margin-top: 50px;
+}
+
+/* Word cloud + homepage tag bar spacing utilities (ADR 0026), copied
+   verbatim from sofiechan's live stylesheet (2026-08-19): `.mt0` on the
+   word-cloud line (tight under the h1), `.mbh1` (h1-sized bottom margin)
+   before the feed, `.mt-1`/`.mb50` on the homepage tag bar. */
+.mt0 { margin-top: 0; }
+.mbh1 { margin-bottom: 20.1px; }
+.mt-1 { margin-top: 0.5em; }
+.mb50 { margin-bottom: 50px; }
+
+/* The profile page's <h1> (the shell .site-heading with .profile-heading
+   added) is sofiechan's `<h1 class="flexspace mb0">`: a flex row with the
+   author's anonid name chip on the left and the (stubbed) nym judge
+   controls on the right. This overrides the default 30px ultra-light
+   site-heading so the chip reads at its natural inline size. */
+.site-heading.profile-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-weight: 200;
+    font-size: 30px;
+    line-height: 1.2;
+    margin: 20px 0;
+    color: var(--fgtext);
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.site-heading.profile-heading .left {
+    display: inline-flex;
+    align-items: center;
+}
+.site-heading.profile-heading .left .anonid {
+    font-size: inherit; /* banner-sized like sofiechan — the chip inherits
+                           the h1 30px font, NOT the small 14px from .anonid */
+}
+.site-heading.profile-heading .right.small {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 14px;
+}
+
+/* The "in thread" intro on foreign-thread replies is a .plain link
+   whose parent <p> sits above the .tabbed preview — matching sofiechan's
+   `/u/alexham` style. */
+article.post.thread-op > p:first-child {
+    margin: 0 0 4px 0;
+}
+article.post.thread-op > p:first-child a.plain {
+    font-size: 13px;
+    color: var(--fggrey);
+}
+
+/* ─── Feed pager (feed-pager) ─────────────────────────────────── */
+
+/* The Google-homage pager (user's corrected spec): ONE instance of
+   "freechan" whose e-run IS the pager — each e is a page; the current
+   page's e is plain text, the rest are links (hover: pink). The f and
+   chan shell + slashes-free, centered, grey. */
+.feed-pager {
+    margin-top: 20px;
+    font-size: 14px;
+    color: var(--fggrey);
+    text-align: center;
+}
+.feed-pager a { color: var(--fggrey); padding: 0 1px; }
+.feed-pager a:hover { color: var(--pink); text-decoration: none; }
+.feed-pager .pager-current { color: var(--fgtext); }
+
+/* ─── Instance footer (ADR 0023) ─── */
+
+/* Fixed software attribution on every page. The instance name changes per
+   deployment; "freechan" is the software and stays constant. Muted grey +
+   target border so it adapts to dark mode automatically. */
+.instance-footer {
+    margin-top: 48px;
+    font-size: 13px;
+    color: var(--fggrey);
+    text-align: center;
+}
+.instance-footer hr {
+    border: none;
+    border-top: 1px solid var(--bgtarget);
+    margin-bottom: 12px;
+}
+
+/* Dark mode parity (sofiechan ships one via prefers-color-scheme) */
+@media (prefers-color-scheme: dark) {
+    :root {
+        --bgmain: #222222;
+        --bgtext: #292929;
+        --bgtarget: #383838;
+        --fgtext: #cccccc;
+        --fggrey: #999999;
+        --pink: #eeb8cc;
+    }
+    .site-heading .header-link { color: var(--fgtext); }
+}
+/* ADR 0029 D3: username "set name" row — input + button side-by-side */
+.username-set-row { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+.username-set-btn { padding: 2px 8px; font-size: 13px; }
+.username-feedback { font-size: 12px; margin-left: 4px; }
+.feedback-ok { color: #2a7a2a; }
+.feedback-err { color: #cc3333; }
+
+/* ─── WP4 v2 (ADR 0037 Q2): pending-delivery state ─────────────────────
+   A post with unconfirmed deliveries renders at reduced opacity with a
+   tiny "…" dot. On all-confirmed the extra chrome disappears entirely
+   (no-badge IS the confirmed state). Stuck/failed: the dot becomes a
+   clickable retry affordance. */
+.post.delivering { opacity: 0.72; }
+.post .deliver-dot {
+  display: inline-block;
+  margin-left: 8px;
+  color: #999;
+  font-size: 11px;
+  vertical-align: middle;
+  animation: deliver-pulse 1.2s ease-in-out infinite;
+}
+@keyframes deliver-pulse {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 1; }
+}
+.post .deliver-retry {
+  margin-left: 8px;
+  font-size: 12px;
+  color: #b3660a;
+  cursor: pointer;
+  text-decoration: underline;
+}
+/* claim-gate hint on the disabled reply button */
+#reply-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* ─── Cardless list entries (sofiechan index parity, 2026-09-29) ────────
+   sofiechan's index/profile/tag entries are BARE <article>s: flush on the
+   page background, no card chrome, no separators — whitespace only. Our
+   old `.thread-op` reset (background: transparent) lost to the
+   `article.post` card rule on specificity, so list pages showed white
+   cards everywhere. v2 list entries now use `.index-entry` (no card
+   selector at all) with sofiechan's measured spacing. */
+.index-entry {
+    padding: 8px 0;
+    margin: 0;
+    clear: both;
+    background: transparent;
+    box-shadow: none;
+    border: none;
+}
+.index-entry .indextitle { font-size: 110%; font-weight: normal; }
+.index-entry .preview { color: var(--fggrey); font-size: 90%; font-weight: normal; overflow-wrap: break-word; }
+/* profile reply-group entries: the indented grey reply text + trailing
+   relative time on the same line (sofiechan's tabbed comment look) */
+.index-entry .tabbed {
+    padding-left: 2em;
+    margin: 10px 0;
+    color: var(--fggrey);
+    font-size: 90%;
+}
+.index-entry .tabbed .preview { color: var(--fggrey); font-size: 100%; }
+.index-entry .tabbed .post-time { margin-left: 8px; font-size: 85%; }
+/* the reply PERMALINK: sofiechan makes the reply body clickable (deep-link
+   to the reply in its thread). Grey like static text; pink on hover. */
+.index-entry .tabbed a.reply-permalink { color: var(--fggrey); font-size: 100%; }
+.index-entry .tabbed a.reply-permalink:hover { color: var(--pink); }
+
+/* ADR 0038 D1 amendment: the claim-entry affordances. Grey hint family
+   (sofiechan .preview register); pink on hover like the reply permalink. */
+.reply-claim-hint { color: var(--fggrey); font-size: 90%; margin: 4px 0; }
+.reply-claim-hint a.reply-claim-link { color: var(--fggrey); text-decoration: underline; }
+.reply-claim-hint a.reply-claim-link:hover { color: var(--pink); }
+a.identity-claim-link { color: var(--fggrey); font-size: 90%; text-decoration: underline; }
+a.identity-claim-link:hover { color: var(--pink); }
+
+/* Tombstone placeholder (placeholder ruling 2026-10-27, t_5efeab2d): the
+   armored admin block replaces body + image + votes; the card stays in
+   place and counted. The armor renders in the banned-note register
+   (dim red; it is a moderation face), preformatted for the fence lines. */
+.tombstone-armor {
+  color: var(--fggrey);
+  font-size: 85%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: rgba(0, 0, 0, 0.04);
+  padding: 4px 8px;
+  margin: 2px 0;
+  border-radius: 4px;
+}
+article.tombstoned .post-header .anonid { filter: grayscale(0.6); }
+.tombstoned-row .reply-permalink { font-style: italic; }

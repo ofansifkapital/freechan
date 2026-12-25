@@ -1,0 +1,62 @@
+# What freechan is
+
+Agreed between the user and Claude on 25 December 2026. If another document in this
+repository disagrees with this one, this one is right.
+
+freechan is software for running an imageboard: threads that start with a post, often
+with an image, followed by replies, tags and votes. People use it in their browser,
+through a part we call the webUI. It is modelled on sofiechan, so it should feel like a
+magazine, not like a cheap forum.
+
+No company or central server holds a board. Its posts are kept on the computers of people
+who run Freenet, so nobody can switch it off by closing one server. A board lasts while
+some of those computers keep a copy. It does not live on by itself.
+
+We build freechan for one board, our own. The source is open, so anyone can start
+another, but we do no extra work for that.
+
+The webUI is one client among many. Any program can read, post and vote, as long as it
+talks to a running Freenet and signs with a member's key.
+
+## Who does what
+
+- **Readers** need no key. They read on Freenet, or on an ordinary website that shows the
+  same posts and cannot be used to post. If the website is blocked, the board carries on.
+- **Members** have a key, called a SkeletonKey, and with it they post and vote. Anyone who
+  pays for a key in Monero gets one. During the trial, the admin hands keys to friends.
+  To post or vote, a member needs Freenet running, normally on their own computer.
+- **The admin** runs the board: chooses the tags, hides posts and bans keys. Bans are
+  permanent. The admin can stop giving out keys, or raise the price.
+
+## Masks
+
+A board is a masked ball. What counts is whether an idea is good, not who said it.
+
+- A member's name comes from their key. Nobody chooses a name.
+- Everything done with one key is visibly by the same member, including votes: each is
+  stored with the voter's key, even where the webUI does not show it.
+- Members may say who they are. That cannot be undone for that key. A new key gives a new
+  mask, but only for new posts. A lost key cannot be recovered.
+- Freenet does not hide a member's internet address from the computers it connects to
+  directly. Someone who needs that can run Freenet on a rented server.
+
+## What cannot be undone
+
+Hiding a post removes it from the webUI, but its text stays in the network's data. We know
+of no way around this. Members should know it before they post.
+
+## Not built yet
+
+Today's code differs from this document in the ways below. Whoever builds one of these
+removes it from the list in the same branch. When the list is empty, this section goes
+too.
+
+- Members can still claim a name of their own, and only those who did can vote.
+- A ban is not complete. A banned member who changes their copy of the webUI can still
+  vote, and can still post in threads where they were not banned separately.
+- The website design allows posting. It has to become read-only, in plain HTML that works
+  without JavaScript.
+- Keys are made in advance, secret part included. We want the member's own browser to make
+  the key and the shop only to stamp it, without seeing which key it stamps.
+- Votes are only counted. We want them to say something about quality, as on sofiechan,
+  where votes from people whose posts are well rated count for more.

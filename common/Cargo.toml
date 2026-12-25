@@ -1,0 +1,13 @@
+[package]
+name = "freechan-common"
+version.workspace = true
+edition.workspace = true
+description = "Freechan: what the contracts and clients share"
+license = "GPL-3.0-only"
+
+[dependencies]
+ciborium.workspace = true
+serde.workspace = true
+ed25519-dalek = { workspace = true, default-features = false, features = ["alloc", "serde"] }
+blake3.workspace = true
+base64 = "0.22"

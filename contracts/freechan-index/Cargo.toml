@@ -1,0 +1,23 @@
+[package]
+name = "freechan-index"
+version = "0.1.0"
+edition = "2021"
+description = "Freechan: the front page of a board, and its tag pages"
+license = "GPL-3.0-only"
+
+[dependencies]
+freenet-stdlib = { version = "0.8", features = ["contract"], default-features = false }
+freechan-common = { path = "../../common" }
+serde.workspace = true
+ciborium.workspace = true
+ed25519-dalek = { workspace = true, default-features = false, features = ["alloc", "serde"] }
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = ["contract", "freenet-main-contract"]
+contract = ["freenet-stdlib/contract"]
+trace = ["freenet-stdlib/trace"]
+# Without this feature the contract builds, but Freenet rejects it: "export not found".
+freenet-main-contract = []

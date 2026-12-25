@@ -1,0 +1,25 @@
+[package]
+name = "freechan-media-contract"
+version = "0.1.0"
+edition = "2021"
+description = "Freechan: one image"
+license = "GPL-3.0-only"
+
+[dependencies]
+freenet-stdlib = { version = "0.8", features = ["contract"], default-features = false }
+blake3 = "1.5.3"
+byteorder = "1.5.0"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = ["contract", "freenet-main-contract"]
+contract = ["freenet-stdlib/contract"]
+trace = ["freenet-stdlib/trace"]
+# Without this feature the contract builds, but Freenet rejects it: "export not found".
+freenet-main-contract = []
+
+[dev-dependencies]
+tar = "0.4"
+xz2 = "0.1"

@@ -1,0 +1,37 @@
+[workspace]
+members = [
+    "common",
+    "contracts/freechan-media-contract",
+    "contracts/freechan-thread-shard",
+    "contracts/freechan-name-registry",
+    "contracts/freechan-index",
+    "contracts/freechan-user-shard",
+]
+resolver = "2"
+
+[workspace.dependencies]
+# Serialization
+ciborium = "0.2.2"
+serde = { version = "1.0.130", features = ["derive"] }
+
+# Cryptography
+ed25519-dalek = { version = "2.1.1", default-features = false, features = ["alloc", "serde"] }
+blake3 = { version = "1.5.3", features = ["serde"] }
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+
+[profile.release]
+opt-level = 'z'
+lto = true
+codegen-units = 1
+panic = 'abort'
+strip = true
+
+[profile.release.package."*"]
+opt-level = 'z'
+
+# Tests check many signatures, which is very slow without this.
+[profile.dev]
+opt-level = 2
