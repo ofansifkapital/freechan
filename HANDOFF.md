@@ -1,7 +1,7 @@
 # Handoff
 
 Date: 2026-12-25
-Sessions 1 to 3 are done. **Next: session 4, the test audit.**
+Sessions 1 to 4 are done. **Next: session 5, the webUI for reading.**
 
 ## What we are doing
 
@@ -30,10 +30,40 @@ What must not be public is in `~/freechan-private-notes.md`; never copy it in he
 Hermes is an earlier agent, now paused. The cards (`t_...`) are its notes, in
 `~/freechan-survey-work/watch/freenet-watch/kanban.db`. Keep that file until the launch.
 
+From its next restart, this computer has 8 processors and 16 GB of memory (check with
+`nproc`). Agents may use all of it.
+
 The user is here most of the day until 1 January. Use that time to talk and decide.
 
-All 98 tests passed when this history began. Session 3 removed the old tools, scripts and
-documents, wrote `docs/design.md`, and started this repository with a new history.
+## What session 4 did
+
+The old tests proved little: with 18 safety checks removed one at a time, they noticed two.
+Tests then proved 20 faults in the threads and profiles, and a fresh review found more. All
+are fixed, except those listed under sessions 6 and 7 below. The thread contract was
+rewritten around one path for everything that arrives: check, add, settle
+(`docs/design.md`, "Merging"). It is the example to follow for the other contracts. The
+format of posts changed, so nothing in the old format is valid.
+
+How to test a contract, as learned there:
+
+- Use only what Freenet calls: `validate_state`, `update_state` and so on. Send each forged
+  record alone, in a copy, and in a new box. Send honest records in an odd form too: out of
+  order, with empty lists, or with rubbish after the end.
+- Test merging with copies that really differ, and with three of them. At the end, no old
+  copy alone may change the result. Test it at each limit too.
+- `fdev verify-merge` runs Freenet's own check of merging on the built contract. It is only as
+  good as the copies it gets. `FREECHAN_COPIES=<folder> cargo test -p freechan-thread-shard`
+  writes such copies. They hold no votes, because the checker lacks the names; after
+  session 6 they can. The samples that the tests of the other contracts write to
+  `/tmp/wp3-corpus` prove nothing, because each only adds to the one before. Replace them.
+- `cargo mutants` breaks the code in many small ways and lists what no test notices. It does
+  not delete whole checks, so do that by hand. It and the scripts are in
+  `~/freechan-audit-work`, which can be deleted after the launch. The old tests missed 65 of
+  129 such breaks in the front page, 43 of 81 in the profiles, 20 of 49 in the images and 12
+  of 36 in the names. Look at these when a session changes that contract.
+
+`freenet-scaffold` has tests for merging too, but only for contracts built with it. Whether
+to build ours with it is open; see session 7.
 
 ## The archive
 
@@ -79,39 +109,6 @@ The numbers changed on 25 December. Older notes may use the old ones.
 
 Before the trial:
 
-4. **Test audit.** Do the tests prove anything? Break the contracts on purpose and see
-   which tests notice. All Rust tests passed with the faults of sessions 6 and 7
-   present. Includes stronger contract tests (card t_c63c9140). ADR 0033 planned to use
-   the merge tests in Freenet's `freenet-scaffold`; freechan does not use that package
-   today. See whether they save us tests of our own. Some code is written twice: the
-   credential checks (`admission.rs`) and the reading of names, in the thread and profile
-   contracts, and the choice between two votes, in `common/` and both contracts. Then
-   write browser tests for the new webUI, which see only what a member sees. The survey's
-   helpers and the old browser tests on `private-records` may hold useful ideas.
-   - More faults to prove with a test first. The review of session 3 confirmed them with
-     tests that it did not keep:
-     - `validate_full_state` in the thread contract does not check that a credential
-       belongs to the author of the post, though single posts are checked. Credentials are
-       public, so anyone could make a whole thread with posts signed by a key that nobody
-       bought. A computer without a copy of that thread would accept it. Votes in a thread
-       have a similar gap: the voter is not compared with the key they are filed under.
-     - In the same place, a reply is not compared with the ID it is filed under. So a copy
-       can claim to hold a post that does not exist.
-     - Two copies of a thread can stay different for good: when a post was hidden twice
-       with different reasons, the last to arrive wins, and quotes of one post are kept in
-       the order they arrived.
-     - Anyone can close any thread, by sending a copy that says it is closed. `merge_states`
-       believes it. The admin's signature for closing is not stored, and does not say which
-       thread it is for.
-   - Prove this one with a test, then fix it: when two copies of a thread merge, one
-     refused record refuses the whole copy (`merge_states` in the thread contract). Tested
-     for a closed thread; the other cases below are read in the source. Say a copy holds a
-     ban, and missed an older reply by that member. It then refuses every copy that has
-     the reply, and so gets nobody's newer posts from them either. A closed thread that
-     missed a reply does the same, and so can a thread near its limit of 500 posts.
-     Skipping the refused reply is not enough: the copies would still differ. First decide
-     with the user what happens to a banned member's older replies (see 12). River had a
-     fault like it with bans, and fixed it.
 5. **The webUI: reading.** Start the new webUI: open a board, its front page and a thread,
    with images. Try it first with the front page alone, inside Freenet's page wrapper, as
    River, Delta and Freenet Mail do it. Measure its size and how fast it opens, then
@@ -119,6 +116,11 @@ Before the trial:
    - Start the shared client code first: connect to Freenet, read a board and a thread.
      Try it from the command line, then put the webUI on top. Use the definitions in
      `common/`; the old webUI repeats some of them by hand.
+   - Write browser tests for the new webUI as it grows, which see only what a member sees.
+     The survey's helpers and the old browser tests on `private-records` may hold ideas.
+   - A thread gives no error when it leaves a post out (banned, closed, full, or over the
+     limit for one member). The shared code must read the thread again and say why.
+   - A link to a post that is gone shows "Post not found".
    - Two faults of the old webUI to avoid, each with a test: a click on a link inside
      freechan closes its connection in the wrapper, and the webUI never reconnects.
    - Links name a thread or post by its ID, never by a contract address, so that they
@@ -145,9 +147,14 @@ Before the trial:
      needs no record. Discuss it with the user. The thread and profile contracts have its
      address in their settings, so today a fix to it moves every thread as well. No
      contract should hold the address of one whose rules may change.
-   - `check_vote_claim`, in the thread and user contracts, refuses votes from a key
-     without a claimed name. It goes with the names. The rest of the voting waits for 11.
-7. **The front page, and posting.** Copies compare a short summary to see whether they
+   - `check_vote_claim` in the profile contract, and `check_names` in the thread contract,
+     refuse votes from a key without a claimed name. They go with the names, and so does
+     the code that reads the names, which both contracts repeat.
+   - A new box accepts a vote from a member without a name, and other copies then refuse the
+     whole copy (tested in the review). This should go away with the names. Check that it did.
+   - The rest of the voting waits for 11.
+7. **The front page, and posting.** Give the front page, tag pages and profiles the same
+   three steps as the thread. Copies compare a short summary to see whether they
    differ. On the front page it misses a note that is not newer than the thread's last
    activity, and on tag pages it misses every note (both tested). A node that lacks such a
    note never catches up. River leaves this work to `freenet-scaffold`; ours is written by
@@ -159,7 +166,12 @@ Before the trial:
      tested) or adds false threads. Write a test that proves it, then fix it here, before
      the trial. The bans and tags are stored without the admin's signature, so what is
      stored has to change too.
-   - Notes and quotes carry no credential, only a signature. A new thread brings one
+   - A ban must also remove the member's notes here, as it does in a thread (decided).
+   - A member can sign one note both as a thread and as a reply. At the limit of notes, copies
+     of their own profile could then go round in a circle (read in the source, not tested).
+   - A first post names no thread, and a reply names its own (`SigningBodyV2::thread_id`).
+     `verify_op_evidence` should use this.
+   - Notes carry no credential, only a signature. A new thread brings one
      inside its first post, but the front page and tag pages do not check it. So a key
      that nobody bought can put threads and notes there (read in the source, not tested).
      Nor does the front page check that a new thread's first post belongs to that thread.
@@ -181,7 +193,9 @@ Before the trial:
    - This needs the tools for keys and for the admin: tags, bans, hiding, closing. Write
      them on the shared client code. Good habits of the old one: it only showed what it
      would do unless told to send, checked the result afterwards, and refused a key file
-     that others could read.
+     that others could read. Before a ban, the tool must show what will disappear and ask:
+     a ban deletes, and cannot be undone. Closing a thread signs the list of replies to
+     keep, so the tool must read the thread first, and show that list.
    - Publish the webUI with `fdev website`, which brings its own contract file. Keep our
      own copy and pass it with `--contract-wasm`: if a later `fdev` brings another file,
      our address would change. The file has not changed since it was added on 11 April
@@ -200,7 +214,7 @@ Before the launch:
       `backward_probe.rs` in `ui/src/components/app/freenet_api/`.
     - Every client must do the carrying, so it belongs in the shared code. A member can
       safely carry a box only if its contract checks everything in it. The thread contract
-      (session 4), the front page and the tag pages (session 7) do not do so yet.
+      does so since session 4, the front page and the tag pages (session 7) not yet.
     - The old way, in the archive, is a script that the admin runs once. It would leave
       behind a reply sent to the old address afterwards. The old notes say it was
       rehearsed once.
@@ -225,10 +239,10 @@ Before the launch:
     The issuer key cannot be withdrawn today: its certificate is in the settings of every
     box, so a stolen one could stamp keys until the board moves to new addresses.
     Losing a key loses years of reputation, so keeping a safe copy must be easy. Bans:
-    the contracts accept votes from a banned key, and its posts in any thread where it
-    was not banned separately. The front page refuses its new threads and notes, but the
-    tag pages and profiles do not (read in the source). This is a
-    contract fault, so fix it before the launch.
+    today a ban works only in the threads that it was delivered to. A signed ban names no
+    thread, so it is valid in all of them. The plan, agreed with the user: the front page
+    keeps the signed bans, and every client delivers them to a thread that lacks them. Tag
+    pages and profiles need them too. This changes contracts, so do it before the launch.
 13. **The read-only website**, for readers without Freenet. A small program writes each
     thread as plain HTML and CSS, without JavaScript, so it also works in Tor Browser at
     its strictest setting. It runs on our VPS; see session 8.
@@ -241,7 +255,8 @@ Before the launch:
     connection and 11 s on a slow one. Show the user's own post at once, show the
     progress of an upload, and make the sending itself faster. Retry when a node is busy
     (card t_1eb52c98).
-17. **Flood protection** (card t_cf68f8af), without Ghost Keys.
+17. **Flood protection** (card t_cf68f8af), without Ghost Keys. With false dates, one key can
+    push up to 100 replies out of a full thread, and five keys can wipe it.
 18. **Launch.** Final build, real keys, publish. This is a new board: it gets new
     addresses, the webUI's too, and trial posts do not come along.
 
@@ -264,6 +279,16 @@ After the launch:
 If time runs out, 15, 16 and 17 can follow the launch, but only once 10 works.
 
 ## Decided by the user
+
+In session 4:
+
+- A ban removes everything that the member wrote, in every thread, except the first posts of
+  threads they started. Simple is worth the loss of their good replies. Hiding a single post
+  stays, for smaller offences.
+- Votes on removed posts go too, and so do the member's own votes and quotes. Answers by
+  others stay, and their links lead to "Post not found".
+- A thread holds 500 posts, as before, and at most 100 replies by one member. Someone who
+  needs more starts a new thread and links to the old one.
 
 In session 3:
 
@@ -320,7 +345,5 @@ Before that:
 ## Questions for the user
 
 - Session 6: can the names contract go altogether?
-- Session 4 or 12: when a member is banned, what happens to their older replies that some
-  copies of a thread have not seen yet?
 - Session 12: between the launch and session 19, does the old shop sell keys, or do you
   hand them out?
