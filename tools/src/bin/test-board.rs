@@ -1,4 +1,5 @@
-//! Fills a test board, with new throwaway keys, and writes its settings to a file.
+//! Fills a test board, with new throwaway keys, and writes its settings and the SkeletonKey
+//! of one member to files.
 //!
 //! Every third thread has a picture, and a thread has 0 to 24 replies. Some threads are
 //! special, for the browser tests:
@@ -12,7 +13,7 @@
 //! - 8: every reply is 16,000 empty lines.
 
 use ed25519_dalek::{Signature, Signer, SigningKey};
-use freechan_client::{short, Board, Id, Node};
+use freechan_client::{short, Board, Id, Member, Node};
 use freechan_common::v2::pack;
 use freechan_common::v2::*;
 use freechan_index::{tag_body, AddTag, DeltaWrap, IndexContract, ModeDelta};
@@ -53,54 +54,47 @@ struct Made {
     notes: Vec<Vec<u8>>,
 }
 
-struct Member {
-    key: SigningKey,
-    credential: freechan_common::SkeletonKeyCredential,
+fn post(by: &Member, mut body: SigningBodyV2) -> PostV2 {
+    body.author = by.id();
+    PostV2 {
+        signature: by.key.sign(&body.signing_bytes()),
+        credential: by.credential.clone(),
+        body,
+    }
 }
 
-impl Member {
-    fn post(&self, mut body: SigningBodyV2) -> PostV2 {
-        body.author = public(&self.key);
-        PostV2 {
-            signature: self.key.sign(&body.signing_bytes()),
-            credential: self.credential.clone(),
-            body,
-        }
-    }
+fn note(by: &Member, thread_id: Id, post: &PostV2) -> PostNotice {
+    let mut note = PostNotice {
+        thread_id,
+        reply_post_id: post.post_id(),
+        author: by.id(),
+        ts: post.body.timestamp,
+        action: if post.is_op() {
+            NoticeAction::Op
+        } else {
+            NoticeAction::Reply
+        },
+        preview: start_of(&post.body.content),
+        signature: Signature::from_bytes(&[0; 64]),
+    };
+    note.signature = by.key.sign(&note.signing_bytes());
+    note
+}
 
-    fn note(&self, thread_id: Id, post: &PostV2) -> PostNotice {
-        let mut note = PostNotice {
-            thread_id,
-            reply_post_id: post.post_id(),
-            author: public(&self.key),
-            ts: post.body.timestamp,
-            action: if post.is_op() {
-                NoticeAction::Op
-            } else {
-                NoticeAction::Reply
-            },
-            preview: start_of(&post.body.content),
-            signature: Signature::from_bytes(&[0; 64]),
-        };
-        note.signature = self.key.sign(&note.signing_bytes());
-        note
-    }
-
-    fn register(&self, first: &PostV2) -> RegisterThread {
-        let mut thread = RegisterThread {
-            thread_id: first.post_id(),
-            title: first.body.title.clone().unwrap(),
-            tags: first.body.tags.clone(),
-            excerpt: start_of(&first.body.content),
-            thumb: first.body.media.map(|m| m.media_key),
-            thumb_hash: first.body.media.map(|m| m.image_hash),
-            author: public(&self.key),
-            ts: first.body.timestamp,
-            signature: Signature::from_bytes(&[0; 64]),
-        };
-        thread.signature = self.key.sign(&thread.signing_bytes());
-        thread
-    }
+fn register(by: &Member, first: &PostV2) -> RegisterThread {
+    let mut thread = RegisterThread {
+        thread_id: first.post_id(),
+        title: first.body.title.clone().unwrap(),
+        tags: first.body.tags.clone(),
+        excerpt: start_of(&first.body.content),
+        thumb: first.body.media.map(|m| m.media_key),
+        thumb_hash: first.body.media.map(|m| m.image_hash),
+        author: by.id(),
+        ts: first.body.timestamp,
+        signature: Signature::from_bytes(&[0; 64]),
+    };
+    thread.signature = by.key.sign(&thread.signing_bytes());
+    thread
 }
 
 /// At most 200 bytes and "...", without cutting a letter in two.
@@ -129,10 +123,10 @@ fn thread(
     let id = first.post_id();
     let mut notes = vec![
         change(
-            ModeDelta::Register(author.register(&first)),
+            ModeDelta::Register(register(author, &first)),
             Some(first.clone()),
         ),
-        change(ModeDelta::Notice(author.note(id, &first)), None),
+        change(ModeDelta::Notice(note(author, id, &first)), None),
     ];
     let mut posts = vec![DeltaPayload::Post(first)];
     let mut replies = vec![];
@@ -166,9 +160,9 @@ fn thread(
             (4, 1) => body.content = "A long post.\n".repeat(60),
             _ => {}
         }
-        let reply = author.post(body.clone());
+        let reply = post(author, body.clone());
         replies.push(reply.post_id());
-        notes.push(change(ModeDelta::Notice(author.note(id, &reply)), None));
+        notes.push(change(ModeDelta::Notice(note(author, id, &reply)), None));
         posts.push(DeltaPayload::Post(reply));
     }
     if t == 1 {
@@ -206,7 +200,7 @@ fn first_post(t: usize, now: i64, members: &[Member], images: &[MediaCommitments
     if let Some(media) = body.media.as_mut().filter(|_| t == 3) {
         media.image_hash = [0; 32];
     }
-    members[t % members.len()].post(body)
+    post(&members[t % members.len()], body)
 }
 
 fn hide(admin: &SigningKey, thread_id: Id, post_id: Id) -> (TombstoneRecordV2, TombstoneNotice) {
@@ -240,8 +234,8 @@ fn close(admin: &SigningKey, thread_id: Id, timestamp: i64, kept: &[Id]) -> Clos
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [host, contracts, threads, file] = &args[..] else {
-        return Err("usage: test-board <host:port> <folder of the built contracts> <number of threads> <board.json>".into());
+    let [host, contracts, threads, file, keys] = &args[..] else {
+        return Err("usage: test-board <host:port> <folder of the built contracts> <number of threads> <board.json> <file for a member's key>".into());
     };
     let code = |name: &str| std::fs::read(format!("{contracts}/{name}.wasm"));
     let (index_code, thread_code) = (code("freechan_index")?, code("freechan_thread_shard")?);
@@ -306,5 +300,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("front page: {} bytes", state.len());
     put(&mut node, contract(&index_code, pack(&params)), state).await?;
     std::fs::write(file, serde_json::to_string(&board)?)?;
+    std::fs::write(keys, members[0].to_string())?;
     Ok(())
 }
