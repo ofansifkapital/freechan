@@ -90,4 +90,8 @@ const ENDS: [&str; 80] = [
     "voth", "xoth", "ygg", "yeb", "zann", "zuul",
 ];
 /// Rude in some language.
-const UNWANTED: [&str; 7] = ["boob", "homo", "nazi", "nig", "shith", "sik", "yarak"];
+const UNWANTED: [&str; 23] = [
+    "anal", "anus", "boob", "dago", "gay", "homo", "jude", "kunt", "kurva", "mudak", "nazi",
+    "neger", "negro", "nig", "sambo", "shit", "sik", "suka", "tasak", "tashak", "yarak", "yid",
+    "zhid",
+];

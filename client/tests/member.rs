@@ -28,17 +28,8 @@ fn member() -> Member {
     }
 }
 
-/// If this fails, everyone gets a new name.
 #[test]
-fn names_never_change() {
-    assert_eq!(
-        [1, 2, 3].map(|k| name(&[k; 32])),
-        ["skazothoth-d4a9", "raugechin-bf9f", "nyaghegnaa-3780"]
-    );
-}
-
-#[test]
-fn names_are_easy_to_read_and_differ() {
+fn names_are_easy_to_read_and_differ_and_never_change() {
     let names: Vec<_> = (0..2000u16)
         .map(|n| name(&std::array::from_fn(|i| n.to_le_bytes()[i % 2])))
         .collect();
@@ -47,16 +38,19 @@ fn names_are_easy_to_read_and_differ() {
         assert!((6..=20).contains(&word.len()), "{name}");
         assert!(word.bytes().all(|b| b.is_ascii_lowercase()), "{name}");
         assert_eq!(tail.len(), 4, "{name}");
-        assert!(!word.contains("sik") && !word.contains("nig"), "{name}");
+        assert!(!word.contains("sik") && !word.contains("anal"), "{name}");
     }
     let words: BTreeSet<_> = names.iter().map(|n| n.split('-').next()).collect();
     assert!(words.len() > 1995, "only {} different words", words.len());
     assert_eq!(names.iter().collect::<BTreeSet<_>>().len(), names.len());
+    // If this fails, some members get another name.
+    let hash = blake3::hash(names.concat().as_bytes());
+    assert_eq!(hash.to_hex()[..16], *"024f8c89748244a2");
 }
 
 #[test]
 fn an_exported_key_can_be_imported() {
-    let text = member().to_string();
+    let text = member().export();
     assert!(Member::read(&text, &board(1)).is_ok_and(|m| m == member()));
     let mailed = format!("Hello!\r\n\r\n{}\r\nBye", text.replace('\n', "  \r\n\r\n"));
     assert!(Member::read(&mailed, &board(1)).is_ok_and(|m| m == member()));

@@ -44,12 +44,13 @@ A **SkeletonKey** is the member key with its credential, as a text. "Export ID" 
 ## Names
 
 A member's name is worked out from their public key, so no box holds it: a word, then four
-characters, as in `skazothoth-d4a9`. There are about 27 million words, so two members can
-get the same one, and the four characters tell them apart.
+characters, as in `skazothoth-d4a9`. There are several million words, some more common than
+others, so two members can get the same one, and the four characters tell them apart.
 
-Both come out of a slow hash (Argon2id, 1 MiB, two passes; 2 ms in a browser). Trying keys
-until one has a given word takes hours, and until the four characters fit too, decades of one
-processor's work. **Any change to `client/src/name.rs` renames everyone.**
+Both come out of a slow hash (Argon2id, 1 MiB, two passes; 1 to 2 ms in a browser). To find
+a key with a given word, one processor needs from a quarter of an hour to several hours. For
+the four characters too, it needs from one or two years to several decades. **Any change to
+`client/src/name.rs` renames everyone.**
 
 ## IDs
 

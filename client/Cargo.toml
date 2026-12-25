@@ -26,4 +26,5 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 tokio-tungstenite = "0.27"
 
 [dev-dependencies]
+blake3.workspace = true
 freechan-tools = { path = "../tools" }

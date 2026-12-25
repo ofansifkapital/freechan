@@ -124,7 +124,7 @@ fn Export(text: String, done: EventHandler<()>) -> Element {
     rsx! {
         h2 { "Export ID" }
         p { "This is your SkeletonKey. Whoever has it can write in your name, so show it to nobody. Keep a copy in a safe place: nobody can give you a lost one again." }
-        textarea { id: "skeletonkey", aria_label: "SkeletonKey", readonly: true, spellcheck: false, value: "{text}" }
+        textarea { id: "skeletonkey", aria_label: "SkeletonKey", readonly: true, spellcheck: false, autocomplete: "off", value: "{text}" }
         p { class: "buttons",
             button { onclick: move |_| done.call(()), "Close" }
             a {
