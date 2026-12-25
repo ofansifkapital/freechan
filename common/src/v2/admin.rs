@@ -1,10 +1,10 @@
-//! What the admin signs: bans, and hidden posts.
+//! What the admin signs: bans, hidden posts, and closed threads.
 
 use ed25519_dalek::Signature;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-/// Bans a key from a thread. The newest record counts.
+/// Bans a key for good. It names no thread, so it is valid in all of them.
 pub struct BanRecord {
     pub author: [u8; 32],
     pub timestamp: i64,
@@ -71,6 +71,39 @@ impl TombstoneRecordV2 {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+/// Closes a thread. Only the replies in `kept` stay: the date of a reply comes from its
+/// author, so nothing else can tell whether it was sent in time.
+pub struct CloseRecord {
+    pub kept: std::collections::BTreeSet<[u8; 32]>,
+    pub timestamp: i64,
+    pub signature: Signature,
+}
+
+impl CloseRecord {
+    pub const DOMAIN: &[u8] = b"freechan:close:v3:";
+
+    pub fn signing_bytes(&self, thread_id: &[u8; 32]) -> Vec<u8> {
+        let mut b = Self::DOMAIN.to_vec();
+        b.extend_from_slice(thread_id);
+        b.extend_from_slice(&self.timestamp.to_le_bytes());
+        for id in &self.kept {
+            b.extend_from_slice(id);
+        }
+        b
+    }
+
+    pub fn verify(
+        &self,
+        admin: &ed25519_dalek::VerifyingKey,
+        thread_id: &[u8; 32],
+    ) -> Result<(), String> {
+        admin
+            .verify_strict(&self.signing_bytes(thread_id), &self.signature)
+            .map_err(|e| format!("invalid close signature: {e}"))
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 /// Hides the notes of a post, on the front page, tag pages and its author's profile.
 pub struct TombstoneNotice {
     pub post_id: [u8; 32],
@@ -104,22 +137,8 @@ impl TombstoneNotice {
             .map_err(|e| format!("invalid tombstone-notice signature: {e}"))
     }
 
-    /// Decides between two different records for one post, the same way on every copy.
-    fn order_key(&self) -> (Vec<u8>, [u8; 64]) {
-        (self.reason.as_bytes().to_vec(), self.signature.to_bytes())
-    }
-
     pub fn union_into(map: &mut std::collections::BTreeMap<[u8; 32], TombstoneNotice>, t: &Self) {
-        match map.get(&t.post_id) {
-            Some(existing) => {
-                if existing != t && t.order_key() < existing.order_key() {
-                    map.insert(t.post_id, t.clone());
-                }
-            }
-            None => {
-                map.insert(t.post_id, t.clone());
-            }
-        }
+        crate::v2::keep(map, t.post_id, t.clone(), |_| ());
     }
 }
 
@@ -192,7 +211,5 @@ mod tombstone_notice_tests {
         TombstoneNotice::union_into(&mut second, &b);
         TombstoneNotice::union_into(&mut second, &a);
         assert_eq!(first, second, "commutative under both orders");
-        let expected_smaller = if a.order_key() < b.order_key() { a } else { b };
-        assert_eq!(first.get(&[9u8; 32]), Some(&expected_smaller));
     }
 }

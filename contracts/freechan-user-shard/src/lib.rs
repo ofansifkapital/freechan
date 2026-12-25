@@ -2,9 +2,9 @@
 //!
 //! Anyone may deliver a note, but it must be signed by the member.
 
-pub mod admission;
-
-use freechan_common::v2::{NoticeAction, PostNotice, TombstoneNotice, VoteRecord, VoteTarget};
+use freechan_common::v2::{
+    keep, replaces, NoticeAction, PostNotice, TombstoneNotice, VoteRecord, VoteTarget,
+};
 use freenet_stdlib::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -109,14 +109,15 @@ pub fn apply_notice(
     if &n.author != owner {
         return Err("notice author ≠ shard owner (param-bound)".to_string());
     }
-    if st
+    match st
         .notices
-        .iter()
-        .any(|m| m.reply_post_id == n.reply_post_id)
+        .iter_mut()
+        .find(|m| m.reply_post_id == n.reply_post_id)
     {
-        return Ok(());
+        Some(old) if replaces(n, old, |_| ()) => *old = n.clone(),
+        Some(_) => return Ok(()),
+        None => st.notices.push(n.clone()),
     }
-    st.notices.push(n.clone());
     // A fixed order, so that equal contents are equal bytes.
     st.notices.sort_by_key(|m| m.reply_post_id);
     st.enforce_caps();
@@ -133,23 +134,9 @@ pub fn apply_vote(st: &mut UserShardState, owner: &[u8; 32], v: &VoteRecord) -> 
     if target != *owner {
         return Err("vote target ≠ shard owner (the shard knows its own subject)".into());
     }
-    let inner = st.votes.entry(v.voter).or_default();
-    let entry = inner.entry(target);
-    match entry {
-        std::collections::btree_map::Entry::Occupied(mut e) => {
-            let stored = e.get();
-            let incoming_wins =
-                v.ts > stored.ts || (v.ts == stored.ts && v.approve && !stored.approve);
-            if incoming_wins {
-                e.insert(v.clone());
-            }
-            Ok(())
-        }
-        std::collections::btree_map::Entry::Vacant(e) => {
-            e.insert(v.clone());
-            Ok(())
-        }
-    }
+    let votes = st.votes.entry(v.voter).or_default();
+    keep(votes, target, v.clone(), VoteRecord::rank);
+    Ok(())
 }
 
 pub fn apply_tombstone(
@@ -268,13 +255,8 @@ pub fn authenticate_vote(
     };
     let admin = ed25519_dalek::VerifyingKey::from_bytes(&admin_key)
         .map_err(|e| invalid(format!("bad admin key: {e}")))?;
-    admission::check_credential_against(&v.credential, cert, &admin)
-        .map_err(|e| invalid(e.to_string()))?;
-    if v.credential.author_bytes() != Some(v.voter) {
-        return Err(invalid(
-            "credential author does not match vote voter".into(),
-        ));
-    }
+    let issuer = cert.verify(&admin).map_err(invalid)?;
+    v.credential.verify(&issuer, &v.voter).map_err(invalid)?;
     check_vote_claim(v, params, registry).map_err(invalid)
 }
 
@@ -326,8 +308,8 @@ impl ContractInterface for UserShardContract {
             for (target_key, v) in inner {
                 v.verify().map_err(invalid)?;
                 if let (Some(admin), Some(cert)) = (&admin, &params.genesis_issuer_cert) {
-                    admission::check_credential_against(&v.credential, cert, admin)
-                        .map_err(|e| invalid(e.to_string()))?;
+                    let issuer = cert.verify(admin).map_err(invalid)?;
+                    v.credential.verify(&issuer, voter).map_err(invalid)?;
                 }
                 if v.voter != *voter {
                     return Err(invalid("vote record under foreign voter key".into()));

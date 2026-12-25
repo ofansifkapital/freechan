@@ -58,16 +58,9 @@ impl VoteRecord {
             .map_err(|e| format!("invalid vote signature: {e}"))
     }
 
-    pub fn dedup_key(&self) -> ([u8; 32], VoteTarget) {
-        (self.voter, self.target)
-    }
-}
-
-pub fn vote_record_wins<'a>(a: &'a VoteRecord, b: &'a VoteRecord) -> &'a VoteRecord {
-    if a.ts > b.ts || (a.ts == b.ts && a.approve && !b.approve) {
-        a
-    } else {
-        b
+    /// The newest vote of a member counts, by their own clock.
+    pub fn rank(&self) -> (i64, bool) {
+        (self.ts, self.approve)
     }
 }
 
@@ -117,7 +110,7 @@ mod tests {
         let sk = ed25519_dalek::SigningKey::from_bytes(&[7u8; 32]);
         let a = signed(&sk, VoteTarget::Post([1u8; 32]), true, 100);
         let b = signed(&sk, VoteTarget::Post([1u8; 32]), false, 200);
-        assert_eq!(vote_record_wins(&a, &b).ts, 200);
-        assert_eq!(vote_record_wins(&b, &a).ts, 200);
+        assert!(crate::v2::replaces(&b, &a, VoteRecord::rank));
+        assert!(!crate::v2::replaces(&a, &b, VoteRecord::rank));
     }
 }

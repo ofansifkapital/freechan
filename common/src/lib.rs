@@ -1,5 +1,6 @@
 //! What the contracts and all clients must agree on, byte for byte.
 
+use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
 
 pub mod v2;
@@ -32,6 +33,20 @@ impl SkeletonKeyCredential {
         let bytes = base64_engine_decode(author.trim())?;
         bytes.try_into().ok()
     }
+
+    /// Checks that the issuer admitted this member.
+    pub fn verify(&self, issuer: &VerifyingKey, member: &[u8; 32]) -> Result<(), String> {
+        issuer
+            .verify_strict(
+                self.body.as_bytes(),
+                &decode_signature(&self.signature_b64)?,
+            )
+            .map_err(|e| format!("the issuer did not sign this credential: {e}"))?;
+        if self.author_bytes() != Some(*member) {
+            return Err("the credential belongs to another member".into());
+        }
+        Ok(())
+    }
 }
 
 impl IssuerCert {
@@ -41,12 +56,22 @@ impl IssuerCert {
         bytes.try_into().ok()
     }
 
-    pub fn epoch(&self) -> Option<u64> {
-        self.body
-            .lines()
-            .find_map(|l| l.strip_prefix("Epoch: "))
-            .and_then(|v| v.trim().parse().ok())
+    /// Checks that the admin certified the issuer, and returns the key of the issuer.
+    pub fn verify(&self, admin: &VerifyingKey) -> Result<VerifyingKey, String> {
+        admin
+            .verify_strict(
+                self.body.as_bytes(),
+                &decode_signature(&self.signature_b64)?,
+            )
+            .map_err(|e| format!("the admin did not sign this issuer certificate: {e}"))?;
+        let issuer = self.issuer_bytes().ok_or("issuer certificate has no key")?;
+        VerifyingKey::from_bytes(&issuer).map_err(|e| format!("bad issuer key: {e}"))
     }
+}
+
+fn decode_signature(b64: &str) -> Result<Signature, String> {
+    let bytes = base64_engine_decode(b64.trim()).ok_or("signature is not base64")?;
+    Signature::from_slice(&bytes).map_err(|e| format!("bad signature: {e}"))
 }
 
 fn base64_engine_decode(s: &str) -> Option<Vec<u8>> {

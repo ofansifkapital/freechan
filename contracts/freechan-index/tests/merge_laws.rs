@@ -62,7 +62,6 @@ fn op_for(
             body: String::new(),
             signature_b64: String::new(),
         },
-        author_name: None, // mirrored body field (shard checks equality)
     };
     op.signature = sig;
     (op, tid)

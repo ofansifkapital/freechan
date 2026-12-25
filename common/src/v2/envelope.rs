@@ -22,10 +22,7 @@ pub enum DeltaPayload {
     QuoteAttestation(QuoteAttestation),
     Tombstone(crate::v2::TombstoneRecordV2),
     Ban(crate::v2::BanRecord),
-    /// The signature does not say which thread it is for.
-    CloseThread {
-        signature: ed25519_dalek::Signature,
-    },
+    CloseThread(crate::v2::CloseRecord),
     RegisterThread(crate::v2::RegisterThread),
     PostNotice(crate::v2::PostNotice),
     Vote(crate::v2::VoteRecord),
@@ -38,7 +35,7 @@ impl DeltaPayload {
             DeltaPayload::QuoteAttestation(_) => tag::QUOTE_ATTESTATION,
             DeltaPayload::Tombstone(_) => tag::TOMBSTONE,
             DeltaPayload::Ban(_) => tag::BAN,
-            DeltaPayload::CloseThread { .. } => tag::CLOSE_THREAD,
+            DeltaPayload::CloseThread(_) => tag::CLOSE_THREAD,
             DeltaPayload::RegisterThread(_) => tag::REGISTER_THREAD,
             DeltaPayload::PostNotice(_) => tag::POST_NOTICE,
             DeltaPayload::Vote(_) => tag::VOTE,
@@ -46,7 +43,7 @@ impl DeltaPayload {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 /// "My post quotes yours", kept in the thread of the quoted post.
 pub struct QuoteAttestation {
     pub source_post_id: [u8; 32],
@@ -55,6 +52,7 @@ pub struct QuoteAttestation {
     pub author: [u8; 32],
     pub timestamp: i64,
     pub signature: ed25519_dalek::Signature,
+    pub credential: crate::SkeletonKeyCredential,
 }
 
 impl QuoteAttestation {
@@ -69,10 +67,6 @@ impl QuoteAttestation {
         b.extend_from_slice(&self.author);
         b.extend_from_slice(&self.timestamp.to_le_bytes());
         b
-    }
-
-    pub fn dedup_key(&self) -> ([u8; 32], [u8; 32]) {
-        (self.source_post_id, self.target_post_id)
     }
 
     pub fn verify(&self) -> Result<(), String> {

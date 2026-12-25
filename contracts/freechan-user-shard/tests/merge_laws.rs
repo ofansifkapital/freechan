@@ -629,7 +629,10 @@ fn votes_with_a_forged_credential_are_refused() {
     let mut vote = signed_author_vote(&mallory, owner_vk, true, 1);
     vote.credential = signed_author_vote(&bob, owner_vk, true, 1).credential;
     let err = freechan_user_shard::authenticate_vote(&p, &vote, Some(&reg)).unwrap_err();
-    assert!(err.to_string().contains("credential author"), "{err}");
+    assert!(
+        err.to_string().contains("belongs to another member"),
+        "{err}"
+    );
 
     let mut copy = UserShardState::default();
     apply_vote(&mut copy, &owner_vk, &vote).unwrap();
@@ -638,7 +641,6 @@ fn votes_with_a_forged_credential_are_refused() {
 }
 
 #[test]
-#[ignore = "a known fault, not fixed yet"]
 fn copy_with_a_borrowed_credential_is_refused() {
     let owner_vk = owner_key().verifying_key().to_bytes();
     let p = user_params(owner_vk, None);
@@ -658,7 +660,6 @@ fn copy_with_a_borrowed_credential_is_refused() {
 }
 
 #[test]
-#[ignore = "a known fault, not fixed yet"]
 fn copies_agree_when_a_post_has_two_notes() {
     let owner = owner_key();
     let owner_vk = owner.verifying_key().to_bytes();

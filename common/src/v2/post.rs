@@ -8,6 +8,8 @@ pub const MAX_POST_TEXT: usize = 16 * 1024;
 /// In bytes.
 pub const MAX_TITLE_V2: usize = 256;
 pub const MAX_TAGS_V2: usize = 8;
+/// In bytes.
+pub const MAX_TAG_LEN: usize = 32;
 pub const MAX_POST_REFS: usize = 10;
 
 pub const POST_DOMAIN: &[u8] = b"freechan:post:v2:";
@@ -86,14 +88,14 @@ impl SigningBodyV2 {
         if self.tags.len() > MAX_TAGS_V2 {
             return Err(format!("more than {MAX_TAGS_V2} tags"));
         }
+        if self.tags.iter().any(|t| t.len() > MAX_TAG_LEN) {
+            return Err(format!("tag exceeds {MAX_TAG_LEN} bytes"));
+        }
         if self.post_refs.len() > MAX_POST_REFS {
             return Err(format!("more than {MAX_POST_REFS} post_refs"));
         }
         if let Some(name) = &self.author_name {
             validate_name_chars(name)?;
-        }
-        if self.title.is_some() && !self.tags.is_empty() && self.tags.len() > MAX_TAGS_V2 {
-            return Err("tag cap".into());
         }
         Ok(())
     }
@@ -104,9 +106,6 @@ pub struct PostV2 {
     pub body: SigningBodyV2,
     pub signature: Signature,
     pub credential: crate::SkeletonKeyCredential,
-    #[serde(default)]
-    /// Not signed and not checked. Use `body.author_name`.
-    pub author_name: Option<String>,
 }
 
 impl PostV2 {

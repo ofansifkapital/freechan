@@ -1,226 +1,238 @@
 //! Holds one thread: its first post, replies, votes, quotes from other threads,
 //! bans, hidden posts, and whether it is closed.
 //!
-//! Merging only adds records, so that copies agree in whatever order they arrive.
+//! A single change and a whole copy take the same three steps. `check` looks at each record
+//! by itself. `add` puts the records together by a fixed rule. `settle` then removes what the
+//! bans, the closing and the limits do not allow. So copies agree in whatever order things
+//! arrive, and one unwanted record never keeps the others out.
 
-pub mod admission;
-
+use ed25519_dalek::VerifyingKey;
 use freechan_common::v2::{
-    BanRecord, DeltaEnvelope, DeltaPayload, PostV2, QuoteAttestation, TombstoneRecordV2,
-    VoteRecord, VoteTarget,
+    digest, keep, replaces, thread_id_from_op, BanRecord, CloseRecord, DeltaEnvelope, DeltaPayload,
+    PostV2, QuoteAttestation, TombstoneRecordV2, VoteRecord, VoteTarget, ENVELOPE_VERSION,
 };
 use freenet_stdlib::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+type Id = [u8; 32];
+
 /// Posts in a thread, the first included.
-pub const MAX_REPLIES: usize = 500;
-/// A backstop. A full thread is far below it.
-const REFUSE_SIZE: usize = 45 * 1024 * 1024;
-/// Limits how much one key can add to a thread through quotes.
-pub const MAX_ATTESTATIONS_PER_AUTHOR: usize = 32;
+pub const MAX_POSTS: usize = 500;
+/// Limits how much one member can add to a thread through quotes.
+pub const MAX_QUOTES_PER_AUTHOR: usize = 32;
 
 pub struct ThreadShard;
 
-#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct ThreadShardParams {
     pub admin_pubkey: [u8; 32],
     pub genesis_issuer_cert: freechan_common::IssuerCert,
     /// The ID of the first post, which fixes that post for good.
-    pub thread_id: [u8; 32],
+    pub thread_id: Id,
     pub board_tag: String,
     #[serde(default)]
     /// Address of the names contract. Without it, names are not checked and votes are refused.
     pub name_registry: Option<[u8; 32]>,
 }
 
-pub struct ShardParams {
-    pub admin_pubkey: [u8; 32],
-    pub thread_id: [u8; 32],
-    pub genesis_cert: freechan_common::IssuerCert,
-    pub name_registry: Option<[u8; 32]>,
-}
-
-fn parse_params(params: &[u8]) -> Result<ShardParams, ContractError> {
-    let p: ThreadShardParams =
-        ciborium::de::from_reader(params).map_err(|e| invalid(format!("params CBOR: {e}")))?;
-    Ok(ShardParams {
-        admin_pubkey: p.admin_pubkey,
-        thread_id: p.thread_id,
-        name_registry: p.name_registry,
-        genesis_cert: p.genesis_issuer_cert,
-    })
-}
-
-fn invalid(msg: String) -> ContractError {
-    ContractError::Other(format!("thread-shard: {msg}"))
-}
-
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct ThreadShardState {
     #[serde(default)]
+    /// Stays even when its author is banned, because the thread hangs on it.
     pub op: Option<PostV2>,
     #[serde(default)]
-    pub replies: BTreeMap<[u8; 32], PostV2>,
+    pub replies: BTreeMap<Id, PostV2>,
     #[serde(default)]
-    /// Quoted post, and the quotes of it.
-    pub backlinks: BTreeMap<[u8; 32], Vec<QuoteAttestation>>,
+    /// By quoted post, quoting post, and author of the quoting post.
+    pub quotes: BTreeMap<(Id, Id, [u8; 32]), QuoteAttestation>,
     #[serde(default)]
     pub bans: BTreeMap<[u8; 32], BanRecord>,
     #[serde(default)]
-    pub tombstones: BTreeMap<[u8; 32], TombstoneRecordV2>,
+    pub tombstones: BTreeMap<Id, TombstoneRecordV2>,
     #[serde(default)]
-    /// Voter, then post. The newest vote counts.
-    pub votes: BTreeMap<[u8; 32], BTreeMap<[u8; 32], VoteRecord>>,
+    /// By voter and post.
+    pub votes: BTreeMap<([u8; 32], Id), VoteRecord>,
     #[serde(default)]
-    /// Once closed, always closed.
-    pub closed: bool,
+    pub closed: Option<CloseRecord>,
 }
 
 impl ThreadShardState {
-    pub fn reply_count(&self) -> usize {
-        self.replies.len() + if self.op.is_some() { 1 } else { 0 }
-    }
-
-    pub fn post_exists(&self, post_id: &[u8; 32]) -> bool {
-        self.op
-            .as_ref()
-            .map(|p| p.post_id() == *post_id)
-            .unwrap_or(false)
-            || self.replies.contains_key(post_id)
-    }
-
-    fn estimated_size(&self) -> usize {
-        let op = self.op.as_ref().map(|p| p.body.content.len()).unwrap_or(0);
-        let replies: usize = self
-            .replies
-            .values()
-            .map(|p| p.body.content.len() + 200)
-            .sum();
-        let backlinks: usize = self.backlinks.values().map(|v| v.len() * 112).sum();
-        op + replies
-            + backlinks
-            + self.bans.len() * 300
-            + self.tombstones.len() * 300
-            + self.votes.len() * 160
-    }
-}
-
-/// Adds one record that `authenticate` has accepted.
-pub fn apply_payload(state: &mut ThreadShardState, payload: &DeltaPayload) -> Result<(), String> {
-    match payload {
-        DeltaPayload::Post(post) => {
-            let id = post.post_id();
-            if post.is_op() {
-                match &state.op {
-                    None => state.op = Some(post.clone()),
-                    Some(existing) => {
-                        if existing.post_id() != id {
-                            return Err("thread already has an OP".into());
-                        }
-                    }
-                }
-            } else {
-                if state.closed {
-                    return Err("thread closed".into());
-                }
-                if state.reply_count() >= MAX_REPLIES {
-                    return Err(format!("bump limit reached ({MAX_REPLIES} posts)"));
-                }
-                match state.replies.get(&id) {
-                    Some(existing) => {
-                        if existing != post {
-                            return Err(
-                                "BLAKE3 collision attempt: different post under same id".into()
-                            );
-                        }
-                    }
-                    None => {
-                        state.replies.insert(id, post.clone());
-                    }
-                }
+    /// A single change, as contents that hold nothing else.
+    fn from_payload(payload: DeltaPayload) -> Result<Self, String> {
+        let mut s = Self::default();
+        match payload {
+            DeltaPayload::Post(p) if p.is_op() => s.op = Some(p),
+            DeltaPayload::Post(p) => drop(s.replies.insert(p.post_id(), p)),
+            DeltaPayload::QuoteAttestation(q) => {
+                let key = (q.target_post_id, q.source_post_id, q.author);
+                s.quotes.insert(key, q);
             }
-            Ok(())
+            DeltaPayload::Tombstone(t) => drop(s.tombstones.insert(t.post_id, t)),
+            DeltaPayload::Ban(b) => drop(s.bans.insert(b.author, b)),
+            DeltaPayload::CloseThread(c) => s.closed = Some(c),
+            DeltaPayload::Vote(v) => drop(s.votes.insert((v.voter, *v.target.key()), v)),
+            DeltaPayload::RegisterThread(_) | DeltaPayload::PostNotice(_) => {
+                return Err("this change is not for a thread".into())
+            }
         }
-        DeltaPayload::QuoteAttestation(att) => {
-            let (src, tgt) = att.dedup_key();
-            if state
-                .backlinks
-                .get(&tgt)
-                .map(|v| v.iter().any(|e| e.dedup_key() == (src, tgt)))
-                .unwrap_or(false)
+        Ok(s)
+    }
+
+    fn posts(&self) -> impl Iterator<Item = &PostV2> {
+        self.op.iter().chain(self.replies.values())
+    }
+
+    /// Leaves only what `known` does not hold already.
+    fn forget(&mut self, known: &Self) {
+        fn news<K: Ord, R: PartialEq>(map: &mut BTreeMap<K, R>, known: &BTreeMap<K, R>) {
+            map.retain(|key, record| known.get(key) != Some(record));
+        }
+        self.op.take_if(|p| known.op.as_ref() == Some(p));
+        self.closed.take_if(|c| known.closed.as_ref() == Some(c));
+        news(&mut self.replies, &known.replies);
+        news(&mut self.quotes, &known.quotes);
+        news(&mut self.bans, &known.bans);
+        news(&mut self.tombstones, &known.tombstones);
+        news(&mut self.votes, &known.votes);
+    }
+
+    /// Checks that each record is genuine and filed in its own place.
+    fn check(&self, params: &ThreadShardParams) -> Result<(), String> {
+        let admin = VerifyingKey::from_bytes(&params.admin_pubkey)
+            .map_err(|e| format!("bad admin key: {e}"))?;
+        let issuer = params.genesis_issuer_cert.verify(&admin)?;
+        let filed = |right: bool| {
+            right
+                .then_some(())
+                .ok_or("a record is filed in the wrong place")
+        };
+
+        if let Some(op) = &self.op {
+            filed(op.is_op() && thread_id_from_op(&op.body) == params.thread_id)?;
+        }
+        for (id, reply) in &self.replies {
+            filed(!reply.is_op() && reply.post_id() == *id)?;
+        }
+        for post in self.posts() {
+            post.verify_signature()?;
+            post.body.validate_structure()?;
+            post.credential.verify(&issuer, &post.body.author)?;
+        }
+        for (key, q) in &self.quotes {
+            filed(*key == (q.target_post_id, q.source_post_id, q.author))?;
+            q.verify()?;
+            q.credential.verify(&issuer, &q.author)?;
+        }
+        for ((voter, post), v) in &self.votes {
+            filed(v.voter == *voter && v.target == VoteTarget::Post(*post))?;
+            v.verify()?;
+            v.credential.verify(&issuer, voter)?;
+        }
+        for (id, t) in &self.tombstones {
+            filed(t.post_id == *id)?;
+            t.verify(&admin)?;
+        }
+        for (author, b) in &self.bans {
+            filed(b.author == *author)?;
+            b.verify(&admin)?;
+        }
+        if let Some(c) = &self.closed {
+            c.verify(&admin, &params.thread_id)?;
+        }
+        Ok(())
+    }
+
+    /// Adds records that passed `check`.
+    fn add(&mut self, new: Self) {
+        if let Some(op) = new.op {
+            if self
+                .op
+                .as_ref()
+                .is_none_or(|old| replaces(&op, old, |_| ()))
             {
-                return Ok(());
-            }
-            let author_count = state
-                .backlinks
-                .values()
-                .flat_map(|v| v.iter())
-                .filter(|e| e.author == att.author)
-                .count();
-            if author_count >= MAX_ATTESTATIONS_PER_AUTHOR {
-                return Err(format!(
-                    "attestation cap reached ({MAX_ATTESTATIONS_PER_AUTHOR} per author)"
-                ));
-            }
-            state.backlinks.entry(tgt).or_default().push(*att);
-            Ok(())
-        }
-        DeltaPayload::Tombstone(t) => {
-            state.tombstones.insert(t.post_id, t.clone());
-            Ok(())
-        }
-        DeltaPayload::Ban(b) => match state.bans.get(&b.author) {
-            Some(existing) if existing.timestamp >= b.timestamp => Ok(()),
-            _ => {
-                state.bans.insert(b.author, b.clone());
-                Ok(())
-            }
-        },
-        DeltaPayload::CloseThread { .. } => {
-            // Closing stops replies, not votes.
-            state.closed = true;
-            Ok(())
-        }
-        DeltaPayload::Vote(vote) => {
-            let VoteTarget::Post(post_id) = vote.target else {
-                return Err("author-vote delta misfiled to a thread-shard".into());
-            };
-            if !state.post_exists(&post_id) {
-                return Err("vote for unknown post_id (the shard knows its own posts)".into());
-            }
-            let inner = state.votes.entry(vote.voter).or_default();
-            let entry = inner.entry(post_id);
-            match entry {
-                std::collections::btree_map::Entry::Occupied(mut e) => {
-                    let stored = e.get();
-                    let incoming_wins = vote.ts > stored.ts
-                        || (vote.ts == stored.ts && vote.approve && !stored.approve);
-                    if incoming_wins {
-                        e.insert(vote.clone());
-                    }
-                    Ok(())
-                }
-                std::collections::btree_map::Entry::Vacant(e) => {
-                    e.insert(vote.clone());
-                    Ok(())
-                }
+                self.op = Some(op);
             }
         }
-        DeltaPayload::RegisterThread(_) | DeltaPayload::PostNotice(_) => {
-            Err("thread registration/notice deltas do not target a thread-shard".to_string())
+        if let Some(c) = new.closed {
+            if self
+                .closed
+                .as_ref()
+                .is_none_or(|old| replaces(&c, old, |c| c.timestamp))
+            {
+                self.closed = Some(c);
+            }
         }
+        for (id, post) in new.replies {
+            keep(&mut self.replies, id, post, |_| ());
+        }
+        for (key, q) in new.quotes {
+            keep(&mut self.quotes, key, q, |_| ());
+        }
+        for (author, b) in new.bans {
+            keep(&mut self.bans, author, b, |b| b.timestamp);
+        }
+        for (id, t) in new.tombstones {
+            keep(&mut self.tombstones, id, t, |t| t.timestamp);
+        }
+        for (key, v) in new.votes {
+            keep(&mut self.votes, key, v, VoteRecord::rank);
+        }
+    }
+
+    /// Removes what the bans, the closing and the limits do not allow. It never looks at the
+    /// date of a ban, because the date of a post comes from its author, who can lie.
+    fn settle(&mut self) {
+        let bans = &self.bans;
+        self.replies
+            .retain(|_, p| !bans.contains_key(&p.body.author));
+        self.quotes.retain(|_, q| !bans.contains_key(&q.author));
+        self.votes.retain(|_, v| !bans.contains_key(&v.voter));
+        if let Some(c) = &self.closed {
+            self.replies.retain(|id, _| c.kept.contains(id));
+        }
+        let replies = self.replies.iter();
+        for id in over_limit(
+            replies.map(|(id, p)| ((), p.body.timestamp, *id)).collect(),
+            MAX_POSTS - 1,
+        ) {
+            self.replies.remove(&id);
+        }
+        let quotes = self.quotes.iter();
+        for key in over_limit(
+            quotes
+                .map(|(key, q)| (q.author, q.timestamp, *key))
+                .collect(),
+            MAX_QUOTES_PER_AUTHOR,
+        ) {
+            self.quotes.remove(&key);
+        }
+        let (op, replies) = (self.op.as_ref().map(PostV2::post_id), &self.replies);
+        self.votes
+            .retain(|(_, post), _| op == Some(*post) || replies.contains_key(post));
     }
 }
 
-#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
+/// Keeps the oldest records of each group, and returns the keys of the others.
+fn over_limit<G: Ord + Copy, K: Ord>(mut records: Vec<(G, i64, K)>, limit: usize) -> Vec<K> {
+    records.sort();
+    let (mut group, mut seen) = (None, 0);
+    records.retain(|(g, _, _)| {
+        seen = if group == Some(*g) { seen + 1 } else { 1 };
+        group = Some(*g);
+        seen > limit
+    });
+    records.into_iter().map(|(_, _, key)| key).collect()
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
 /// The contents of the names contract. Copied here because two contracts cannot be
 /// linked into one program.
 pub struct NameRegistryMirror {
     pub claims: std::collections::BTreeMap<[u8; 32], NameClaimMirror>,
 }
 
-#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct NameClaimMirror {
     pub author: [u8; 32],
     pub name: String,
@@ -238,8 +250,7 @@ fn verify_registry_state(reg: &NameRegistryMirror) -> Result<(), String> {
         body.extend_from_slice(&claim.author);
         body.extend_from_slice(claim.name.as_bytes());
         body.extend_from_slice(&claim.ts.to_le_bytes());
-        let vk_k = ed25519_dalek::VerifyingKey::from_bytes(vk)
-            .map_err(|_| "bad registry key".to_string())?;
+        let vk_k = VerifyingKey::from_bytes(vk).map_err(|_| "bad registry key".to_string())?;
         vk_k.verify_strict(&body, &claim.signature)
             .map_err(|e| format!("registry claim signature invalid: {e}"))?;
     }
@@ -247,144 +258,67 @@ fn verify_registry_state(reg: &NameRegistryMirror) -> Result<(), String> {
 }
 
 /// Names whose signatures were all checked. The only way to make one is `verify`.
-pub struct VerifiedRegistry<'a>(&'a NameRegistryMirror);
+struct VerifiedRegistry<'a>(&'a NameRegistryMirror);
 
 impl<'a> VerifiedRegistry<'a> {
-    pub fn verify(reg: &'a NameRegistryMirror) -> Result<Self, String> {
+    fn verify(reg: &'a NameRegistryMirror) -> Result<Self, String> {
         verify_registry_state(reg).map_err(|e| format!("registry state invalid: {e}"))?;
         Ok(VerifiedRegistry(reg))
     }
 
-    pub fn contains(&self, voter: &[u8; 32]) -> bool {
-        self.0.claims.contains_key(voter)
-    }
-
-    pub fn claim_for(&self, author: &[u8; 32]) -> Option<&NameClaimMirror> {
+    fn claim_for(&self, author: &[u8; 32]) -> Option<&NameClaimMirror> {
         self.0.claims.get(author)
     }
 }
 
-/// Only a key with a claimed name may vote.
-fn check_vote_claim(
-    vote: &VoteRecord,
-    params: &ShardParams,
-    registry: Option<&VerifiedRegistry>,
-) -> Result<(), String> {
+/// Only a key with a claimed name may vote, and a post may carry only a claimed name.
+/// Returns false if Freenet must fetch the names first.
+fn check_names(
+    new: &ThreadShardState,
+    params: &ThreadShardParams,
+    names: Option<&VerifiedRegistry>,
+) -> Result<bool, String> {
     if params.name_registry.is_none() {
-        return Err(
-            "vote rejected: shard params carry no name-registry — votes require a claimed name"
-                .to_string(),
-        );
+        return match new.votes.is_empty() {
+            true => Ok(true),
+            false => Err("votes need the address of the names contract".into()),
+        };
     }
-    let Some(reg) = registry else {
-        return Err(
-            "name-registry state not supplied for the vote claim check; RequestRelated".to_string(),
-        );
+    let named = || new.posts().filter(|p| p.body.author_name.is_some());
+    if new.votes.is_empty() && named().next().is_none() {
+        return Ok(true);
+    }
+    let Some(names) = names else {
+        return Ok(false);
     };
-    if reg.contains(&vote.voter) {
-        Ok(())
-    } else {
-        Err("vote rejected: voter has no claimed name".to_string())
-    }
-}
-
-/// True if Freenet must fetch the names first. Then the batch is tried again.
-fn vote_claim_needs_related(params: &ShardParams, registry: Option<&VerifiedRegistry>) -> bool {
-    params.name_registry.is_some() && registry.is_none()
-}
-
-fn payload_consults_registry(payload: &DeltaPayload) -> bool {
-    match payload {
-        DeltaPayload::Vote(_) => true,
-        DeltaPayload::Post(post) => post.body.author_name.is_some(),
-        _ => false,
-    }
-}
-
-fn check_name_binding(
-    post: &PostV2,
-    params: &ShardParams,
-    registry: Option<&VerifiedRegistry>,
-) -> Result<(), String> {
-    let Some(name) = post.body.author_name.as_deref() else {
-        return Ok(());
-    };
-    if params.name_registry.is_none() {
-        return Ok(());
-    }
-    let Some(reg) = registry else {
-        return Err("name-registry state not supplied; RequestRelated".to_string());
-    };
-    match reg.claim_for(&post.body.author) {
-        Some(claim) if claim.name == name => Ok(()),
-        Some(claim) => Err(format!("post name `{name}` != claimed `{}`", claim.name)),
-        None => Err(format!("author has no claimed name but posts `{name}`")),
-    }
-}
-
-/// Checks signatures, the credential, and bans.
-pub fn authenticate(
-    state: &ThreadShardState,
-    params: &ShardParams,
-    envelope: &DeltaEnvelope,
-    registry: Option<&VerifiedRegistry>,
-) -> Result<(), String> {
-    let admin = ed25519_dalek::VerifyingKey::from_bytes(&params.admin_pubkey)
-        .map_err(|e| format!("bad admin key in params: {e}"))?;
-    match &envelope.payload {
-        DeltaPayload::Post(post) => {
-            if state.bans.contains_key(&post.body.author) {
-                return Err("author is banned from this thread".into());
-            }
-            post.verify_signature()?;
-            post.body.validate_structure()?;
-            if post.is_op() {
-                let tid = freechan_common::v2::thread_id_from_op(&post.body);
-                if tid != params.thread_id {
-                    return Err("OP's thread_id does not match shard parameters".into());
-                }
-            }
-            crate::admission::check_credential_against(
-                &post.credential,
-                &params.genesis_cert,
-                &admin,
-            )
-            .map_err(|e| e.to_string())?;
-            if post.credential.author_bytes() != Some(post.body.author) {
-                return Err("credential author does not match post author".into());
-            }
-            check_name_binding(post, params, registry)
-        }
-        DeltaPayload::QuoteAttestation(att) => {
-            att.verify()?;
-            Ok(())
-        }
-        DeltaPayload::Tombstone(t) => t.verify(&admin),
-        DeltaPayload::Ban(b) => b.verify(&admin),
-        DeltaPayload::CloseThread { signature } => admin
-            .verify_strict(b"freechan:close:v2:", signature)
-            .map_err(|e| format!("invalid CloseThread signature: {e}")),
-        DeltaPayload::Vote(vote) => {
-            vote.verify()?;
-            crate::admission::check_credential_against(
-                &vote.credential,
-                &params.genesis_cert,
-                &admin,
-            )
-            .map_err(|e| e.to_string())?;
-            if vote.credential.author_bytes() != Some(vote.voter) {
-                return Err("credential author does not match vote voter".into());
-            }
-            check_vote_claim(vote, params, registry)
-        }
-        DeltaPayload::RegisterThread(_) | DeltaPayload::PostNotice(_) => {
-            Err("thread registration/notice deltas do not target a thread-shard".to_string())
+    for (voter, _) in new.votes.keys() {
+        if names.claim_for(voter).is_none() {
+            return Err("vote rejected: voter has no claimed name".into());
         }
     }
+    for p in named() {
+        let claimed = names.claim_for(&p.body.author).map(|c| &c.name);
+        if claimed != p.body.author_name.as_ref() {
+            return Err("the author did not claim the name on this post".into());
+        }
+    }
+    Ok(true)
 }
 
-fn decode_envelope(bytes: &[u8]) -> Result<DeltaEnvelope, ContractError> {
-    DeltaEnvelope::decode(bytes).map_err(invalid)
+fn invalid(msg: String) -> ContractError {
+    ContractError::Other(format!("thread-shard: {msg}"))
+}
+
+fn read<T: serde::de::DeserializeOwned>(what: &str, bytes: &[u8]) -> Result<T, ContractError> {
+    ciborium::de::from_reader(bytes).map_err(|e| invalid(format!("{what} CBOR: {e}")))
+}
+
+/// Freenet passes the empty contents of a new box through every function.
+fn read_state(bytes: &[u8]) -> Result<ThreadShardState, ContractError> {
+    if bytes.is_empty() {
+        return Ok(ThreadShardState::default());
+    }
+    read("state", bytes)
 }
 
 #[contract]
@@ -394,14 +328,14 @@ impl ContractInterface for ThreadShard {
         state: State<'static>,
         _related: RelatedContracts<'static>,
     ) -> Result<ValidateResult, ContractError> {
-        let params = parse_params(parameters.as_ref())?;
-        let bytes = state.as_ref();
-        if bytes.is_empty() {
-            return Ok(ValidateResult::Valid);
+        let params: ThreadShardParams = read("params", parameters.as_ref())?;
+        let shard = read_state(state.as_ref())?;
+        shard.check(&params).map_err(invalid)?;
+        let mut settled = shard.clone();
+        settled.settle();
+        if settled != shard {
+            return Err(invalid("holds records that are not allowed".into()));
         }
-        let shard: ThreadShardState =
-            ciborium::de::from_reader(bytes).map_err(|e| invalid(format!("state CBOR: {e}")))?;
-        validate_full_state(&shard, &params)?;
         Ok(ValidateResult::Valid)
     }
 
@@ -410,88 +344,52 @@ impl ContractInterface for ThreadShard {
         state: State<'static>,
         data: Vec<UpdateData<'static>>,
     ) -> Result<UpdateModification<'static>, ContractError> {
-        let params = parse_params(parameters.as_ref())?;
-        let mut shard: ThreadShardState = if state.as_ref().is_empty() {
-            ThreadShardState::default()
-        } else {
-            ciborium::de::from_reader(state.as_ref())
-                .map_err(|e| invalid(format!("state CBOR: {e}")))?
-        };
+        let params: ThreadShardParams = read("params", parameters.as_ref())?;
+        let mut shard = read_state(state.as_ref())?;
 
-        let mut registry_mirror: Option<NameRegistryMirror> = None;
+        // Freenet sends the whole batch again with the names added.
+        let mut mirror: Option<NameRegistryMirror> = None;
+        let mut incoming = Vec::new();
         for update in &data {
-            if let UpdateData::RelatedState { related_to, state } = update {
-                if Some(related_to.as_bytes()) == params.name_registry.as_ref().map(|b| &b[..]) {
-                    let reg: NameRegistryMirror = ciborium::de::from_reader(state.as_ref())
-                        .map_err(|e| invalid(format!("registry CBOR: {e}")))?;
-                    registry_mirror = Some(reg);
-                }
-            }
-        }
-        let registry: Option<VerifiedRegistry<'_>> = match &registry_mirror {
-            Some(r) => Some(VerifiedRegistry::verify(r).map_err(invalid)?),
-            None => None,
-        };
-
-        for update in data {
-            let bytes: Vec<u8> = match update {
-                UpdateData::Delta(d) => d.as_ref().to_vec(),
-                UpdateData::State(s) => s.as_ref().to_vec(),
-                // Freenet sends the whole batch again with the names added. They were read above.
-                UpdateData::RelatedState { related_to, .. } => {
-                    if Some(related_to.as_bytes()) == params.name_registry.as_ref().map(|b| &b[..])
-                    {
-                        continue;
-                    }
-                    return Err(invalid(format!(
-                        "unsupported related contract in update batch: {related_to:?}"
-                    )));
-                }
-                other => return Err(invalid(format!("unsupported update variant: {other:?}"))),
-            };
-            // Freenet passes the empty contents of a new box through here.
-            if bytes.is_empty() {
-                continue;
-            }
-            if bytes.first() == Some(&freechan_common::v2::ENVELOPE_VERSION) {
-                let envelope = decode_envelope(&bytes)?;
-                if payload_consults_registry(&envelope.payload)
-                    && vote_claim_needs_related(&params, registry.as_ref())
+            let bytes = match update {
+                UpdateData::Delta(d) => d.as_ref(),
+                UpdateData::State(s) => s.as_ref(),
+                UpdateData::RelatedState { related_to, state }
+                    if Some(related_to.as_bytes())
+                        == params.name_registry.as_ref().map(|b| &b[..]) =>
                 {
-                    let id = params.name_registry.unwrap();
-                    return UpdateModification::requires(vec![RelatedContract {
-                        contract_instance_id: ContractInstanceId::new(id),
-                        mode: RelatedMode::StateThenSubscribe,
-                    }]);
+                    mirror = Some(read("registry", state.as_ref())?);
+                    continue;
                 }
-                authenticate(&shard, &params, &envelope, registry.as_ref()).map_err(invalid)?;
-                apply_payload(&mut shard, &envelope.payload).map_err(invalid)?;
+                other => return Err(invalid(format!("unsupported update: {other:?}"))),
+            };
+            incoming.push(if bytes.first() == Some(&ENVELOPE_VERSION) {
+                let envelope = DeltaEnvelope::decode(bytes).map_err(invalid)?;
+                ThreadShardState::from_payload(envelope.payload).map_err(invalid)?
             } else {
-                let peer: ThreadShardState = ciborium::de::from_reader(&bytes[..])
-                    .map_err(|e| invalid(format!("neither envelope nor state CBOR: {e}")))?;
-                let peer_consults_registry = !peer.votes.is_empty()
-                    || peer
-                        .op
-                        .as_ref()
-                        .is_some_and(|p| p.body.author_name.is_some())
-                    || peer.replies.values().any(|p| p.body.author_name.is_some());
-                if peer_consults_registry && vote_claim_needs_related(&params, registry.as_ref()) {
-                    let id = params.name_registry.unwrap();
-                    return UpdateModification::requires(vec![RelatedContract {
-                        contract_instance_id: ContractInstanceId::new(id),
-                        mode: RelatedMode::StateThenSubscribe,
-                    }]);
-                }
-                merge_states(&mut shard, &peer, &params, registry.as_ref())?;
-            }
+                read_state(bytes)?
+            });
         }
+        let names = mirror
+            .as_ref()
+            .map(VerifiedRegistry::verify)
+            .transpose()
+            .map_err(invalid)?;
 
-        let estimated = shard.estimated_size();
-        if estimated > REFUSE_SIZE {
-            return Err(invalid(format!(
-                "state estimate {estimated} exceeds the {REFUSE_SIZE}-byte refusal margin"
-            )));
+        for mut new in incoming {
+            new.forget(&shard);
+            new.check(&params).map_err(invalid)?;
+            if !check_names(&new, &params, names.as_ref()).map_err(invalid)? {
+                return UpdateModification::requires(vec![RelatedContract {
+                    contract_instance_id: ContractInstanceId::new(
+                        params.name_registry.expect("checked by check_names"),
+                    ),
+                    mode: RelatedMode::StateThenSubscribe,
+                }]);
+            }
+            shard.add(new);
         }
+        shard.settle();
 
         let mut out = Vec::new();
         ciborium::ser::into_writer(&shard, &mut out).expect("infallible CBOR (Vec sink)");
@@ -502,39 +400,8 @@ impl ContractInterface for ThreadShard {
         _parameters: Parameters<'static>,
         state: State<'static>,
     ) -> Result<StateSummary<'static>, ContractError> {
-        let shard: ThreadShardState = if state.as_ref().is_empty() {
-            ThreadShardState::default()
-        } else {
-            ciborium::de::from_reader(state.as_ref())
-                .map_err(|e| invalid(format!("state CBOR: {e}")))?
-        };
-        let mut summary = Vec::with_capacity(1 + shard.reply_count() * 32);
-        summary.push(shard.closed as u8);
-        if let Some(op) = &shard.op {
-            summary.extend_from_slice(&op.post_id());
-        }
-        for id in shard.replies.keys() {
-            summary.extend_from_slice(id);
-        }
-        for (tgt, atts) in &shard.backlinks {
-            summary.extend_from_slice(tgt);
-            summary.push(atts.len() as u8);
-        }
-        for id in shard.tombstones.keys() {
-            summary.extend_from_slice(id);
-        }
-        for author in shard.bans.keys() {
-            summary.extend_from_slice(author);
-        }
-        for (voter, inner) in &shard.votes {
-            for (target_key, v) in inner {
-                summary.extend_from_slice(voter);
-                summary.extend_from_slice(target_key);
-                summary.push(v.approve as u8);
-                summary.extend_from_slice(&v.ts.to_le_bytes());
-            }
-        }
-        Ok(StateSummary::from(summary))
+        let shard = read_state(state.as_ref())?;
+        Ok(StateSummary::from(digest(&shard).to_vec()))
     }
 
     fn get_state_delta(
@@ -543,179 +410,10 @@ impl ContractInterface for ThreadShard {
         summary: StateSummary<'static>,
     ) -> Result<StateDelta<'static>, ContractError> {
         let ours = Self::summarize_state(parameters, state.clone())?;
-        if ours.as_ref() == summary.as_ref() && !state.as_ref().is_empty() {
-            Ok(StateDelta::from(Vec::new()))
+        Ok(StateDelta::from(if ours.as_ref() == summary.as_ref() {
+            Vec::new()
         } else {
-            Ok(StateDelta::from(state.as_ref().to_vec()))
-        }
+            state.as_ref().to_vec()
+        }))
     }
-}
-
-/// Checks contents that arrive as a whole.
-pub fn validate_full_state(
-    shard: &ThreadShardState,
-    params: &ShardParams,
-) -> Result<(), ContractError> {
-    let admin = ed25519_dalek::VerifyingKey::from_bytes(&params.admin_pubkey)
-        .map_err(|e| invalid(format!("bad admin key: {e}")))?;
-    if let Some(op) = &shard.op {
-        op.verify_signature().map_err(invalid)?;
-        op.body.validate_structure().map_err(invalid)?;
-        let tid = freechan_common::v2::thread_id_from_op(&op.body);
-        if tid != params.thread_id {
-            return Err(invalid("OP thread_id mismatch".into()));
-        }
-        crate::admission::check_credential_against(&op.credential, &params.genesis_cert, &admin)?;
-    }
-    for post in shard.replies.values() {
-        // Posts by a banned author are allowed here: a ban stops new posts, not old ones.
-        post.verify_signature().map_err(invalid)?;
-        post.body.validate_structure().map_err(invalid)?;
-        crate::admission::check_credential_against(&post.credential, &params.genesis_cert, &admin)?;
-    }
-    for atts in shard.backlinks.values() {
-        for att in atts {
-            att.verify().map_err(invalid)?;
-        }
-    }
-    for t in shard.tombstones.values() {
-        t.verify(&admin).map_err(invalid)?;
-    }
-    for b in shard.bans.values() {
-        b.verify(&admin).map_err(invalid)?;
-    }
-    for (voter, inner) in &shard.votes {
-        for v in inner.values() {
-            v.verify().map_err(invalid)?;
-            crate::admission::check_credential_against(
-                &v.credential,
-                &params.genesis_cert,
-                &admin,
-            )?;
-            if v.credential.author_bytes() != Some(*voter) {
-                return Err(invalid(
-                    "credential author does not match vote voter".into(),
-                ));
-            }
-            let VoteTarget::Post(post_id) = &v.target else {
-                return Err(invalid("author-vote record in a thread-shard".into()));
-            };
-            if !shard.post_exists(post_id) {
-                return Err(invalid("vote for unknown post_id".into()));
-            }
-        }
-    }
-    if shard.reply_count() > MAX_REPLIES {
-        return Err(invalid(format!(
-            "reply count exceeds bump limit {MAX_REPLIES}"
-        )));
-    }
-    Ok(())
-}
-
-/// Adds what another copy has and ours lacks. Checks each record, but not whether the admin
-/// closed the thread.
-pub fn merge_states(
-    ours: &mut ThreadShardState,
-    theirs: &ThreadShardState,
-    params: &ShardParams,
-    registry: Option<&VerifiedRegistry>,
-) -> Result<(), ContractError> {
-    if let Some(op) = &theirs.op {
-        let payload = DeltaPayload::Post(op.clone());
-        if ours.op.is_none() || ours.op.as_ref().map(|p| p.post_id()) != Some(op.post_id()) {
-            authenticate(
-                ours,
-                params,
-                &DeltaEnvelope {
-                    payload: payload.clone(),
-                },
-                registry,
-            )
-            .map_err(invalid)?;
-            apply_payload(ours, &payload).map_err(invalid)?;
-        }
-    }
-    for post in theirs.replies.values() {
-        if !ours.replies.contains_key(&post.post_id()) {
-            let payload = DeltaPayload::Post(post.clone());
-            authenticate(
-                ours,
-                params,
-                &DeltaEnvelope {
-                    payload: payload.clone(),
-                },
-                registry,
-            )
-            .map_err(invalid)?;
-            apply_payload(ours, &payload).map_err(invalid)?;
-        }
-    }
-    for (tgt, atts) in &theirs.backlinks {
-        for att in atts {
-            if !ours
-                .backlinks
-                .get(tgt)
-                .map(|v| v.iter().any(|e| e.dedup_key() == att.dedup_key()))
-                .unwrap_or(false)
-            {
-                let payload = DeltaPayload::QuoteAttestation(*att);
-                authenticate(
-                    ours,
-                    params,
-                    &DeltaEnvelope {
-                        payload: payload.clone(),
-                    },
-                    registry,
-                )
-                .map_err(invalid)?;
-                apply_payload(ours, &payload).map_err(invalid)?;
-            }
-        }
-    }
-    for t in theirs.tombstones.values() {
-        let payload = DeltaPayload::Tombstone(t.clone());
-        authenticate(
-            ours,
-            params,
-            &DeltaEnvelope {
-                payload: payload.clone(),
-            },
-            registry,
-        )
-        .map_err(invalid)?;
-        apply_payload(ours, &payload).map_err(invalid)?;
-    }
-    for b in theirs.bans.values() {
-        let payload = DeltaPayload::Ban(b.clone());
-        authenticate(
-            ours,
-            params,
-            &DeltaEnvelope {
-                payload: payload.clone(),
-            },
-            registry,
-        )
-        .map_err(invalid)?;
-        apply_payload(ours, &payload).map_err(invalid)?;
-    }
-    if theirs.closed {
-        ours.closed = true;
-    }
-    for inner in theirs.votes.values() {
-        for v in inner.values() {
-            let payload = DeltaPayload::Vote(v.clone());
-            authenticate(
-                ours,
-                params,
-                &DeltaEnvelope {
-                    payload: payload.clone(),
-                },
-                registry,
-            )
-            .map_err(invalid)?;
-            apply_payload(ours, &payload).map_err(invalid)?;
-        }
-    }
-    Ok(())
 }
