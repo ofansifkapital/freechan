@@ -116,6 +116,12 @@ Before the trial:
    with images. Try it first with the front page alone, inside Freenet's page wrapper, as
    River, Delta and Freenet Mail do it. Measure its size and how fast it opens, then
    decide with the user whether to go on.
+   - **So far:** `client/` reads a front page, `tools/test-board.sh` sets up a test board,
+     and `webui/` shows the front page in Freenet's wrapper, with images. Measured in
+     Chromium, on a private network: the webUI is 0.2 MB packed. A page opens in 0.3 to
+     0.4 s once the node has the board. A first visit with a round trip of 0.4 s and 1% loss
+     took 7.4 s, and 9.8 s until the first image. **The user decides whether to go on.**
+     Links, threads, reconnecting and the browser tests come after that.
    - Start the shared client code first: connect to Freenet, read a board and a thread.
      Try it from the command line, then put the webUI on top. Use the definitions in
      `common/`; the old webUI repeats some of them by hand.
@@ -180,6 +186,10 @@ Before the trial:
      Nor does the front page check that a new thread's first post belongs to that thread.
    - A thread accepts a title of 256 bytes and 8 tags, but the front page only 128 bytes
      and 5 tags. Such a thread would exist and never be listed. Use one limit for both.
+   - The front page of a board with 500 threads and 6,000 replies is 3.45 MB (measured), and
+     every change of it that a node cannot send as a small one sends all of it. A note takes
+     about 530 bytes, partly because keys and signatures are written as lists of numbers.
+     The front page needs only the newest notes of each thread, and a count.
    - The user's idea: could tag pages and profiles be one kind of contract? Both hold the
      same signed notes (`PostNotice`). Profiles take notes only from their own member, and
      also hold votes about that member. Fewer kinds means less to move, but kinds that
