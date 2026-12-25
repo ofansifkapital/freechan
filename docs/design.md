@@ -16,7 +16,6 @@ either gives a new box.
 | `freechan-thread-shard` | thread | first post, replies, votes on them, quotes from other threads, bans, hidden posts, whether it is closed |
 | `freechan-index` | board, and tag | the list of threads, with a short note for each post, and hidden posts; on the front page also the tags and bans |
 | `freechan-user-shard` | member | notes of their own posts, votes about them, and hidden posts |
-| `freechan-name-registry` | board | the names that members claimed |
 | `freechan-media-contract` | image | the image |
 
 The front page and the tag pages share one program. A setting tells them apart.
@@ -36,8 +35,7 @@ All signatures are Ed25519.
 
 Quotes carry the credential too. Notes do not yet.
 
-The admin key also signs tags, bans, hidden posts, closed threads and the removal of
-names. Because the certificate is in the settings, replacing the issuer key gives every
+The admin key also signs tags, bans, hidden posts and closed threads. Because the certificate is in the settings, replacing the issuer key gives every
 box a new address.
 
 ## IDs
@@ -86,8 +84,8 @@ post was written before or after a ban or a closing:
 A sender is not told when a record is left out. A client must read the thread again to see
 whether its post is there.
 
-The other contracts do not work this way yet; `HANDOFF.md` lists where they fail. Tags and
-names can even be removed.
+The other contracts do not work this way yet; `HANDOFF.md` lists where they fail. Tags can
+even be removed.
 
 ## Limits
 
@@ -132,5 +130,5 @@ so the image contract must never change.
 - **As little as possible in the contracts.** Changing a contract moves the board to new
   addresses. What may change often, such as how a score is worked out, belongs in the code
   that clients share.
-- **Boxes hardly depend on each other.** Only threads and profiles read another box, the
-  names, and we want to end that.
+- **Boxes do not depend on each other.** No contract reads another box, so each kind can
+  change without moving the others.

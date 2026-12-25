@@ -25,7 +25,6 @@ fn post() {
     let full = SigningBodyV2 {
         thread_id: None,
         author: [1; 32],
-        author_name: Some("name".into()),
         timestamp: 2,
         content: "content".into(),
         title: Some("title".into()),
@@ -41,15 +40,14 @@ fn post() {
     };
     let plain = SigningBodyV2 {
         thread_id: Some([7; 32]),
-        author_name: None,
         title: None,
         tags: vec![],
         media: None,
         post_refs: vec![],
         ..full.clone()
     };
-    assert_eq!(hash(full.signing_bytes()), "424bf81da183af25");
-    assert_eq!(hash(plain.signing_bytes()), "dd696ccfcd6a9d30");
+    assert_eq!(hash(full.signing_bytes()), "3aa1f52d496581ac");
+    assert_eq!(hash(plain.signing_bytes()), "9b880fe3e09606e2");
 }
 
 #[test]

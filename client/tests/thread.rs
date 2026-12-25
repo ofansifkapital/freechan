@@ -31,7 +31,6 @@ fn post(text: &str, timestamp: i64, title: Option<&str>, post_refs: &[PostRef]) 
         body: SigningBodyV2 {
             thread_id: None,
             author: [7; 32],
-            author_name: None,
             timestamp,
             content: text.into(),
             title: title.map(Into::into),

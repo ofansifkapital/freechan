@@ -175,7 +175,6 @@ fn admin_params(owner_vk: [u8; 32], admin_vk: [u8; 32]) -> UserShardParams {
         board_tag: "test".into(),
         genesis_issuer_cert: None,
         admin_pubkey: Some(admin_vk),
-        name_registry: None,
     }
 }
 
@@ -212,7 +211,6 @@ fn tombstone_admits_unions_and_is_idempotent() {
         board_tag: "test".into(),
         genesis_issuer_cert: None,
         admin_pubkey: None,
-        name_registry: None,
     };
     assert!(authenticate_tombstone(&bare, &t).is_err());
 }
@@ -220,7 +218,6 @@ fn tombstone_admits_unions_and_is_idempotent() {
 #[test]
 fn tombstone_merge_is_commutative_across_orders() {
     let admin = key(0xAD01);
-    let admin_vk = admin.verifying_key().to_bytes();
     let owner = owner_key();
     let owner_vk = owner.verifying_key().to_bytes();
     let t1 = tombstone(&admin, [10; 32], [1; 32], "rule violation");
@@ -277,7 +274,6 @@ fn dump_verify_merge_corpus() {
         board_tag: "test".into(),
         genesis_issuer_cert: None,
         admin_pubkey: Some(admin.verifying_key().to_bytes()),
-        name_registry: None,
     };
     write_cbor(format!("{dir}/user.params"), &params);
 
@@ -479,45 +475,7 @@ fn two_voters_distinct_records() {
     );
 }
 
-// ─── The vote claim gate ─────────────────────
-
-/// Registry mirror with `keys` claimed (signature = the actor's own, so
-/// it verifies under the mirror's invariant).
-fn registry_of(
-    keys: &[&SigningKey],
-    registry_id: [u8; 32],
-) -> freechan_user_shard::NameRegistryMirror {
-    let mut claims = std::collections::BTreeMap::new();
-    for k in keys {
-        let author = k.verifying_key().to_bytes();
-        let name = format!(
-            "voter_{:08x}",
-            u32::from_le_bytes(registry_id[..4].try_into().unwrap())
-        );
-        let ts = 1_700_000_000i64;
-        let mut body = Vec::new();
-        body.extend_from_slice(b"freechan:claimname:v1:");
-        body.extend_from_slice(&author);
-        body.extend_from_slice(name.as_bytes());
-        body.extend_from_slice(&ts.to_le_bytes());
-        let signature = k.sign(&body);
-        claims.insert(
-            author,
-            freechan_user_shard::NameClaimMirror {
-                author,
-                name,
-                ts,
-                signature,
-            },
-        );
-    }
-    freechan_user_shard::NameRegistryMirror { claims }
-}
-
-fn user_params(
-    owner_vk: [u8; 32],
-    registry_id: Option<[u8; 32]>,
-) -> freechan_user_shard::UserShardParams {
+fn user_params(owner_vk: [u8; 32]) -> freechan_user_shard::UserShardParams {
     use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
     let admin = key(0xA11CE);
     let issuer = key(0x151E);
@@ -535,56 +493,7 @@ fn user_params(
         board_tag: "test".into(),
         genesis_issuer_cert: Some(cert),
         admin_pubkey: Some(admin.verifying_key().to_bytes()),
-        name_registry: registry_id,
     }
-}
-
-#[test]
-fn author_vote_claim_gate() {
-    let owner = owner_key();
-    let owner_vk = owner.verifying_key().to_bytes();
-    let voter = key(0x5EED);
-    let unclaimed = key(0xDEAD);
-    let registry_id = [0xC2u8; 32];
-    let mirror = registry_of(&[&voter], registry_id);
-    let reg = freechan_user_shard::VerifiedRegistry::verify(&mirror).unwrap();
-    let params = user_params(owner_vk, Some(registry_id));
-
-    // Claimed voter: full chain + claim gate pass.
-    let v = signed_author_vote(&voter, owner_vk, true, 1);
-    assert!(freechan_user_shard::authenticate_vote(&params, &v, Some(&reg)).is_ok());
-
-    // Unclaimed voter: rejected outright — never enters state
-    // (application-time, unqualified; claim-then-revote is the only path).
-    let uv = signed_author_vote(&unclaimed, owner_vk, true, 1);
-    let err = freechan_user_shard::authenticate_vote(&params, &uv, Some(&reg))
-        .unwrap_err()
-        .to_string();
-    assert!(
-        err.contains("no claimed name"),
-        "unexpected rejection: {err}"
-    );
-    let mut st = UserShardState::default();
-    let _ = freechan_user_shard::authenticate_vote(&params, &uv, Some(&reg));
-    assert!(st.votes.is_empty());
-
-    // Registry-bound params, registry state missing → the retryable
-    // RequestRelated shape.
-    let err = freechan_user_shard::authenticate_vote(&params, &v, None)
-        .unwrap_err()
-        .to_string();
-    assert!(
-        err.contains("RequestRelated"),
-        "unexpected rejection: {err}"
-    );
-
-    // Registry-less params: fail closed even with a registry in hand —
-    // no registry pointer, no verifiable claims, no votes.
-    let no_reg = user_params(owner_vk, None);
-    let err = freechan_user_shard::authenticate_vote(&no_reg, &v, Some(&reg))
-        .unwrap_err()
-        .to_string();
-    assert!(err.contains("name-registry"), "unexpected rejection: {err}");
 }
 
 // ─── Whole copies, through the contract's own entry points ───────────
@@ -622,13 +531,10 @@ fn merge(p: &Settings, ours: &UserShardState, theirs: &UserShardState) -> Result
 fn votes_with_a_forged_credential_are_refused() {
     let owner_vk = owner_key().verifying_key().to_bytes();
     let (bob, mallory) = (key(0x5EED), key(0xDEAD));
-    let registry_id = [0xC2u8; 32];
-    let mirror = registry_of(&[&bob, &mallory], registry_id);
-    let reg = freechan_user_shard::VerifiedRegistry::verify(&mirror).unwrap();
-    let p = user_params(owner_vk, Some(registry_id));
+    let p = user_params(owner_vk);
     let mut vote = signed_author_vote(&mallory, owner_vk, true, 1);
     vote.credential = signed_author_vote(&bob, owner_vk, true, 1).credential;
-    let err = freechan_user_shard::authenticate_vote(&p, &vote, Some(&reg)).unwrap_err();
+    let err = freechan_user_shard::authenticate_vote(&p, &vote).unwrap_err();
     assert!(
         err.to_string().contains("belongs to another member"),
         "{err}"
@@ -636,14 +542,13 @@ fn votes_with_a_forged_credential_are_refused() {
 
     let mut copy = UserShardState::default();
     apply_vote(&mut copy, &owner_vk, &vote).unwrap();
-    let none = user_params(owner_vk, None);
-    assert!(merge(&none, &UserShardState::default(), &copy).is_err());
+    assert!(merge(&p, &UserShardState::default(), &copy).is_err());
 }
 
 #[test]
 fn copy_with_a_borrowed_credential_is_refused() {
     let owner_vk = owner_key().verifying_key().to_bytes();
-    let p = user_params(owner_vk, None);
+    let p = user_params(owner_vk);
     let mut vote = signed_author_vote(&key(0xDEAD), owner_vk, true, 1);
     let mut s = UserShardState::default();
     let file = |s: &mut UserShardState, v: &VoteRecord| {
@@ -654,6 +559,12 @@ fn copy_with_a_borrowed_credential_is_refused() {
     };
     file(&mut s, &vote);
     assert!(accepts(&p, &s), "a vote with its own credential is fine");
+    let empty = UserShardState::default();
+    assert_eq!(
+        merge(&p, &empty, &s).unwrap(),
+        packed(&s),
+        "no name is needed"
+    );
     vote.credential = signed_author_vote(&key(0x5EED), owner_vk, true, 1).credential;
     file(&mut s, &vote);
     assert!(!accepts(&p, &s));
@@ -664,7 +575,7 @@ fn copy_with_a_borrowed_credential_is_refused() {
 fn a_new_profile_in_an_odd_form_is_refused() {
     let owner = owner_key();
     let owner_vk = owner.verifying_key().to_bytes();
-    let p = user_params(owner_vk, None);
+    let p = user_params(owner_vk);
     let mut s = UserShardState::default();
     for id in [1, 2] {
         let n = notice(&owner, [3; 32], [id; 32], NoticeAction::Reply, 1);
@@ -695,7 +606,7 @@ fn a_new_profile_in_an_odd_form_is_refused() {
 fn copies_agree_when_a_post_has_two_notes() {
     let owner = owner_key();
     let owner_vk = owner.verifying_key().to_bytes();
-    let p = user_params(owner_vk, None);
+    let p = user_params(owner_vk);
     let copy = |ts| {
         let mut s = UserShardState::default();
         let n = notice(&owner, [1; 32], [2; 32], NoticeAction::Reply, ts);
@@ -721,7 +632,7 @@ fn copies_agree_when_a_post_has_two_notes() {
 fn notes_settle_at_the_limit() {
     let owner = owner_key();
     let owner_vk = owner.verifying_key().to_bytes();
-    let p = user_params(owner_vk, None);
+    let p = user_params(owner_vk);
     let mut few = UserShardState::default();
     let with = |s: &UserShardState, id: [u8; 32], ts| {
         let mut s = s.clone();
@@ -752,7 +663,7 @@ fn notes_settle_at_the_limit() {
 fn copies_agree_at_the_limit_of_notes() {
     let owner = owner_key();
     let owner_vk = owner.verifying_key().to_bytes();
-    let p = user_params(owner_vk, None);
+    let p = user_params(owner_vk);
     let mut full = UserShardState::default();
     for i in 0..OP_NOTICE_CAP - 1 {
         let mut id = [0u8; 32];

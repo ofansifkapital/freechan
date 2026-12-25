@@ -21,8 +21,6 @@ pub struct UserShardParams {
     pub genesis_issuer_cert: Option<freechan_common::IssuerCert>,
     #[serde(default)]
     pub admin_pubkey: Option<[u8; 32]>,
-    #[serde(default)]
-    pub name_registry: Option<[u8; 32]>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
@@ -164,89 +162,9 @@ pub fn authenticate_tombstone(
     t.verify(&admin).map_err(invalid)
 }
 
-#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
-/// The contents of the names contract. Copied here because two contracts cannot be
-/// linked into one program.
-pub struct NameRegistryMirror {
-    pub claims: std::collections::BTreeMap<[u8; 32], NameClaimMirror>,
-}
-
-#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
-pub struct NameClaimMirror {
-    pub author: [u8; 32],
-    pub name: String,
-    pub ts: i64,
-    pub signature: ed25519_dalek::Signature,
-}
-
-fn verify_registry_state(reg: &NameRegistryMirror) -> Result<(), String> {
-    for (vk, claim) in &reg.claims {
-        if vk != &claim.author {
-            return Err("registry key != claim author".to_string());
-        }
-        let mut body = Vec::new();
-        body.extend_from_slice(b"freechan:claimname:v1:");
-        body.extend_from_slice(&claim.author);
-        body.extend_from_slice(claim.name.as_bytes());
-        body.extend_from_slice(&claim.ts.to_le_bytes());
-        let vk_k = ed25519_dalek::VerifyingKey::from_bytes(vk)
-            .map_err(|_| "bad registry key".to_string())?;
-        vk_k.verify_strict(&body, &claim.signature)
-            .map_err(|e| format!("registry claim signature invalid: {e}"))?;
-    }
-    Ok(())
-}
-
-/// Names whose signatures were all checked. The only way to make one is `verify`.
-pub struct VerifiedRegistry<'a>(&'a NameRegistryMirror);
-
-impl<'a> VerifiedRegistry<'a> {
-    pub fn verify(reg: &'a NameRegistryMirror) -> Result<Self, String> {
-        verify_registry_state(reg).map_err(|e| format!("registry state invalid: {e}"))?;
-        Ok(VerifiedRegistry(reg))
-    }
-
-    pub fn contains(&self, voter: &[u8; 32]) -> bool {
-        self.0.claims.contains_key(voter)
-    }
-}
-
-/// Only a key with a claimed name may vote.
-fn check_vote_claim(
-    vote: &VoteRecord,
-    params: &UserShardParams,
-    registry: Option<&VerifiedRegistry>,
-) -> Result<(), String> {
-    if params.name_registry.is_none() {
-        return Err(
-            "vote rejected: shard params carry no name-registry — votes require a claimed name"
-                .to_string(),
-        );
-    }
-    let Some(reg) = registry else {
-        return Err(
-            "name-registry state not supplied for the vote claim check; RequestRelated".to_string(),
-        );
-    };
-    if reg.contains(&vote.voter) {
-        Ok(())
-    } else {
-        Err("vote rejected: voter has no claimed name".to_string())
-    }
-}
-
-/// True if Freenet must fetch the names first. Then the batch is tried again.
-fn vote_claim_needs_related(params: &UserShardParams, registry: Option<&VerifiedRegistry>) -> bool {
-    params.name_registry.is_some() && registry.is_none()
-}
-
 pub struct UserShardContract;
 
-pub fn authenticate_vote(
-    params: &UserShardParams,
-    v: &VoteRecord,
-    registry: Option<&VerifiedRegistry>,
-) -> Result<(), ContractError> {
+pub fn authenticate_vote(params: &UserShardParams, v: &VoteRecord) -> Result<(), ContractError> {
     let (Some(admin_key), Some(cert)) = (params.admin_pubkey, &params.genesis_issuer_cert) else {
         return Err(ContractError::Other(
             "user-shard params carry no admission cert (pre-vote generation) — votes rejected"
@@ -256,8 +174,7 @@ pub fn authenticate_vote(
     let admin = ed25519_dalek::VerifyingKey::from_bytes(&admin_key)
         .map_err(|e| invalid(format!("bad admin key: {e}")))?;
     let issuer = cert.verify(&admin).map_err(invalid)?;
-    v.credential.verify(&issuer, &v.voter).map_err(invalid)?;
-    check_vote_claim(v, params, registry).map_err(invalid)
+    v.credential.verify(&issuer, &v.voter).map_err(invalid)
 }
 
 fn decode_state(bytes: &[u8]) -> Result<UserShardState, ContractError> {
@@ -362,46 +279,15 @@ impl ContractInterface for UserShardContract {
         } else {
             decode_state(&state)?
         };
-        let mut registry_mirror: Option<NameRegistryMirror> = None;
-        for update in &data {
-            if let UpdateData::RelatedState { related_to, state } = update {
-                if Some(related_to.as_bytes()) == params.name_registry.as_ref().map(|b| &b[..]) {
-                    let reg: NameRegistryMirror = ciborium::de::from_reader(state.as_ref())
-                        .map_err(|e| invalid(format!("registry CBOR: {e}")))?;
-                    registry_mirror = Some(reg);
-                }
-            }
-        }
-        let registry: Option<VerifiedRegistry<'_>> = match &registry_mirror {
-            Some(r) => Some(VerifiedRegistry::verify(r).map_err(invalid)?),
-            None => None,
-        };
         let tombstone_admin = params
             .admin_pubkey
             .map(|k| ed25519_dalek::VerifyingKey::from_bytes(&k))
             .transpose()
             .map_err(|e| invalid(format!("bad admin key: {e}")))?;
-        let request_registry = || -> Result<UpdateModification<'static>, ContractError> {
-            let id = params.name_registry.unwrap();
-            UpdateModification::requires(vec![RelatedContract {
-                contract_instance_id: ContractInstanceId::new(id),
-                mode: RelatedMode::StateThenSubscribe,
-            }])
-        };
         for update in data {
             let bytes: Vec<u8> = match update {
                 UpdateData::Delta(d) => d.as_ref().to_vec(),
                 UpdateData::State(s) => s.as_ref().to_vec(),
-                // Freenet sends the whole batch again with the names added. They were read above.
-                UpdateData::RelatedState { related_to, .. } => {
-                    if Some(related_to.as_bytes()) == params.name_registry.as_ref().map(|b| &b[..])
-                    {
-                        continue;
-                    }
-                    return Err(invalid(format!(
-                        "unsupported related contract in update batch: {related_to:?}"
-                    )));
-                }
                 other => return Err(invalid(format!("unsupported update variant: {other:?}"))),
             };
             // Freenet passes the empty contents of a new box through here.
@@ -412,12 +298,9 @@ impl ContractInterface for UserShardContract {
                 for n in peer.notices {
                     apply_notice(&mut st, &params.author_vk, &n).map_err(invalid)?;
                 }
-                if !peer.votes.is_empty() && vote_claim_needs_related(&params, registry.as_ref()) {
-                    return request_registry();
-                }
                 for inner in peer.votes.values() {
                     for v in inner.values() {
-                        authenticate_vote(&params, v, registry.as_ref())?;
+                        authenticate_vote(&params, v)?;
                         apply_vote(&mut st, &params.author_vk, v).map_err(invalid)?;
                     }
                 }
@@ -437,10 +320,7 @@ impl ContractInterface for UserShardContract {
                     freechan_common::v2::DeltaEnvelope::decode(&bytes).map_err(invalid)?;
                 match envelope.payload {
                     freechan_common::v2::DeltaPayload::Vote(v) => {
-                        if vote_claim_needs_related(&params, registry.as_ref()) {
-                            return request_registry();
-                        }
-                        authenticate_vote(&params, &v, registry.as_ref())?;
+                        authenticate_vote(&params, &v)?;
                         apply_vote(&mut st, &params.author_vk, &v).map_err(invalid)?;
                     }
                     other => {

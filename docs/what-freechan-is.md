@@ -52,7 +52,6 @@ Today's code differs from this document in the ways below. Whoever builds one of
 removes it from the list in the same branch. When the list is empty, this section goes
 too.
 
-- Members can still claim a name of their own, and only those who did can vote.
 - A ban is not complete. It works in each thread that it was delivered to. In other threads
   a banned member can still post and vote, and their notes stay on the front page, on tag
   pages and in their profile.

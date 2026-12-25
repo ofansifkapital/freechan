@@ -44,7 +44,6 @@ impl Board {
             genesis_issuer_cert: self.issuer.clone(),
             thread_id,
             board_tag: self.tag.clone(),
-            name_registry: None,
         }
     }
 

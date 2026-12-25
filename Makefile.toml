@@ -11,7 +11,7 @@ args = ["test", "--target", "x86_64-unknown-linux-gnu"]
 description = "Build the contracts"
 command = "cargo"
 args = ["build", "--release", "--target", "wasm32-unknown-unknown",
-        "-p", "freechan-thread-shard", "-p", "freechan-index", "-p", "freechan-name-registry",
+        "-p", "freechan-thread-shard", "-p", "freechan-index",
         "-p", "freechan-user-shard", "-p", "freechan-media-contract"]
 
 [tasks.clippy]

@@ -70,7 +70,6 @@ fn signed(
     let mut body = SigningBodyV2 {
         thread_id: thread,
         author: id_of(by),
-        author_name: None,
         timestamp: 100,
         content: "text".into(),
         title: None,
@@ -179,7 +178,6 @@ fn settings(op: &PostV2) -> ThreadShardParams {
         },
         thread_id: op.post_id(),
         board_tag: "test".into(),
-        name_registry: Some(NAMES),
     }
 }
 
@@ -187,41 +185,6 @@ fn cbor(v: &impl serde::Serialize) -> Vec<u8> {
     let mut buf = Vec::new();
     ciborium::ser::into_writer(v, &mut buf).unwrap();
     buf
-}
-
-const NAMES: [u8; 32] = [0xC1; 32];
-
-/// Alice, Bob and Carol claimed names, and so did Mallory, who has no credential.
-fn names() -> NameRegistryMirror {
-    let claim = |(k, name): (SigningKey, &str)| {
-        let mut body = b"freechan:claimname:v1:".to_vec();
-        body.extend_from_slice(&id_of(&k));
-        body.extend_from_slice(name.as_bytes());
-        body.extend_from_slice(&5i64.to_le_bytes());
-        let claim = NameClaimMirror {
-            author: id_of(&k),
-            name: name.into(),
-            ts: 5,
-            signature: k.sign(&body),
-        };
-        (id_of(&k), claim)
-    };
-    let members = [
-        (alice(), "alice"),
-        (bob(), "bob"),
-        (carol(), "carol"),
-        (mallory(), "mallory"),
-    ];
-    NameRegistryMirror {
-        claims: members.into_iter().map(claim).collect(),
-    }
-}
-
-fn names_from(address: [u8; 32], names: &NameRegistryMirror) -> UpdateData<'static> {
-    UpdateData::RelatedState {
-        related_to: ContractInstanceId::new(address),
-        state: State::from(cbor(names)),
-    }
 }
 
 fn update(
@@ -236,11 +199,8 @@ fn update(
 fn updated(
     p: &ThreadShardParams,
     s: &Shard,
-    mut data: Vec<UpdateData<'static>>,
+    data: Vec<UpdateData<'static>>,
 ) -> Result<Shard, String> {
-    if p.name_registry.is_some() {
-        data.push(names_from(NAMES, &names()));
-    }
     let new = update(p, s, data)?.unwrap_valid();
     Ok(ciborium::de::from_reader(new.as_ref()).unwrap())
 }
@@ -296,20 +256,13 @@ fn save(p: &ThreadShardParams, copies: &[&Shard]) {
     let Ok(dir) = std::env::var("FREECHAN_COPIES") else {
         return;
     };
-    // Votes and names need the names contract, which the checker does not have.
-    let mut copies: Vec<Shard> = copies.iter().map(|s| (*s).clone()).collect();
-    copies.iter_mut().for_each(|s| s.votes.clear());
     if copies.iter().all(|s| *s == copies[0]) {
         return;
     }
-    let p = ThreadShardParams {
-        name_registry: None,
-        ..p.clone()
-    };
     let test = std::thread::current().name().unwrap().to_string();
     let dir = format!("{dir}/{test}-{}", NEXT.fetch_add(1, Ordering::Relaxed));
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(format!("{dir}/params"), cbor(&p)).unwrap();
+    std::fs::write(format!("{dir}/params"), cbor(p)).unwrap();
     for (i, s) in copies.iter().enumerate() {
         std::fs::write(format!("{dir}/{i}.bin"), cbor(s)).unwrap();
     }
@@ -960,75 +913,33 @@ fn a_change_in_another_format_is_refused() {
     assert!(updated(&p, &s, vec![short]).is_err());
 }
 
-// ─── Names ───────────────────────────────────────────────────────────
+// ─── Votes ───────────────────────────────────────────────────────────
 
+/// Whatever a new box takes, an old copy must take too, and the other way around.
 #[test]
-fn votes_and_named_posts_need_a_claimed_name() {
+fn every_admitted_key_can_vote_and_no_other() {
     let (p, s, reply) = thread();
-    let named = |by: &SigningKey, name: &str| {
-        let name = Some(name.to_string());
-        DeltaPayload::Post(post_with(by, |b| b.author_name = name))
-    };
-    let v = DeltaPayload::Vote(vote(&bob(), &reply, true, 1));
-    let bobs = named(&bob(), "bob");
-    let with = |names: &NameRegistryMirror, x: &DeltaPayload| {
-        let data = vec![change(x.clone()), names_from(NAMES, names)];
-        update(&p, &s, data)
-    };
-    let mut nobody = names();
-    nobody.claims.remove(&id_of(&bob()));
-    let mut forged = names();
-    forged.claims.get_mut(&id_of(&bob())).unwrap().name = "bob2".into();
-    let mut swapped = names();
-    let carols = swapped.claims[&id_of(&carol())].clone();
-    swapped.claims.insert(id_of(&bob()), carols);
-
-    for x in [&v, &bobs] {
-        assert!(with(&names(), x).is_ok());
-        assert!(with(&nobody, x).is_err());
-        assert!(with(&forged, x).is_err());
-        assert!(with(&swapped, x).is_err());
-        // Without the names, the contract asks for them, for a change and for a copy.
-        for data in [change(x.clone()), copy(&slip_in(&s, x.clone()))] {
-            let asked = update(&p, &s, vec![data]).unwrap();
-            assert!(asked.new_state.is_none());
-            assert_eq!(asked.related.len(), 1);
-            let address = asked.related[0].contract_instance_id;
-            assert_eq!(address.as_bytes(), NAMES);
-        }
-    }
-    assert!(with(&names(), &named(&bob(), "carol")).is_err());
-    let plain = change(DeltaPayload::Post(post(&bob(), "no name", 1)));
-    assert!(update(&p, &s, vec![plain.clone()])
-        .unwrap()
-        .new_state
-        .is_some());
-
-    // Names from any other box are not believed.
-    let other = names_from([0xC2; 32], &names());
-    assert!(update(&p, &s, vec![plain, other]).is_err());
-
-    // A thread that knows no names contract takes no votes.
-    let without = ThreadShardParams {
-        name_registry: None,
-        ..p.clone()
-    };
-    assert!(update(&without, &s, vec![change(v)]).is_err());
-    assert!(update(&without, &s, vec![change(bobs)]).is_ok());
+    let v = vote(&bob(), &reply, true, 1);
+    let voted = send(&p, &s, DeltaPayload::Vote(v.clone()));
+    assert_eq!(voted.votes.len(), 1);
+    assert!(merge(&p, &s, &voted) == voted);
+    let mut stranger = vote(&mallory(), &reply, true, 1);
+    stranger.credential = credential(&bob());
+    let mut forged = s.clone();
+    forged
+        .votes
+        .insert((stranger.voter, reply.post_id()), stranger.clone());
+    assert!(!accepts(&p, &forged));
+    assert!(updated(&p, &s, vec![copy(&forged)]).is_err());
+    assert!(updated(&p, &s, vec![change(DeltaPayload::Vote(stranger))]).is_err());
 }
 
-/// The admin can remove a name. That must not keep a copy with older posts out.
 #[test]
-fn what_a_copy_already_holds_needs_no_name() {
-    let (p, s, reply) = thread();
-    let name = Some("bob".to_string());
-    let named = post_with(&bob(), |b| b.author_name = name);
-    let s = send(&p, &s, DeltaPayload::Post(named));
-    let ours = send(&p, &s, DeltaPayload::Vote(vote(&bob(), &reply, true, 1)));
-    let theirs = send(&p, &ours, DeltaPayload::Post(post(&carol(), "new", 9)));
-    let mut removed = names();
-    removed.claims.remove(&id_of(&bob()));
-    let data = vec![copy(&theirs), names_from(NAMES, &removed)];
-    let new = update(&p, &ours, data).unwrap().unwrap_valid();
-    assert_eq!(new.as_ref(), cbor(&theirs));
+fn the_contents_of_another_box_are_refused() {
+    let (p, s, _) = thread();
+    let other = UpdateData::RelatedState {
+        related_to: ContractInstanceId::new([1; 32]),
+        state: State::from(cbor(&s)),
+    };
+    assert!(updated(&p, &s, vec![other]).is_err());
 }

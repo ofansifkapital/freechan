@@ -6,9 +6,6 @@ use serde::{Deserialize, Serialize};
 pub mod v2;
 
 /// In bytes.
-pub const MAX_AUTHOR_NAME: usize = 24;
-
-/// In bytes.
 pub const MAX_TOMBSTONE_REASON: usize = 256;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]

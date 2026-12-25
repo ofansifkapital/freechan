@@ -1314,17 +1314,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "freechan-name-registry"
-version = "0.1.0"
-dependencies = [
- "ciborium",
- "ed25519-dalek",
- "freechan-common",
- "freenet-stdlib",
- "serde",
-]
-
-[[package]]
 name = "freechan-thread-shard"
 version = "0.1.0"
 dependencies = [

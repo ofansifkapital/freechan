@@ -44,7 +44,6 @@ fn op_for(
     let body = SigningBodyV2 {
         thread_id: None,
         author: author.verifying_key().to_bytes(),
-        author_name: None,
         timestamp: ts,
         content: "OP content".into(),
         title: Some(title.into()),

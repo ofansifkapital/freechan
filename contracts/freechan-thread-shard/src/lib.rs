@@ -34,9 +34,6 @@ pub struct ThreadShardParams {
     /// The ID of the first post, which fixes that post for good.
     pub thread_id: Id,
     pub board_tag: String,
-    #[serde(default)]
-    /// Address of the names contract. Without it, names are not checked and votes are refused.
-    pub name_registry: Option<[u8; 32]>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -239,86 +236,6 @@ fn over_limit<G: Ord + Copy, K: Ord>(mut records: Vec<(G, i64, K)>, limit: usize
     records.into_iter().map(|(_, _, key)| key).collect()
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
-/// The contents of the names contract. Copied here because two contracts cannot be
-/// linked into one program.
-pub struct NameRegistryMirror {
-    pub claims: std::collections::BTreeMap<[u8; 32], NameClaimMirror>,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-pub struct NameClaimMirror {
-    pub author: [u8; 32],
-    pub name: String,
-    pub ts: i64,
-    pub signature: ed25519_dalek::Signature,
-}
-
-fn verify_registry_state(reg: &NameRegistryMirror) -> Result<(), String> {
-    for (vk, claim) in &reg.claims {
-        if vk != &claim.author {
-            return Err("registry key != claim author".to_string());
-        }
-        let mut body = Vec::new();
-        body.extend_from_slice(b"freechan:claimname:v1:");
-        body.extend_from_slice(&claim.author);
-        body.extend_from_slice(claim.name.as_bytes());
-        body.extend_from_slice(&claim.ts.to_le_bytes());
-        let vk_k = VerifyingKey::from_bytes(vk).map_err(|_| "bad registry key".to_string())?;
-        vk_k.verify_strict(&body, &claim.signature)
-            .map_err(|e| format!("registry claim signature invalid: {e}"))?;
-    }
-    Ok(())
-}
-
-/// Names whose signatures were all checked. The only way to make one is `verify`.
-struct VerifiedRegistry<'a>(&'a NameRegistryMirror);
-
-impl<'a> VerifiedRegistry<'a> {
-    fn verify(reg: &'a NameRegistryMirror) -> Result<Self, String> {
-        verify_registry_state(reg).map_err(|e| format!("registry state invalid: {e}"))?;
-        Ok(VerifiedRegistry(reg))
-    }
-
-    fn claim_for(&self, author: &[u8; 32]) -> Option<&NameClaimMirror> {
-        self.0.claims.get(author)
-    }
-}
-
-/// Only a key with a claimed name may vote, and a post may carry only a claimed name.
-/// Returns false if Freenet must fetch the names first.
-fn check_names(
-    new: &ThreadShardState,
-    params: &ThreadShardParams,
-    names: Option<&VerifiedRegistry>,
-) -> Result<bool, String> {
-    if params.name_registry.is_none() {
-        return match new.votes.is_empty() {
-            true => Ok(true),
-            false => Err("votes need the address of the names contract".into()),
-        };
-    }
-    let named = || new.posts().filter(|p| p.body.author_name.is_some());
-    if new.votes.is_empty() && named().next().is_none() {
-        return Ok(true);
-    }
-    let Some(names) = names else {
-        return Ok(false);
-    };
-    for (voter, _) in new.votes.keys() {
-        if names.claim_for(voter).is_none() {
-            return Err("vote rejected: voter has no claimed name".into());
-        }
-    }
-    for p in named() {
-        let claimed = names.claim_for(&p.body.author).map(|c| &c.name);
-        if claimed != p.body.author_name.as_ref() {
-            return Err("the author did not claim the name on this post".into());
-        }
-    }
-    Ok(true)
-}
-
 fn invalid(msg: String) -> ContractError {
     ContractError::Other(format!("thread-shard: {msg}"))
 }
@@ -365,46 +282,20 @@ impl ContractInterface for ThreadShard {
         let params: ThreadShardParams = read("params", parameters.as_ref())?;
         let mut shard = read_state(state.as_ref())?;
 
-        // Freenet sends the whole batch again with the names added.
-        let mut mirror: Option<NameRegistryMirror> = None;
-        let mut incoming = Vec::new();
         for update in &data {
             let bytes = match update {
                 UpdateData::Delta(d) => d.as_ref(),
                 UpdateData::State(s) => s.as_ref(),
-                UpdateData::RelatedState { related_to, state }
-                    if Some(related_to.as_bytes())
-                        == params.name_registry.as_ref().map(|b| &b[..]) =>
-                {
-                    mirror = Some(read("registry", state.as_ref())?);
-                    continue;
-                }
                 other => return Err(invalid(format!("unsupported update: {other:?}"))),
             };
-            incoming.push(if bytes.first() == Some(&ENVELOPE_VERSION) {
+            let mut new = if bytes.first() == Some(&ENVELOPE_VERSION) {
                 let envelope = DeltaEnvelope::decode(bytes).map_err(invalid)?;
                 ThreadShardState::from_payload(envelope.payload).map_err(invalid)?
             } else {
                 read_state(bytes)?
-            });
-        }
-        let names = mirror
-            .as_ref()
-            .map(VerifiedRegistry::verify)
-            .transpose()
-            .map_err(invalid)?;
-
-        for mut new in incoming {
+            };
             new.forget(&shard);
             new.check(&params).map_err(invalid)?;
-            if !check_names(&new, &params, names.as_ref()).map_err(invalid)? {
-                return UpdateModification::requires(vec![RelatedContract {
-                    contract_instance_id: ContractInstanceId::new(
-                        params.name_registry.expect("checked by check_names"),
-                    ),
-                    mode: RelatedMode::StateThenSubscribe,
-                }]);
-            }
             shard.add(new);
         }
         shard.settle();

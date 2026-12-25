@@ -28,8 +28,6 @@ pub struct SigningBodyV2 {
     /// post has none, because its own ID becomes the ID of the thread.
     pub thread_id: Option<[u8; 32]>,
     pub author: [u8; 32],
-    #[serde(default)]
-    pub author_name: Option<String>,
     pub timestamp: i64,
     pub content: String,
     #[serde(default)]
@@ -58,7 +56,6 @@ impl SigningBodyV2 {
         b.push(self.thread_id.is_some() as u8);
         b.extend_from_slice(self.thread_id.as_ref().map_or(&[], |id| &id[..]));
         b.extend_from_slice(&self.author);
-        push_name_block(&mut b, self.author_name.as_deref());
         b.extend_from_slice(&self.timestamp.to_le_bytes());
         push_len_block(&mut b, self.content.as_bytes());
         push_name_block(&mut b, self.title.as_deref());
@@ -102,9 +99,6 @@ impl SigningBodyV2 {
         }
         if self.post_refs.len() > MAX_POST_REFS {
             return Err(format!("more than {MAX_POST_REFS} post_refs"));
-        }
-        if let Some(name) = &self.author_name {
-            validate_name_chars(name)?;
         }
         Ok(())
     }
@@ -166,25 +160,6 @@ fn push_tags_block(buf: &mut Vec<u8>, tags: &[String]) {
     }
 }
 
-fn validate_name_chars(name: &str) -> Result<(), String> {
-    if name.is_empty() || name.len() > crate::MAX_AUTHOR_NAME {
-        return Err(format!(
-            "name length must be 1..={}",
-            crate::MAX_AUTHOR_NAME
-        ));
-    }
-    if !name
-        .bytes()
-        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
-    {
-        return Err("name must be lowercase [a-z0-9_]".into());
-    }
-    if name.starts_with('_') || name.ends_with('_') {
-        return Err("name must not start or end with underscore".into());
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -195,10 +170,9 @@ mod tests {
             post_id: [0; 32],
             thread_id: [0; 32],
         };
-        let post = |text, title, tags, tag_len, refs, name| SigningBodyV2 {
+        let post = |text, title, tags, tag_len, refs| SigningBodyV2 {
             thread_id: None,
             author: [0; 32],
-            author_name: Some("x".repeat(name)),
             timestamp: 0,
             content: "x".repeat(text),
             title: Some("x".repeat(title)),
@@ -207,16 +181,15 @@ mod tests {
             post_refs: vec![reference; refs],
         };
         let valid = |post: SigningBodyV2| post.validate_structure().is_ok();
-        assert!(valid(post(1, 0, 0, 0, 0, 1)));
-        assert!(valid(post(16384, 256, 8, 32, 10, 24)));
-        assert!(!valid(post(0, 256, 8, 32, 10, 24)));
-        assert!(!valid(post(16385, 256, 8, 32, 10, 24)));
-        assert!(!valid(post(16384, 257, 8, 32, 10, 24)));
-        assert!(!valid(post(16384, 256, 9, 32, 10, 24)));
-        assert!(!valid(post(16384, 256, 8, 33, 10, 24)));
-        assert!(!valid(post(16384, 256, 8, 32, 11, 24)));
-        assert!(!valid(post(16384, 256, 8, 32, 10, 25)));
-        let mut reply = post(1, 0, 0, 0, 0, 1);
+        assert!(valid(post(1, 0, 0, 0, 0)));
+        assert!(valid(post(16384, 256, 8, 32, 10)));
+        assert!(!valid(post(0, 256, 8, 32, 10)));
+        assert!(!valid(post(16385, 256, 8, 32, 10)));
+        assert!(!valid(post(16384, 257, 8, 32, 10)));
+        assert!(!valid(post(16384, 256, 9, 32, 10)));
+        assert!(!valid(post(16384, 256, 8, 33, 10)));
+        assert!(!valid(post(16384, 256, 8, 32, 11)));
+        let mut reply = post(1, 0, 0, 0, 0);
         reply.thread_id = Some([1; 32]);
         assert!(!valid(reply.clone()));
         reply.title = None;

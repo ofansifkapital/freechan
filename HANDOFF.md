@@ -81,8 +81,7 @@ How to test a contract, as learned there:
   copy alone may change the result. Test it at each limit too.
 - `fdev verify-merge` runs Freenet's own check of merging on the built contract. It is only as
   good as the copies it gets. `FREECHAN_COPIES=<folder> cargo test -p freechan-thread-shard`
-  writes such copies. They hold no votes, because the checker lacks the names; after
-  session 6 they can. The samples that the tests of the other contracts write to
+  writes such copies. The samples that the tests of the other contracts write to
   `/tmp/wp3-corpus` prove nothing, because each only adds to the one before. Replace them.
 - `cargo mutants` breaks the code in many small ways and lists what no test notices. It does
   not delete whole checks, so do that by hand. It and the scripts are in
@@ -145,15 +144,6 @@ Before the trial:
    what happens when two keys give the same name: members keep a name for years and
    build a reputation on it, so two of them must never be mistaken for each other. The
    webUI: log in with a key, and show names.
-   - See whether the names contract can go altogether: a name worked out from the key
-     needs no record. Discuss it with the user. The thread and profile contracts have its
-     address in their settings, so today a fix to it moves every thread as well. No
-     contract should hold the address of one whose rules may change.
-   - `check_vote_claim` in the profile contract, and `check_names` in the thread contract,
-     refuse votes from a key without a claimed name. They go with the names, and so does
-     the code that reads the names, which both contracts repeat.
-   - A new box accepts a vote from a member without a name, and other copies then refuse the
-     whole copy (tested in the review). This should go away with the names. Check that it did.
    - The rest of the voting waits for 11.
 7. **The front page, and posting.** Give the front page, tag pages and profiles the same
    three steps as the thread. Copies compare a short summary to see whether they

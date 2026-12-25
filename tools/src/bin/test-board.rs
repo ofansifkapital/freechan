@@ -196,7 +196,6 @@ fn first_post(t: usize, now: i64, members: &[Member], images: &[MediaCommitments
     let mut body = SigningBodyV2 {
         thread_id: None,
         author: [0; 32],
-        author_name: None,
         timestamp: now - 3600 * (t as i64 * 7 + 1),
         content: TEXTS[t % TEXTS.len()].into(),
         title: Some(TITLES[t % TITLES.len()].into()),
