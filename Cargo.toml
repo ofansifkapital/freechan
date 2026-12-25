@@ -7,6 +7,7 @@ members = [
     "contracts/freechan-index",
     "contracts/freechan-user-shard",
     "client",
+    "tools",
 ]
 # 3 is 2, and also picks packages that work with our compiler.
 resolver = "3"
