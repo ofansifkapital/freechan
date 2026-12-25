@@ -672,6 +672,48 @@ fn copies_agree_when_a_post_has_two_notes() {
     };
     let (a, b) = (copy(1), copy(2));
     assert!(merge(&p, &a, &b).unwrap() == merge(&p, &b, &a).unwrap());
+    // They also notice that they differ.
+    let settings = || Parameters::from(packed(&p));
+    let state = |s| State::from(packed(s));
+    let sent = |s, to| {
+        let summary = UserShardContract::summarize_state(settings(), state(to)).unwrap();
+        let delta = UserShardContract::get_state_delta(settings(), state(s), summary);
+        delta.unwrap().as_ref().to_vec()
+    };
+    assert_eq!(sent(&a, &b), packed(&a));
+    assert!(sent(&a, &a).is_empty());
+}
+
+/// A member at the limit signed one note twice. Three copies must not go round in a circle.
+#[test]
+fn notes_settle_at_the_limit() {
+    let owner = owner_key();
+    let owner_vk = owner.verifying_key().to_bytes();
+    let p = user_params(owner_vk, None);
+    let mut few = UserShardState::default();
+    let with = |s: &UserShardState, id: [u8; 32], ts| {
+        let mut s = s.clone();
+        let n = notice(&owner, id, id, NoticeAction::Op, ts);
+        apply_notice(&mut s, &owner_vk, &n).unwrap();
+        s
+    };
+    for i in 1..OP_NOTICE_CAP {
+        let mut id = [0u8; 32];
+        id[..8].copy_from_slice(&(i as u64).to_le_bytes());
+        few = with(&few, id, 10);
+    }
+    let copies = [([0; 32], 10), ([0xAA; 32], 20), ([0xAA; 32], 1)];
+    let copies = copies.map(|(id, ts)| with(&few, id, ts));
+    let merged = |x: &UserShardState, y: &UserShardState| -> UserShardState {
+        ciborium::de::from_reader(&merge(&p, x, y).unwrap()[..]).unwrap()
+    };
+    let end = copies.iter().fold(copies[0].clone(), |s, x| merged(&s, x));
+    for x in &copies {
+        assert!(
+            merged(&end, x) == end,
+            "an old copy changes the settled one"
+        );
+    }
 }
 
 #[test]

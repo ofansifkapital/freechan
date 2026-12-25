@@ -42,15 +42,16 @@ box a new address.
 
 ## IDs
 
-A post's ID is the BLAKE3 hash of the bytes its author signed. A thread works it out for
+A post's ID is the BLAKE3 hash of the bytes its author signed. In a reply, these include the
+ID of its thread, so nobody can copy an honest reply into another thread. A thread works it out for
 each new post and does not take it from the sender. Notes name a post by its ID, and
 nothing checks that such a post exists. A thread's ID is the ID of its first post, and is in
 the settings of its box, so the first post can never be replaced.
 
 ## Merging
 
-Copies of a box change separately and then merge. Merging must give the same contents in
-any order, and doing it twice must change nothing. The way to get there is to only add
+Copies of a box change separately and then merge. Once two copies have met, they must hold
+the same, and meeting again must change nothing. The way to get there is to only add
 records, and where two exclude each other, to pick one by a fixed rule.
 
 A thread takes every change in three steps, whether it is a single record, a whole copy or a
@@ -58,10 +59,15 @@ new box:
 
 1. **Check** each record by itself: its signature, its credential, and that it is filed in
    its own place. One forged record refuses the whole delivery.
-2. **Add** the records. Where two are about the same thing, the newer one wins, and between
-   two equally new ones the one with the smaller bytes.
+2. **Add** the records. Where two are about the same thing, the newer one wins, or for
+   quotes the older one, and between two equally new ones the one with the smaller bytes.
+   This must agree with step 3: when a limit keeps the oldest, the oldest must win here
+   too, or three copies can go round in a circle.
 3. **Settle**: leave out what the bans, the closing and the limits do not allow. This
    refuses nothing, so an unwanted record never keeps the others out.
+
+What is left out is gone, unless some copy still has it. For example, a reply that found the
+thread full does not come back when a ban makes room.
 
 The date of a post comes from its author, who can lie. So nothing may depend on whether a
 post was written before or after a ban or a closing:
@@ -74,6 +80,7 @@ post was written before or after a ban or a closing:
   out newer replies for good. The limit for each member keeps that to 100 a key.
 - Hiding a post adds a signed record. The post stays, and clients do not show it.
 - For votes, the newest from each member about each target counts.
+- Votes and quotes stay only while the post that they are about is there.
 
 A sender is not told when a record is left out. A client must read the thread again to see
 whether its post is there.

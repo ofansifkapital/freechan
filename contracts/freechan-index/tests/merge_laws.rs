@@ -42,6 +42,7 @@ fn op_for(
 ) -> (freechan_common::v2::PostV2, [u8; 32]) {
     use freechan_common::v2::{PostV2, SigningBodyV2};
     let body = SigningBodyV2 {
+        thread_id: None,
         author: author.verifying_key().to_bytes(),
         author_name: None,
         timestamp: ts,

@@ -12,7 +12,7 @@ pub const MAX_TAGS_V2: usize = 8;
 pub const MAX_TAG_LEN: usize = 32;
 pub const MAX_POST_REFS: usize = 10;
 
-pub const POST_DOMAIN: &[u8] = b"freechan:post:v2:";
+pub const POST_DOMAIN: &[u8] = b"freechan:post:v3:";
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct PostRef {
@@ -21,8 +21,12 @@ pub struct PostRef {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-/// The part of a post that its author signs. A post with a title starts a thread.
+/// The part of a post that its author signs.
 pub struct SigningBodyV2 {
+    #[serde(default)]
+    /// The thread that a reply belongs to, so that nobody can copy it into another. The first
+    /// post has none, because its own ID becomes the ID of the thread.
+    pub thread_id: Option<[u8; 32]>,
     pub author: [u8; 32],
     #[serde(default)]
     pub author_name: Option<String>,
@@ -51,6 +55,8 @@ impl SigningBodyV2 {
     pub fn signing_bytes(&self) -> Vec<u8> {
         let mut b = Vec::with_capacity(256 + self.content.len());
         b.extend_from_slice(POST_DOMAIN);
+        b.push(self.thread_id.is_some() as u8);
+        b.extend_from_slice(self.thread_id.as_ref().map_or(&[], |id| &id[..]));
         b.extend_from_slice(&self.author);
         push_name_block(&mut b, self.author_name.as_deref());
         b.extend_from_slice(&self.timestamp.to_le_bytes());
@@ -79,6 +85,9 @@ impl SigningBodyV2 {
         }
         if self.content.len() > MAX_POST_TEXT {
             return Err(format!("content exceeds {MAX_POST_TEXT} bytes"));
+        }
+        if self.title.is_some() != self.thread_id.is_none() {
+            return Err("the first post has a title, and a reply has none".into());
         }
         if let Some(t) = &self.title {
             if t.len() > MAX_TITLE_V2 {
@@ -121,7 +130,7 @@ impl PostV2 {
     }
 
     pub fn is_op(&self) -> bool {
-        self.body.title.is_some()
+        self.body.thread_id.is_none()
     }
 }
 
@@ -187,6 +196,7 @@ mod tests {
             thread_id: [0; 32],
         };
         let post = |text, title, tags, tag_len, refs, name| SigningBodyV2 {
+            thread_id: None,
             author: [0; 32],
             author_name: Some("x".repeat(name)),
             timestamp: 0,
@@ -206,5 +216,12 @@ mod tests {
         assert!(!valid(post(16384, 256, 8, 33, 10, 24)));
         assert!(!valid(post(16384, 256, 8, 32, 11, 24)));
         assert!(!valid(post(16384, 256, 8, 32, 10, 25)));
+        let mut reply = post(1, 0, 0, 0, 0, 1);
+        reply.thread_id = Some([1; 32]);
+        assert!(!valid(reply.clone()));
+        reply.title = None;
+        assert!(valid(reply.clone()));
+        reply.thread_id = None;
+        assert!(!valid(reply));
     }
 }

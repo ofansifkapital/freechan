@@ -69,8 +69,9 @@ impl IssuerCert {
     }
 }
 
+/// Refuses spaces around the signature: nobody signed them, so anyone could add megabytes.
 fn decode_signature(b64: &str) -> Result<Signature, String> {
-    let bytes = base64_engine_decode(b64.trim()).ok_or("signature is not base64")?;
+    let bytes = base64_engine_decode(b64).ok_or("signature is not base64")?;
     Signature::from_slice(&bytes).map_err(|e| format!("bad signature: {e}"))
 }
 

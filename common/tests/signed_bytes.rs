@@ -23,6 +23,7 @@ fn no_credential() -> SkeletonKeyCredential {
 #[test]
 fn post() {
     let full = SigningBodyV2 {
+        thread_id: None,
         author: [1; 32],
         author_name: Some("name".into()),
         timestamp: 2,
@@ -39,6 +40,7 @@ fn post() {
         }],
     };
     let plain = SigningBodyV2 {
+        thread_id: Some([7; 32]),
         author_name: None,
         title: None,
         tags: vec![],
@@ -46,8 +48,8 @@ fn post() {
         post_refs: vec![],
         ..full.clone()
     };
-    assert_eq!(hash(full.signing_bytes()), "89273ef6eeab1dad");
-    assert_eq!(hash(plain.signing_bytes()), "2f9d6f43a8e81311");
+    assert_eq!(hash(full.signing_bytes()), "424bf81da183af25");
+    assert_eq!(hash(plain.signing_bytes()), "dd696ccfcd6a9d30");
 }
 
 #[test]

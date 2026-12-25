@@ -9,7 +9,7 @@ mod vote;
 
 pub use admin::{BanRecord, CloseRecord, TombstoneNotice, TombstoneRecordV2};
 pub use envelope::{DeltaEnvelope, DeltaPayload, QuoteAttestation, ENVELOPE_VERSION};
-pub use keep::{digest, keep, replaces};
+pub use keep::{digest, keep, pack, replaces};
 pub use notices::{NoticeAction, PostNotice, RegisterThread, REGISTER_THREAD_DOMAIN};
 pub use post::{
     post_id_from_signing_bytes, thread_id_from_op, MediaCommitments, PostRef, PostV2,

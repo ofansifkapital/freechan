@@ -62,8 +62,13 @@ fn credential(member: &SigningKey) -> SkeletonKeyCredential {
     credential_by(&issuer(), member)
 }
 
-fn post_with(by: &SigningKey, change: impl FnOnce(&mut SigningBodyV2)) -> PostV2 {
+fn signed(
+    by: &SigningKey,
+    thread: Option<[u8; 32]>,
+    change: impl FnOnce(&mut SigningBodyV2),
+) -> PostV2 {
     let mut body = SigningBodyV2 {
+        thread_id: thread,
         author: id_of(by),
         author_name: None,
         timestamp: 100,
@@ -81,18 +86,24 @@ fn post_with(by: &SigningKey, change: impl FnOnce(&mut SigningBodyV2)) -> PostV2
     }
 }
 
+fn first_post(by: &SigningKey, text: &str) -> PostV2 {
+    signed(by, None, |b| {
+        b.content = text.into();
+        b.title = Some("title".into());
+        b.tags = vec!["tag".into()];
+    })
+}
+
+/// A reply in the thread that `thread()` makes.
+fn post_with(by: &SigningKey, change: impl FnOnce(&mut SigningBodyV2)) -> PostV2 {
+    let here = first_post(&alice(), "first").post_id();
+    signed(by, Some(here), change)
+}
+
 fn post(by: &SigningKey, text: &str, timestamp: i64) -> PostV2 {
     post_with(by, |b| {
         b.content = text.into();
         b.timestamp = timestamp;
-    })
-}
-
-fn first_post(by: &SigningKey, text: &str) -> PostV2 {
-    post_with(by, |b| {
-        b.content = text.into();
-        b.title = Some("title".into());
-        b.tags = vec!["tag".into()];
     })
 }
 
@@ -414,6 +425,17 @@ fn forged_records_are_refused() {
     x.kept.clear();
     refused(&p, &s, "changed closing", DeltaPayload::CloseThread(x));
 
+    // From another thread, where it is honest.
+    let x = signed(&bob, Some([7; 32]), |_| ());
+    refused(&p, &s, "reply from elsewhere", DeltaPayload::Post(x));
+    let x = post_with(&bob, |b| b.title = Some("title".into()));
+    refused(&p, &s, "reply with a title", DeltaPayload::Post(x));
+
+    // Padded, where nobody signed.
+    let mut x = post(&bob, "honest", 1);
+    x.credential.signature_b64.push(' ');
+    refused(&p, &s, "padded", DeltaPayload::Post(x));
+
     // Over a limit, or not for a thread at all.
     let x = post(&bob, &"x".repeat(MAX_POST_TEXT + 1), 1);
     refused(&p, &s, "too long", DeltaPayload::Post(x));
@@ -492,7 +514,7 @@ fn records_filed_in_the_wrong_place_are_refused() {
 }
 
 #[test]
-fn a_new_box_with_records_that_are_not_allowed_is_refused() {
+fn a_new_box_with_anything_that_is_not_allowed_is_refused() {
     let (p, s, reply) = thread();
     let mut banned = s.clone();
     let b = ban(&admin(), &bob(), 1, "spam");
@@ -507,6 +529,14 @@ fn a_new_box_with_records_that_are_not_allowed_is_refused() {
     assert!(accepts(&p, &stray));
     stray.replies.clear();
     assert!(!accepts(&p, &stray));
+    let mut rubbish = cbor(&s);
+    rubbish.push(0);
+    let valid = ThreadShard::validate_state(
+        Parameters::from(cbor(&p)),
+        State::from(rubbish),
+        RelatedContracts::default(),
+    );
+    assert!(valid.is_err());
 }
 
 // ─── Bans ────────────────────────────────────────────────────────────
@@ -676,6 +706,14 @@ fn the_newest_vote_of_each_member_counts() {
 }
 
 #[test]
+fn a_quote_needs_the_post_that_it_quotes() {
+    let (p, s, _) = thread();
+    let elsewhere = post(&carol(), "not here", 5);
+    let q = DeltaPayload::QuoteAttestation(quote(&bob(), 1, &elsewhere, 1));
+    assert!(send(&p, &s, q) == s);
+}
+
+#[test]
 fn a_vote_needs_its_post() {
     let (p, s, _) = thread();
     let unknown = post(&carol(), "not here", 5);
@@ -769,6 +807,35 @@ fn a_member_adds_only_so_many_quotes() {
     assert_eq!(both.quotes.len(), MAX_QUOTES_PER_AUTHOR + 1);
 }
 
+/// Bob is at his limit of quotes and signed one of them twice. Three copies must not go
+/// round in a circle.
+#[test]
+fn copies_settle_when_a_quote_was_signed_twice() {
+    let (p, s, reply) = thread();
+    let with = |s: &Shard, q| send(&p, s, DeltaPayload::QuoteAttestation(q));
+    let few =
+        (0..MAX_QUOTES_PER_AUTHOR as u8 - 1).fold(s, |s, i| with(&s, quote(&bob(), i, &reply, 10)));
+    let twice = |thread, ts| {
+        let mut q = quote(&bob(), 100, &reply, ts);
+        q.source_thread_id = [thread; 32];
+        q.signature = bob().sign(&q.signing_bytes());
+        q
+    };
+    let copies = [quote(&bob(), 99, &reply, 10), twice(2, 1), twice(1, 100)];
+    let copies = copies.map(|q| with(&few, q));
+    save(&p, &copies.each_ref());
+    settled(&p, copies[0].clone(), &copies);
+}
+
+/// Receives all the copies. After that, none of them may change anything.
+fn settled(p: &ThreadShardParams, s: Shard, copies: &[Shard]) -> Shard {
+    let end = copies.iter().fold(s, |s, x| merge(p, &s, x));
+    for x in copies {
+        assert!(merge(p, &end, x) == end, "an old copy changes it again");
+    }
+    end
+}
+
 // ─── Everything at once ──────────────────────────────────────────────
 
 /// Three copies that each saw a random part of the same events. However they are grouped,
@@ -817,13 +884,12 @@ fn copies_agree_however_they_meet(seed: u64) {
             });
             merge(&p, &base, &seen)
         };
-        let (a, b, c) = (copy_of_some(), copy_of_some(), copy_of_some());
-        save(&p, &[&a, &b, &c]);
-        let left = merge(&p, &merge(&p, &a, &b), &c);
-        let right = merge(&p, &a, &merge(&p, &b, &c));
-        let settle = |s| [&a, &b, &c].iter().fold(s, |s, x| merge(&p, &s, x));
-        let end = settle(exchange(&p, &left, &right));
-        assert!(end == settle(end.clone()), "it never settles");
+        let copies = [copy_of_some(), copy_of_some(), copy_of_some()];
+        let [a, b, c] = &copies;
+        save(&p, &[a, b, c]);
+        let left = merge(&p, &merge(&p, a, b), c);
+        let right = merge(&p, a, &merge(&p, b, c));
+        settled(&p, exchange(&p, &left, &right), &copies);
     }
 }
 

@@ -3,7 +3,7 @@
 //! Anyone may deliver a note, but it must be signed by the member.
 
 use freechan_common::v2::{
-    keep, replaces, NoticeAction, PostNotice, TombstoneNotice, VoteRecord, VoteTarget,
+    digest, keep, replaces, NoticeAction, PostNotice, TombstoneNotice, VoteRecord, VoteTarget,
 };
 use freenet_stdlib::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -114,7 +114,7 @@ pub fn apply_notice(
         .iter_mut()
         .find(|m| m.reply_post_id == n.reply_post_id)
     {
-        Some(old) if replaces(n, old, |_| ()) => *old = n.clone(),
+        Some(old) if replaces(n, old, |n| n.ts) => *old = n.clone(),
         Some(_) => return Ok(()),
         None => st.notices.push(n.clone()),
     }
@@ -475,24 +475,7 @@ impl ContractInterface for UserShardContract {
         state: State<'static>,
     ) -> Result<StateSummary<'static>, ContractError> {
         let st = decode_state(state.as_ref())?;
-        let mut ids: Vec<[u8; 32]> = st.notices.iter().map(|n| n.reply_post_id).collect();
-        ids.sort();
-        let mut sum = Vec::with_capacity(ids.len() * 32);
-        for id in ids {
-            sum.extend_from_slice(&id);
-        }
-        for (voter, inner) in &st.votes {
-            for (target_key, v) in inner {
-                sum.extend_from_slice(voter);
-                sum.extend_from_slice(target_key);
-                sum.push(v.approve as u8);
-                sum.extend_from_slice(&v.ts.to_le_bytes());
-            }
-        }
-        for id in st.tombstoned.keys() {
-            sum.extend_from_slice(id);
-        }
-        Ok(StateSummary::from(sum))
+        Ok(StateSummary::from(digest(&st).to_vec()))
     }
 
     fn get_state_delta(

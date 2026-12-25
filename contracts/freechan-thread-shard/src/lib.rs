@@ -3,13 +3,14 @@
 //!
 //! A single change and a whole copy take the same three steps. `check` looks at each record
 //! by itself. `add` puts the records together by a fixed rule. `settle` then removes what the
-//! bans, the closing and the limits do not allow. So copies agree in whatever order things
-//! arrive, and one unwanted record never keeps the others out.
+//! bans, the closing and the limits do not allow. So copies agree once they have met, and one
+//! unwanted record never keeps the others out.
 
 use ed25519_dalek::VerifyingKey;
 use freechan_common::v2::{
-    digest, keep, replaces, thread_id_from_op, BanRecord, CloseRecord, DeltaEnvelope, DeltaPayload,
-    PostV2, QuoteAttestation, TombstoneRecordV2, VoteRecord, VoteTarget, ENVELOPE_VERSION,
+    digest, keep, pack, replaces, thread_id_from_op, BanRecord, CloseRecord, DeltaEnvelope,
+    DeltaPayload, PostV2, QuoteAttestation, TombstoneRecordV2, VoteRecord, VoteTarget,
+    ENVELOPE_VERSION,
 };
 use freenet_stdlib::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -114,7 +115,7 @@ impl ThreadShardState {
             filed(op.is_op() && thread_id_from_op(&op.body) == params.thread_id)?;
         }
         for (id, reply) in &self.replies {
-            filed(!reply.is_op() && reply.post_id() == *id)?;
+            filed(reply.body.thread_id == Some(params.thread_id) && reply.post_id() == *id)?;
         }
         for post in self.posts() {
             post.verify_signature()?;
@@ -169,7 +170,8 @@ impl ThreadShardState {
             keep(&mut self.replies, id, post, |_| ());
         }
         for (key, q) in new.quotes {
-            keep(&mut self.quotes, key, q, |_| ());
+            // The oldest, because `settle` keeps the oldest too.
+            keep(&mut self.quotes, key, q, |q| std::cmp::Reverse(q.timestamp));
         }
         for (author, b) in new.bans {
             keep(&mut self.bans, author, b, |b| b.timestamp);
@@ -209,6 +211,10 @@ impl ThreadShardState {
         ) {
             self.replies.remove(&id);
         }
+        let (op, replies) = (self.op.as_ref().map(PostV2::post_id), &self.replies);
+        let here = |post: &Id| op == Some(*post) || replies.contains_key(post);
+        self.votes.retain(|(_, post), _| here(post));
+        self.quotes.retain(|(post, _, _), _| here(post));
         let quotes = self.quotes.iter();
         for key in over_limit(
             quotes
@@ -218,9 +224,6 @@ impl ThreadShardState {
         ) {
             self.quotes.remove(&key);
         }
-        let (op, replies) = (self.op.as_ref().map(PostV2::post_id), &self.replies);
-        self.votes
-            .retain(|(_, post), _| op == Some(*post) || replies.contains_key(post));
     }
 }
 
@@ -347,6 +350,10 @@ impl ContractInterface for ThreadShard {
         if settled != shard {
             return Err(invalid("holds records that are not allowed".into()));
         }
+        // Reading skips what it does not know, so it could hide megabytes of rubbish.
+        if !state.as_ref().is_empty() && pack(&shard) != state.as_ref() {
+            return Err(invalid("holds more than its records".into()));
+        }
         Ok(ValidateResult::Valid)
     }
 
@@ -402,9 +409,7 @@ impl ContractInterface for ThreadShard {
         }
         shard.settle();
 
-        let mut out = Vec::new();
-        ciborium::ser::into_writer(&shard, &mut out).expect("infallible CBOR (Vec sink)");
-        Ok(UpdateModification::valid(State::from(out)))
+        Ok(UpdateModification::valid(State::from(pack(&shard))))
     }
 
     fn summarize_state(

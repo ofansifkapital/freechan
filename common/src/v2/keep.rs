@@ -3,7 +3,8 @@
 use serde::Serialize;
 use std::collections::BTreeMap;
 
-fn bytes(record: &impl Serialize) -> Vec<u8> {
+/// Equal contents give equal bytes.
+pub fn pack(record: &impl Serialize) -> Vec<u8> {
     let mut out = Vec::new();
     ciborium::ser::into_writer(record, &mut out).expect("infallible CBOR (Vec sink)");
     out
@@ -11,7 +12,7 @@ fn bytes(record: &impl Serialize) -> Vec<u8> {
 
 /// Copies compare this to see whether they differ.
 pub fn digest(contents: &impl Serialize) -> [u8; 32] {
-    *blake3::hash(&bytes(contents)).as_bytes()
+    *blake3::hash(&pack(contents)).as_bytes()
 }
 
 /// The higher rank wins. Between equal ranks the choice means nothing, but every copy must
@@ -23,7 +24,7 @@ pub fn replaces<R: Serialize + PartialEq, T: Ord>(
 ) -> bool {
     new != old
         && match rank(new).cmp(&rank(old)) {
-            std::cmp::Ordering::Equal => bytes(new) < bytes(old),
+            std::cmp::Ordering::Equal => pack(new) < pack(old),
             order => order.is_gt(),
         }
 }
