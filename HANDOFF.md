@@ -1,11 +1,12 @@
 # Handoff
 
-Written on commit: 39a5336
+Written on commit: a7fca33
 Date: 25 December 2026
-Branch: claude/names
+Branch: claude/front-page-checks
 
-Sessions 1 to 6 are done. **Next: session 7, the front page, and posting.** Its decided part,
-the checks of the front page, was begun on a branch of its own, `claude/front-page-checks`.
+Sessions 1 to 6 are done, and the part of session 7 that needed no decisions: the contracts.
+**Next: the rest of session 7, attachments and posting.** This branch builds on `claude/names`,
+so merge that one first, or only this one.
 
 ## What we are doing
 
@@ -38,6 +39,33 @@ From its next restart, this computer has 8 processors and 16 GB of memory (check
 `nproc`). Agents may use all of it.
 
 The user is here most of the day until 1 January. Use that time to talk and decide.
+
+## What session 7 did so far
+
+The front page, tag pages and profiles now refuse forged copies, notes of members who never
+bought a key, and notes of banned members. `docs/design.md` describes the result ("Posts and
+notes", "Merging", "Limits").
+
+- **A note is the signed post without its text.** The author signs a hash of the text together
+  with all the rest. One record so replaced seven, and a false note or a false "referenced by"
+  is no longer possible.
+- The three steps of the thread contract are written once, in `common/src/v2/contents.rs`, and
+  all three contracts use them. So `freenet-scaffold` is not used: it asks each part of the
+  contents for the same work in four functions of its own, and leaves the limits and bans to us
+  (read in the source).
+- `tools/src/lib.rs` makes every signed record: posts, votes, bans, hidden posts, closings,
+  the list of tags. The admin tool can use it. `tools/src/testing.rs` holds what the tests of
+  the contracts share. `TestBox::refuses` sends a forgery alone, in a copy and in a new box.
+- Measured on this computer: one node takes about 0.33 ms for each note that it checks, so 0.7 s
+  for a full page of 2,000 and 1.3 s for the worst case of 4,000. Storing a page on a node with a
+  neighbour takes three to four times as long. Freenet stops a contract after 5 s. Not measured
+  on a slow computer. Building the cryptography for speed gains a fifth, and for 64 bits it is
+  twice as slow.
+- A fresh review found nothing that can be forged, and no copies that go in a circle, in 12,000
+  random rounds for each contract. What it found and could be fixed is fixed. The rest is
+  listed under sessions 7, 11 and 17.
+- To check that the tests notice, `~/freechan-webui-work/mutate/run.py` removes one safety check
+  at a time.
 
 ## What session 6 did
 
@@ -79,7 +107,7 @@ others are listed under sessions 7 and 9.
 - Two nodes must not share a port. The script refuses a port that is taken.
 - `~/freechan-webui-work` (outside this repository) holds the tools: `. env.sh` sets the
   paths to `wasm-bindgen`, to copies of the node and `fdev`, and to the browser. A test
-  board may still run in its folder `net8`; stop it with `tools/test-board.sh stop`.
+  board may still run in its folder `net11`; stop it with `tools/test-board.sh stop`.
 - A page inside Freenet's wrapper: links need `data-freenet-no-intercept`, or a click closes the
   connection. The wrapper owns the address bar, and is told of each change. When it refuses a
   connection it says only "error". The library's own handler for that fails in a browser, so
@@ -103,16 +131,11 @@ How to test a contract, as learned there:
   copy alone may change the result. Test it at each limit too.
 - `fdev verify-merge` runs Freenet's own check of merging on the built contract. It is only as
   good as the copies it gets. `FREECHAN_COPIES=<folder> cargo test -p freechan-thread-shard`
-  writes such copies. The samples that the tests of the other contracts write to
-  `/tmp/wp3-corpus` prove nothing, because each only adds to the one before. Replace them.
+  writes such copies, and so do the tests of the front page and the profiles.
 - `cargo mutants` breaks the code in many small ways and lists what no test notices. It does
   not delete whole checks, so do that by hand. It and the scripts are in
-  `~/freechan-audit-work`, which can be deleted after the launch. The old tests missed 65 of
-  129 such breaks in the front page, 43 of 81 in the profiles, 20 of 49 in the images and 12
-  of 36 in the names. Look at these when a session changes that contract.
-
-`freenet-scaffold` has tests for merging too, but only for contracts built with it. Whether
-to build ours with it is open; see session 7.
+  `~/freechan-audit-work`, which can be deleted after the launch. The old tests missed 20 of 49
+  such breaks in the images. Look at these when a session changes that contract.
 
 ## The archive
 
@@ -160,57 +183,35 @@ The numbers changed on 25 December. Older notes may use the old ones.
 
 Before the trial:
 
-7. **The front page, and posting.** Give the front page, tag pages and profiles the same
-   three steps as the thread. Copies compare a short summary to see whether they
-   differ. On the front page it misses a note that is not newer than the thread's last
-   activity, and on tag pages it misses every note (both tested). A node that lacks such a
-   note never catches up. River leaves this work to `freenet-scaffold`; ours is written by
-   hand. Before fixing it by hand, see whether that package fits. The webUI: threads,
-   replies, images and tags.
-   - The front page and tag pages check signatures on single changes, but not when they
-     receive a whole copy (`validate_state` and `merge_peer` in the index contract).
-     Anyone could send a false copy that bans members for good, changes the tags (both
-     tested) or adds false threads. Write a test that proves it, then fix it here, before
-     the trial. The bans and tags are stored without the admin's signature, so what is
-     stored has to change too.
-   - A ban must also remove the member's notes here, as it does in a thread (decided).
-   - A member can sign one note both as a thread and as a reply. At the limit of notes, copies
-     of their own profile could then go round in a circle (read in the source, not tested).
-   - A first post names no thread, and a reply names its own (`SigningBodyV2::thread_id`).
-     `verify_op_evidence` should use this.
-   - Notes carry no credential, only a signature. A new thread brings one
-     inside its first post, but the front page and tag pages do not check it. So a key
-     that nobody bought can put threads and notes there (read in the source, not tested).
-     Nor does the front page check that a new thread's first post belongs to that thread.
-   - A thread accepts a title of 256 bytes and 8 tags, but the front page only 128 bytes
-     and 5 tags. Such a thread would exist and never be listed. Use one limit for both.
-   - The contract does not limit the text of a note, or its date, and accepts a false note
-     about a thread's first post. One note filled the page, and one with a date 900 years ahead
-     stayed at the top (tested). The client now cuts and ignores these, but the contract must.
-   - "Referenced by" can be false for a post in another thread: the contract checks who signed
-     the quote, not whether they wrote the quoting post (tested).
-   - When a thread leaves out a post that was sent (banned, closed, full, or over the limit for
-     one member), it gives no error. The shared code must read the thread again and say why.
-   - From the comments of the old admin tool, not tested: changes to one box sent within 100 ms
-     of each other are dropped without a word, and a refused change may give no clear answer, so
-     read the box again to be sure.
-   - Make the tags links to their pages.
+7. **Attachments, and posting.** The contracts of this session are done; see above. The webUI:
+   threads, replies, images and tags.
    - **Discuss attachments with the user first.** Today a post holds one picture, an AVIF file of
      at most 4 MB, and the contract is the one from before, with better comments. Open: other
      kinds of files, such as video or moving pictures, several in one post, a limit on size, a
      small version for slow connections, and hidden data such as a place in a photo. Posts hold
      the address of their picture, so this must be settled before the launch. The old tests
      missed 20 of 49 breaks in this contract.
+   - **Ask the user how older threads should be found.** The front page and the tag pages list
+     only the threads among the 2,000 newest notes. An older thread is still there, but only
+     whoever has its link finds it. For the same reason the front page counts too few posts in
+     a long thread whose oldest notes have gone. Moving a board (10) needs a list of all threads
+     too.
+   - When a thread leaves out a post that was sent (banned, closed, full, or over the limit for
+     one member), it gives no error. The shared code must read the thread again and say why.
+   - From the comments of the old admin tool, not tested: changes to one box sent within 100 ms
+     of each other are dropped without a word, and a refused change may give no clear answer, so
+     read the box again to be sure.
+   - Send a reply to the front page and the tag pages together with the note of its thread, in one
+     delivery, or a reply to an old thread is lost (tested; `docs/design.md`, "Sending a post").
+   - Make the tags links to their pages.
    - The webUI keeps every thread and picture that was opened until the tab closes. Measure
      whether that matters.
-   - The front page of a board with 500 threads and 6,000 replies is 3.45 MB (measured), and
-     every change of it that a node cannot send as a small one sends all of it. A note takes
-     about 530 bytes, partly because keys and signatures are written as lists of numbers.
-     The front page needs only the newest notes of each thread, and a count.
-   - The user's idea: could tag pages and profiles be one kind of contract? Both hold the
-     same signed notes (`PostNotice`). Profiles take notes only from their own member, and
-     also hold votes about that member. Fewer kinds means less to move, but kinds that
-     share rules also move together.
+   - A note takes about 830 bytes (measured), partly because keys and signatures are written as
+     lists of numbers, and names of fields are repeated. Packing them tighter would make a first
+     visit faster. It changes the format, so do it before the launch or not at all.
+   - The user's idea: could tag pages and profiles be one kind of contract? They now share the
+     notes and the steps. Fewer kinds means less to move, but kinds that share rules also move
+     together.
 8. **An always-on node**, so that the board stays up when the members' computers are off.
    Update Freenet on our VPS, and decide whether it is that node. The node's own ports
    stay closed to the web. Details are in the private notes. The user works on the
@@ -221,9 +222,9 @@ Before the trial:
    - A built contract holds the path of the home folder where it was built (tested with
      `strings`). It changes the address, and tells the world the name of the user account.
      The built webUI holds such paths too (tested).
-   - The contracts are built to be small, which makes checking signatures slow. Freenet's guide
-     advises building the cryptography for speed. This changes the addresses, so decide it
-     before the launch.
+   - The contracts are built to be small. Building the cryptography for speed, as Freenet's guide
+     advises, makes checking a fifth faster and the file 4% larger (measured). This changes the
+     addresses, so decide it before the launch.
    - The motto is a setting of the board. The user's is in the private notes.
    - This needs the tools for keys and for the admin: tags, bans, hiding, closing. Write
      them on the shared client code. Good habits of the old one: it only showed what it
@@ -242,14 +243,14 @@ Before the launch:
 10. **Moving a board to new contracts** without losing posts (card t_6fa5db9d), as River
     does it. Must be tested before the launch. Read in the source, not tested:
     - `freenet-migrate` has the list of old rules, the search of old addresses, and the
-      small signed record described below. Its ready-made carrying step needs contents
-      built on `freenet-scaffold`, so what session 7 decides matters here. Check
-      that it uses the same `freenet-stdlib` as we do: 0.12 since session 5.
+      small signed record described below. Its ready-made carrying step wants contents with
+      the functions of `freenet-scaffold` (`ComposableState`). Those can be written once, on top
+      of our three steps, for all contracts. Version 0.8 uses `freenet-stdlib` 0.12, as we do.
     - In River, see `common/legacy_room_contracts.toml`, and `generation_watch.rs` and
       `backward_probe.rs` in `ui/src/components/app/freenet_api/`.
     - Every client must do the carrying, so it belongs in the shared code. A member can
-      safely carry a box only if its contract checks everything in it. The thread contract
-      does so since session 4, the front page and the tag pages (session 7) not yet.
+      safely carry a box only if its contract checks everything in it. All of them do so
+      since session 7.
     - The old way, in the archive, is a script that the admin runs once. It would leave
       behind a reply sent to the old address afterwards. The old notes say it was
       rehearsed once.
@@ -268,16 +269,20 @@ Before the launch:
     is hard to change, so settle it before the launch: today the voter, the target, for or
     against, and a time that the voter's own computer supplies. Every key can vote. The
     webUI: the vote buttons and the score.
+    - Votes have no limit, and every one carries a signature to check. In a full thread, 10,000
+      votes took nearly 5 s, and with 20,000 Freenet refused the thread (tested): 40 members who
+      each vote on every post. Settle this first. Quotes have a limit for each member, but none
+      in total.
 12. **Keys and moderation, made simple.** Keys made in the member's browser and stamped
     blind, as Ghost Keys does (read in its README), but with our own stamp. This changes
     the key format, so settle the format before the launch even if the shop comes later.
     The issuer key cannot be withdrawn today: its certificate is in the settings of every
     box, so a stolen one could stamp keys until the board moves to new addresses.
     Losing a key loses years of reputation, so keeping a safe copy must be easy. Bans:
-    today a ban works only in the threads that it was delivered to. A signed ban names no
-    thread, so it is valid in all of them. The plan, agreed with the user: the front page
-    keeps the signed bans, and every client delivers them to a thread that lacks them. Tag
-    pages and profiles need them too. This changes contracts, so do it before the launch.
+    a ban works only in the boxes that it was delivered to. A signed ban names no box, so it
+    is valid in all of them, and since session 7 every box but the images can hold it. What is
+    left of the plan, agreed with the user: every client takes the bans from the front page and
+    delivers them to a box that lacks them.
 13. **The read-only website**, for readers without Freenet. A small program writes each
     thread as plain HTML and CSS, without JavaScript, so it also works in Tor Browser at
     its strictest setting. It runs on our VPS; see session 8.
@@ -291,7 +296,10 @@ Before the launch:
     progress of an upload, and make the sending itself faster. Retry when a node is busy
     (card t_1eb52c98).
 17. **Flood protection** (card t_cf68f8af), without Ghost Keys. With false dates, one key can
-    push up to 100 replies out of a full thread, and five keys can wipe it.
+    push up to 100 replies out of a full thread, and five keys can wipe it. With dates in the
+    future, ten keys can empty the front page of everything else (tested). After a ban, someone
+    must send the lost notes again. A lower limit for each member raises the price: with 50 notes
+    each, it takes 40 keys. Ask the user.
 18. **Launch.** Final build, real keys, publish. This is a new board: it gets new
     addresses, the webUI's too, and trial posts do not come along.
 
