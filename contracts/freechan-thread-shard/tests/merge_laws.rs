@@ -700,7 +700,6 @@ fn two_voters_both_count() {
 fn vote_authenticate_full_chain() {
     let a = Actor::new("alice", 1);
     let v = Actor::new("voter", 2);
-    let unclaimed = Actor::new("mallory", 4);
     let mut s = ThreadShardState::default();
     s.op = Some(signed_op(&a, "op"));
     let pid = a.vk.to_bytes(); // irrelevant — target existence is apply's check
@@ -722,17 +721,18 @@ fn vote_authenticate_full_chain() {
     .is_ok());
     // A vote signed by a key that is not the credential's author is
     // rejected (no voting through someone else's credential).
-    let mut forged = vote.clone();
-    forged.voter = unclaimed.vk.to_bytes();
-    assert!(authenticate(
+    let mut forged = signed_vote(&a, pid, true, 1);
+    forged.credential = test_credential(&v);
+    let err = authenticate(
         &s,
         &params,
         &DeltaEnvelope {
-            payload: DeltaPayload::Vote(forged)
+            payload: DeltaPayload::Vote(forged),
         },
         Some(&reg),
     )
-    .is_err());
+    .unwrap_err();
+    assert!(err.contains("credential author"), "{err}");
     // Tampered approve bit fails the record signature.
     let mut tampered = vote.clone();
     tampered.approve = false;
@@ -1145,4 +1145,401 @@ fn dump_verify_merge_corpus() {
         name_registry: params.name_registry,
     };
     write_cbor(format!("{dir}/thread.params"), &wire);
+}
+
+// ─── Whole copies, through the contract's own entry points ───────────
+
+use freechan_thread_shard::{ShardParams, ThreadShard, ThreadShardParams};
+use freenet_stdlib::prelude::{
+    ContractInterface, Parameters, RelatedContracts, State, UpdateData, ValidateResult,
+};
+
+fn wire(p: &ShardParams) -> Parameters<'static> {
+    let mut buf = Vec::new();
+    let settings = ThreadShardParams {
+        admin_pubkey: p.admin_pubkey,
+        genesis_issuer_cert: p.genesis_cert.clone(),
+        thread_id: p.thread_id,
+        board_tag: "test".into(),
+        name_registry: p.name_registry,
+    };
+    ciborium::ser::into_writer(&settings, &mut buf).unwrap();
+    Parameters::from(buf)
+}
+
+fn packed(s: &ThreadShardState) -> State<'static> {
+    let mut buf = Vec::new();
+    ciborium::ser::into_writer(s, &mut buf).unwrap();
+    State::from(buf)
+}
+
+fn accepts(p: &ShardParams, s: &ThreadShardState) -> bool {
+    matches!(
+        ThreadShard::validate_state(wire(p), packed(s), RelatedContracts::default()),
+        Ok(ValidateResult::Valid)
+    )
+}
+
+fn update(
+    p: &ShardParams,
+    ours: &ThreadShardState,
+    data: UpdateData<'static>,
+) -> Result<ThreadShardState, String> {
+    let new = ThreadShard::update_state(wire(p), packed(ours), vec![data])
+        .map_err(|e| e.to_string())?
+        .unwrap_valid();
+    Ok(ciborium::de::from_reader(new.as_ref()).unwrap())
+}
+
+fn send(p: &ShardParams, s: &ThreadShardState, payload: DeltaPayload) -> ThreadShardState {
+    let bytes = DeltaEnvelope { payload }.encode();
+    update(p, s, UpdateData::Delta(bytes.into())).unwrap()
+}
+
+/// Both copies receive the other. They must end up the same, and hold valid contents.
+fn exchange(p: &ShardParams, a: &ThreadShardState, b: &ThreadShardState) -> ThreadShardState {
+    if let Ok(dir) = std::env::var("FREECHAN_COPIES") {
+        let test = std::thread::current().name().unwrap().to_string();
+        std::fs::create_dir_all(format!("{dir}/{test}")).unwrap();
+        std::fs::write(format!("{dir}/{test}/a.bin"), packed(a).as_ref()).unwrap();
+        std::fs::write(format!("{dir}/{test}/b.bin"), packed(b).as_ref()).unwrap();
+        std::fs::write(format!("{dir}/{test}/params"), wire(p).as_ref()).unwrap();
+    }
+    let ab = update(p, a, UpdateData::State(packed(b))).expect("a refuses the copy of b");
+    let ba = update(p, b, UpdateData::State(packed(a))).expect("b refuses the copy of a");
+    assert!(ab == ba, "the copies stay different");
+    assert!(accepts(p, &ab), "the merged contents are not valid");
+    ab
+}
+
+/// A thread by alice with one reply by bob, and its settings.
+fn thread() -> (ShardParams, ThreadShardState, PostV2) {
+    let op = signed_op(&Actor::new("alice", 1), "op");
+    let reply = signed_reply(&Actor::new("bob", 2), "reply", 1);
+    let params = ShardParams {
+        thread_id: op.post_id(),
+        ..test_params()
+    };
+    let s = send(&params, &Default::default(), DeltaPayload::Post(op));
+    let s = send(&params, &s, DeltaPayload::Post(reply.clone()));
+    assert!(accepts(&params, &s));
+    (params, s, reply)
+}
+
+/// Refused when it is sent alone.
+fn refused(p: &ShardParams, s: &ThreadShardState, what: &str, payload: DeltaPayload) {
+    let bytes = DeltaEnvelope { payload }.encode();
+    let result = update(p, s, UpdateData::Delta(bytes.into()));
+    assert!(result.is_err(), "accepted: {what}");
+}
+
+/// Refused when it is sent alone, inside a new box, and inside a copy of a known box.
+fn refused_everywhere(p: &ShardParams, s: &ThreadShardState, what: &str, payload: DeltaPayload) {
+    let mut copy = s.clone();
+    apply_payload(&mut copy, &payload).unwrap();
+    assert!(!accepts(p, &copy), "accepted in a new box: {what}");
+    let result = update(p, s, UpdateData::State(packed(&copy)));
+    assert!(result.is_err(), "accepted in a copy: {what}");
+    refused(p, s, what, payload);
+}
+
+#[test]
+fn forged_records_are_refused() {
+    let (p, s, reply) = thread();
+    let (bob, mallory) = (Actor::new("bob", 2), Actor::new("mallory", 666));
+    let id = reply.post_id();
+
+    // The same kinds of records, honestly made, are accepted.
+    let close = |by: &Actor| DeltaPayload::CloseThread {
+        signature: by.signing.sign(b"freechan:close:v2:"),
+    };
+    let hide = |by: &Actor| DeltaPayload::Tombstone(signed_tombstone(by, id, 1, "spam"));
+    let ban = |by: &Actor| DeltaPayload::Ban(signed_ban(by, &bob.vk.to_bytes(), 1, "spam"));
+    let quote = attestation(&bob, [4; 32], id, 1);
+    let post = signed_reply(&bob, "honest", 3);
+    for payload in [
+        DeltaPayload::Post(post.clone()),
+        DeltaPayload::QuoteAttestation(quote),
+        hide(&admin_actor()),
+        ban(&admin_actor()),
+        close(&admin_actor()),
+    ] {
+        send(&p, &s, payload);
+    }
+
+    let mut changed = post.clone();
+    changed.body.content = "changed after signing".into();
+    refused_everywhere(&p, &s, "changed post", DeltaPayload::Post(changed));
+
+    let long = signed_reply(&bob, &"x".repeat(freechan_common::v2::MAX_POST_TEXT + 1), 1);
+    refused_everywhere(&p, &s, "too long", DeltaPayload::Post(long));
+
+    let mut unpaid = signed_reply(&mallory, "stamped by myself", 1);
+    unpaid.credential.signature_b64 = {
+        use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+        let stamp = mallory.signing.sign(unpaid.credential.body.as_bytes());
+        B64.encode(stamp.to_bytes())
+    };
+    refused_everywhere(&p, &s, "own stamp", DeltaPayload::Post(unpaid));
+
+    let mut borrowed = signed_reply(&mallory, "never paid", 1);
+    borrowed.credential = test_credential(&bob);
+    refused(&p, &s, "borrowed credential", DeltaPayload::Post(borrowed));
+
+    let mut stolen = quote;
+    stolen.author = mallory.vk.to_bytes();
+    refused_everywhere(&p, &s, "quote", DeltaPayload::QuoteAttestation(stolen));
+
+    refused_everywhere(&p, &s, "hidden by a member", hide(&bob));
+    refused_everywhere(&p, &s, "banned by a member", ban(&mallory));
+    refused(&p, &s, "closed by a member", close(&bob));
+}
+
+#[test]
+fn copy_with_a_changed_vote_is_refused() {
+    let (p, mut s, reply) = thread();
+    let mut vote = signed_vote(&Actor::new("bob", 2), reply.post_id(), true, 1);
+    apply_payload(&mut s, &DeltaPayload::Vote(vote.clone())).unwrap();
+    assert!(accepts(&p, &s), "an honest vote is fine");
+    vote.ts += 1;
+    apply_payload(&mut s, &DeltaPayload::Vote(vote)).unwrap();
+    assert!(!accepts(&p, &s));
+}
+
+#[test]
+fn a_box_takes_only_its_own_first_post() {
+    let (p, _, _) = thread();
+    let other = signed_op(&Actor::new("alice", 1), "another thread");
+    refused_everywhere(
+        &p,
+        &Default::default(),
+        "first post of another thread",
+        DeltaPayload::Post(other),
+    );
+}
+
+#[test]
+fn an_issuer_that_the_admin_did_not_certify_is_refused() {
+    use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+    let (mut p, s, _) = thread();
+    let stamp = Actor::new("mallory", 666)
+        .signing
+        .sign(p.genesis_cert.body.as_bytes());
+    p.genesis_cert.signature_b64 = B64.encode(stamp.to_bytes());
+    let post = signed_reply(&Actor::new("bob", 2), "honest", 3);
+    refused(&p, &s, "uncertified issuer", DeltaPayload::Post(post));
+    assert!(!accepts(&p, &s));
+}
+
+// ─── Known faults. Each fix removes one `ignore` ─────────────────────
+
+#[test]
+#[ignore = "a known fault, not fixed yet"]
+fn copy_with_a_borrowed_credential_is_refused() {
+    let (p, mut s, _) = thread();
+    let mut post = signed_reply(&Actor::new("mallory", 666), "never paid", 3);
+    post.credential = test_credential(&Actor::new("bob", 2));
+    s.replies.insert(post.post_id(), post);
+    assert!(!accepts(&p, &s));
+}
+
+#[test]
+#[ignore = "a known fault, not fixed yet"]
+fn copy_whose_first_post_borrows_a_credential_is_refused() {
+    let mut op = signed_op(&Actor::new("mallory", 666), "never paid");
+    op.credential = test_credential(&Actor::new("bob", 2));
+    let p = ShardParams {
+        thread_id: op.post_id(),
+        ..test_params()
+    };
+    let s = ThreadShardState {
+        op: Some(op),
+        ..Default::default()
+    };
+    assert!(!accepts(&p, &s));
+}
+
+#[test]
+#[ignore = "a known fault, not fixed yet"]
+fn copy_with_a_vote_under_another_key_is_refused() {
+    let (p, mut s, reply) = thread();
+    let bob = Actor::new("bob", 2);
+    let mut vote = signed_vote(&Actor::new("mallory", 666), reply.post_id(), true, 1);
+    vote.credential = test_credential(&bob);
+    s.votes
+        .entry(bob.vk.to_bytes())
+        .or_default()
+        .insert(reply.post_id(), vote);
+    assert!(!accepts(&p, &s));
+}
+
+#[test]
+#[ignore = "a known fault, not fixed yet"]
+fn copy_with_a_vote_under_another_post_is_refused() {
+    let (p, mut s, reply) = thread();
+    let bob = Actor::new("bob", 2);
+    s.votes
+        .entry(bob.vk.to_bytes())
+        .or_default()
+        .insert([0x42; 32], signed_vote(&bob, reply.post_id(), true, 1));
+    assert!(!accepts(&p, &s));
+}
+
+#[test]
+#[ignore = "a known fault, not fixed yet"]
+fn copy_with_a_reply_under_another_id_is_refused() {
+    let (p, mut s, reply) = thread();
+    s.replies.insert([0x42; 32], reply);
+    assert!(!accepts(&p, &s));
+}
+
+#[test]
+#[ignore = "a known fault, not fixed yet"]
+fn copy_with_a_ban_under_another_key_is_refused() {
+    let (p, mut s, _) = thread();
+    let ban = signed_ban(&admin_actor(), &[0x42; 32], 1, "spam");
+    s.bans.insert(Actor::new("bob", 2).vk.to_bytes(), ban);
+    assert!(!accepts(&p, &s));
+}
+
+#[test]
+#[ignore = "a known fault, not fixed yet"]
+fn copy_with_a_hidden_post_under_another_id_is_refused() {
+    let (p, mut s, reply) = thread();
+    let t = signed_tombstone(&admin_actor(), [0x42; 32], 1, "spam");
+    s.tombstones.insert(reply.post_id(), t);
+    assert!(!accepts(&p, &s));
+}
+
+#[test]
+#[ignore = "a known fault, not fixed yet"]
+fn copy_with_a_quote_under_another_post_is_refused() {
+    let (p, mut s, reply) = thread();
+    let att = attestation(&Actor::new("bob", 2), [4; 32], [0x42; 32], 1);
+    s.backlinks.insert(reply.post_id(), vec![att]);
+    assert!(!accepts(&p, &s));
+}
+
+#[test]
+#[ignore = "a known fault, not fixed yet"]
+fn copy_that_claims_to_be_closed_does_not_close_the_thread() {
+    let (p, s, _) = thread();
+    let mut forged = s.clone();
+    forged.closed = true;
+    let after = update(&p, &s, UpdateData::State(packed(&forged)));
+    assert!(!after.is_ok_and(|s| s.closed));
+}
+
+#[test]
+#[ignore = "a known fault, not fixed yet"]
+fn closing_one_thread_does_not_close_another() {
+    let signature = admin_actor().signing.sign(b"freechan:close:v2:");
+    let (p, s, _) = thread();
+    let bytes = DeltaEnvelope {
+        payload: DeltaPayload::CloseThread { signature },
+    }
+    .encode();
+    // These bytes name no thread, so no thread may accept them.
+    assert!(update(&p, &s, UpdateData::Delta(bytes.into())).is_err());
+}
+
+#[test]
+#[ignore = "a known fault, not fixed yet"]
+fn copies_agree_when_a_post_was_hidden_twice() {
+    let (p, s, reply) = thread();
+    let hide = |ts, why| {
+        let t = signed_tombstone(&admin_actor(), reply.post_id(), ts, why);
+        send(&p, &s, DeltaPayload::Tombstone(t))
+    };
+    exchange(&p, &hide(1, "spam"), &hide(2, "worse"));
+}
+
+#[test]
+#[ignore = "a known fault, not fixed yet"]
+fn copies_agree_when_a_member_was_banned_twice_at_once() {
+    let (p, s, _) = thread();
+    let ban = |why| {
+        let b = signed_ban(&admin_actor(), &[0x42; 32], 1, why);
+        send(&p, &s, DeltaPayload::Ban(b))
+    };
+    exchange(&p, &ban("spam"), &ban("worse"));
+}
+
+#[test]
+#[ignore = "a known fault, not fixed yet"]
+fn copies_agree_on_quotes_in_any_order() {
+    let (p, s, reply) = thread();
+    let quote = |seed: u8| {
+        let bob = Actor::new("bob", 2);
+        let a = attestation(&bob, [seed; 32], reply.post_id(), 1);
+        send(&p, &s, DeltaPayload::QuoteAttestation(a))
+    };
+    exchange(&p, &quote(1), &quote(2));
+}
+
+#[test]
+#[ignore = "a known fault, not fixed yet"]
+fn copies_agree_when_someone_changed_the_unsigned_name() {
+    let (p, s, reply) = thread();
+    let mut other = s.clone();
+    other.replies.get_mut(&reply.post_id()).unwrap().author_name = Some("mallory".into());
+    // Refusing the changed copy would be as good as agreeing on one of the two.
+    if accepts(&p, &other) {
+        exchange(&p, &s, &other);
+    }
+}
+
+#[test]
+#[ignore = "a known fault, not fixed yet"]
+fn copy_with_a_ban_still_receives_newer_posts() {
+    let (p, s, _) = thread();
+    let bob = Actor::new("bob", 2);
+    let ban = signed_ban(&admin_actor(), &bob.vk.to_bytes(), 9, "spam");
+    let ours = send(&p, &s, DeltaPayload::Ban(ban));
+    let missed = signed_reply(&bob, "sent before the ban", 2);
+    let newer = signed_reply(&Actor::new("carol", 3), "newer", 3);
+    let theirs = send(&p, &s, DeltaPayload::Post(missed));
+    let theirs = send(&p, &theirs, DeltaPayload::Post(newer.clone()));
+    let both = exchange(&p, &ours, &theirs);
+    assert!(both.replies.contains_key(&newer.post_id()));
+}
+
+#[test]
+#[ignore = "a known fault, not fixed yet"]
+fn closed_copy_still_receives_bans_and_agrees() {
+    let (p, s, _) = thread();
+    let mut ours = s.clone();
+    ours.closed = true;
+    let missed = signed_reply(&Actor::new("carol", 3), "sent before closing", 3);
+    let theirs = send(&p, &s, DeltaPayload::Post(missed));
+    let ban = signed_ban(&admin_actor(), &[0x42; 32], 9, "spam");
+    let theirs = send(&p, &theirs, DeltaPayload::Ban(ban));
+    let both = exchange(&p, &ours, &theirs);
+    assert!(both.bans.contains_key(&[0x42; 32]));
+}
+
+#[test]
+#[ignore = "a known fault, not fixed yet"]
+fn copies_agree_at_the_limit_of_posts() {
+    let (p, mut s, _) = thread();
+    let bob = Actor::new("bob", 2);
+    for i in s.reply_count()..MAX_REPLIES - 1 {
+        let r = signed_reply(&bob, &format!("filler {i}"), 1);
+        s.replies.insert(r.post_id(), r);
+    }
+    let last = |text| send(&p, &s, DeltaPayload::Post(signed_reply(&bob, text, 5)));
+    let both = exchange(&p, &last("one"), &last("other"));
+    assert_eq!(both.reply_count(), MAX_REPLIES);
+}
+
+#[test]
+#[ignore = "a known fault, not fixed yet"]
+fn copies_agree_at_the_limit_of_quotes() {
+    let (p, mut s, reply) = thread();
+    let bob = Actor::new("bob", 2);
+    let quote = |i: usize| attestation(&bob, [i as u8; 32], reply.post_id(), 1);
+    let full = (0..MAX_ATTESTATIONS_PER_AUTHOR - 1).map(quote).collect();
+    s.backlinks.insert(reply.post_id(), full);
+    let last = |i| send(&p, &s, DeltaPayload::QuoteAttestation(quote(i)));
+    exchange(&p, &last(100), &last(101));
 }

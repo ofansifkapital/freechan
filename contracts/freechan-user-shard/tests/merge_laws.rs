@@ -586,3 +586,111 @@ fn author_vote_claim_gate() {
         .to_string();
     assert!(err.contains("name-registry"), "unexpected rejection: {err}");
 }
+
+// ─── Whole copies, through the contract's own entry points ───────────
+
+use freechan_user_shard::{UserShardContract, UserShardParams as Settings};
+use freenet_stdlib::prelude::{ContractInterface, Parameters, RelatedContracts, State, UpdateData};
+
+fn packed(v: &impl serde::Serialize) -> Vec<u8> {
+    let mut buf = Vec::new();
+    ciborium::ser::into_writer(v, &mut buf).unwrap();
+    buf
+}
+
+fn accepts(p: &Settings, s: &UserShardState) -> bool {
+    UserShardContract::validate_state(
+        Parameters::from(packed(p)),
+        State::from(packed(s)),
+        RelatedContracts::default(),
+    )
+    .is_ok()
+}
+
+fn merge(p: &Settings, ours: &UserShardState, theirs: &UserShardState) -> Result<Vec<u8>, String> {
+    let new = UserShardContract::update_state(
+        Parameters::from(packed(p)),
+        State::from(packed(ours)),
+        vec![UpdateData::State(State::from(packed(theirs)))],
+    )
+    .map_err(|e| e.to_string())?
+    .unwrap_valid();
+    Ok(new.as_ref().to_vec())
+}
+
+#[test]
+fn votes_with_a_forged_credential_are_refused() {
+    let owner_vk = owner_key().verifying_key().to_bytes();
+    let (bob, mallory) = (key(0x5EED), key(0xDEAD));
+    let registry_id = [0xC2u8; 32];
+    let mirror = registry_of(&[&bob, &mallory], registry_id);
+    let reg = freechan_user_shard::VerifiedRegistry::verify(&mirror).unwrap();
+    let p = user_params(owner_vk, Some(registry_id));
+    let mut vote = signed_author_vote(&mallory, owner_vk, true, 1);
+    vote.credential = signed_author_vote(&bob, owner_vk, true, 1).credential;
+    let err = freechan_user_shard::authenticate_vote(&p, &vote, Some(&reg)).unwrap_err();
+    assert!(err.to_string().contains("credential author"), "{err}");
+
+    let mut copy = UserShardState::default();
+    apply_vote(&mut copy, &owner_vk, &vote).unwrap();
+    let none = user_params(owner_vk, None);
+    assert!(merge(&none, &UserShardState::default(), &copy).is_err());
+}
+
+#[test]
+#[ignore = "a known fault, not fixed yet"]
+fn copy_with_a_borrowed_credential_is_refused() {
+    let owner_vk = owner_key().verifying_key().to_bytes();
+    let p = user_params(owner_vk, None);
+    let mut vote = signed_author_vote(&key(0xDEAD), owner_vk, true, 1);
+    let mut s = UserShardState::default();
+    let file = |s: &mut UserShardState, v: &VoteRecord| {
+        s.votes
+            .entry(v.voter)
+            .or_default()
+            .insert(owner_vk, v.clone());
+    };
+    file(&mut s, &vote);
+    assert!(accepts(&p, &s), "a vote with its own credential is fine");
+    vote.credential = signed_author_vote(&key(0x5EED), owner_vk, true, 1).credential;
+    file(&mut s, &vote);
+    assert!(!accepts(&p, &s));
+}
+
+#[test]
+#[ignore = "a known fault, not fixed yet"]
+fn copies_agree_when_a_post_has_two_notes() {
+    let owner = owner_key();
+    let owner_vk = owner.verifying_key().to_bytes();
+    let p = user_params(owner_vk, None);
+    let copy = |ts| {
+        let mut s = UserShardState::default();
+        let n = notice(&owner, [1; 32], [2; 32], NoticeAction::Reply, ts);
+        apply_notice(&mut s, &owner_vk, &n).unwrap();
+        s
+    };
+    let (a, b) = (copy(1), copy(2));
+    assert!(merge(&p, &a, &b).unwrap() == merge(&p, &b, &a).unwrap());
+}
+
+#[test]
+fn copies_agree_at_the_limit_of_notes() {
+    let owner = owner_key();
+    let owner_vk = owner.verifying_key().to_bytes();
+    let p = user_params(owner_vk, None);
+    let mut full = UserShardState::default();
+    for i in 0..OP_NOTICE_CAP - 1 {
+        let mut id = [0u8; 32];
+        id[..8].copy_from_slice(&(i as u64).to_le_bytes());
+        let n = notice(&owner, id, id, NoticeAction::Op, 5);
+        apply_notice(&mut full, &owner_vk, &n).unwrap();
+    }
+    let copy = |id| {
+        let mut s = full.clone();
+        let n = notice(&owner, [id; 32], [id; 32], NoticeAction::Op, 5);
+        apply_notice(&mut s, &owner_vk, &n).unwrap();
+        s
+    };
+    let (a, b) = (copy(0xAA), copy(0xBB));
+    assert!(merge(&p, &a, &b).unwrap() == merge(&p, &b, &a).unwrap());
+}
