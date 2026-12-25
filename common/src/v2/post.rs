@@ -8,9 +8,11 @@ pub const MAX_POST_TEXT: usize = 16 * 1024;
 /// In bytes.
 pub const MAX_TITLE_V2: usize = 256;
 pub const MAX_TAGS_V2: usize = 8;
+/// In bytes.
+pub const MAX_TAG_LEN: usize = 32;
 pub const MAX_POST_REFS: usize = 10;
 
-pub const POST_DOMAIN: &[u8] = b"freechan:post:v2:";
+pub const POST_DOMAIN: &[u8] = b"freechan:post:v3:";
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct PostRef {
@@ -19,8 +21,12 @@ pub struct PostRef {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-/// The part of a post that its author signs. A post with a title starts a thread.
+/// The part of a post that its author signs.
 pub struct SigningBodyV2 {
+    #[serde(default)]
+    /// The thread that a reply belongs to, so that nobody can copy it into another. The first
+    /// post has none, because its own ID becomes the ID of the thread.
+    pub thread_id: Option<[u8; 32]>,
     pub author: [u8; 32],
     #[serde(default)]
     pub author_name: Option<String>,
@@ -49,6 +55,8 @@ impl SigningBodyV2 {
     pub fn signing_bytes(&self) -> Vec<u8> {
         let mut b = Vec::with_capacity(256 + self.content.len());
         b.extend_from_slice(POST_DOMAIN);
+        b.push(self.thread_id.is_some() as u8);
+        b.extend_from_slice(self.thread_id.as_ref().map_or(&[], |id| &id[..]));
         b.extend_from_slice(&self.author);
         push_name_block(&mut b, self.author_name.as_deref());
         b.extend_from_slice(&self.timestamp.to_le_bytes());
@@ -78,6 +86,9 @@ impl SigningBodyV2 {
         if self.content.len() > MAX_POST_TEXT {
             return Err(format!("content exceeds {MAX_POST_TEXT} bytes"));
         }
+        if self.title.is_some() != self.thread_id.is_none() {
+            return Err("the first post has a title, and a reply has none".into());
+        }
         if let Some(t) = &self.title {
             if t.len() > MAX_TITLE_V2 {
                 return Err(format!("title exceeds {MAX_TITLE_V2} bytes"));
@@ -86,14 +97,14 @@ impl SigningBodyV2 {
         if self.tags.len() > MAX_TAGS_V2 {
             return Err(format!("more than {MAX_TAGS_V2} tags"));
         }
+        if self.tags.iter().any(|t| t.len() > MAX_TAG_LEN) {
+            return Err(format!("tag exceeds {MAX_TAG_LEN} bytes"));
+        }
         if self.post_refs.len() > MAX_POST_REFS {
             return Err(format!("more than {MAX_POST_REFS} post_refs"));
         }
         if let Some(name) = &self.author_name {
             validate_name_chars(name)?;
-        }
-        if self.title.is_some() && !self.tags.is_empty() && self.tags.len() > MAX_TAGS_V2 {
-            return Err("tag cap".into());
         }
         Ok(())
     }
@@ -104,9 +115,6 @@ pub struct PostV2 {
     pub body: SigningBodyV2,
     pub signature: Signature,
     pub credential: crate::SkeletonKeyCredential,
-    #[serde(default)]
-    /// Not signed and not checked. Use `body.author_name`.
-    pub author_name: Option<String>,
 }
 
 impl PostV2 {
@@ -122,7 +130,7 @@ impl PostV2 {
     }
 
     pub fn is_op(&self) -> bool {
-        self.body.title.is_some()
+        self.body.thread_id.is_none()
     }
 }
 
@@ -175,4 +183,45 @@ fn validate_name_chars(name: &str) -> Result<(), String> {
         return Err("name must not start or end with underscore".into());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_post_may_reach_each_limit_and_not_pass_it() {
+        let reference = PostRef {
+            post_id: [0; 32],
+            thread_id: [0; 32],
+        };
+        let post = |text, title, tags, tag_len, refs, name| SigningBodyV2 {
+            thread_id: None,
+            author: [0; 32],
+            author_name: Some("x".repeat(name)),
+            timestamp: 0,
+            content: "x".repeat(text),
+            title: Some("x".repeat(title)),
+            tags: vec!["x".repeat(tag_len); tags],
+            media: None,
+            post_refs: vec![reference; refs],
+        };
+        let valid = |post: SigningBodyV2| post.validate_structure().is_ok();
+        assert!(valid(post(1, 0, 0, 0, 0, 1)));
+        assert!(valid(post(16384, 256, 8, 32, 10, 24)));
+        assert!(!valid(post(0, 256, 8, 32, 10, 24)));
+        assert!(!valid(post(16385, 256, 8, 32, 10, 24)));
+        assert!(!valid(post(16384, 257, 8, 32, 10, 24)));
+        assert!(!valid(post(16384, 256, 9, 32, 10, 24)));
+        assert!(!valid(post(16384, 256, 8, 33, 10, 24)));
+        assert!(!valid(post(16384, 256, 8, 32, 11, 24)));
+        assert!(!valid(post(16384, 256, 8, 32, 10, 25)));
+        let mut reply = post(1, 0, 0, 0, 0, 1);
+        reply.thread_id = Some([1; 32]);
+        assert!(!valid(reply.clone()));
+        reply.title = None;
+        assert!(valid(reply.clone()));
+        reply.thread_id = None;
+        assert!(!valid(reply));
+    }
 }

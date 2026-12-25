@@ -25,8 +25,9 @@ talks to a running Freenet and signs with a member's key.
 - **Members** have a key, called a SkeletonKey, and with it they post and vote. Anyone who
   pays for a key in Monero gets one. During the trial, the admin hands keys to friends.
   To post or vote, a member needs Freenet running, normally on their own computer.
-- **The admin** runs the board: chooses the tags, hides posts and bans keys. Bans are
-  permanent. The admin can stop giving out keys, or raise the price.
+- **The admin** runs the board: chooses the tags, hides posts and bans keys. A ban is
+  permanent, and removes everything the member wrote, except the first posts of threads
+  they started. The admin can stop giving out keys, or raise the price.
 
 ## Masks
 
@@ -52,8 +53,9 @@ removes it from the list in the same branch. When the list is empty, this sectio
 too.
 
 - Members can still claim a name of their own, and only those who did can vote.
-- A ban is not complete. A banned member who changes their copy of the webUI can still
-  vote, and can still post in threads where they were not banned separately.
+- A ban is not complete. It works in each thread that it was delivered to. In other threads
+  a banned member can still post and vote, and their notes stay on the front page, on tag
+  pages and in their profile.
 - The website design allows posting. It has to become read-only, in plain HTML that works
   without JavaScript.
 - Keys are made in advance, secret part included. We want the member's own browser to make

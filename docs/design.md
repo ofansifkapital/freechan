@@ -34,29 +34,60 @@ All signatures are Ed25519.
 3. The **member key** signs posts and votes. Each carries the credential, so a thread can
    check the whole chain by itself, every time.
 
+Quotes carry the credential too. Notes do not yet.
+
 The admin key also signs tags, bans, hidden posts, closed threads and the removal of
 names. Because the certificate is in the settings, replacing the issuer key gives every
 box a new address.
 
 ## IDs
 
-A post's ID is the BLAKE3 hash of the bytes its author signed. A thread works it out for
-each new post and does not take it from the sender. Notes name a post by its ID, and
-nothing checks that such a post exists. A thread's ID is the ID of its first post, and is in
+A post's ID is the BLAKE3 hash of the bytes its author signed. In a reply, these include the
+ID of its thread, so nobody can copy an honest reply into another thread. A thread works out
+the ID of each new post and does not take it from the sender. Notes name a post by its ID,
+and nothing checks that such a post exists. A thread's ID is the ID of its first post, and is in
 the settings of its box, so the first post can never be replaced.
 
 ## Merging
 
-Copies of a box change separately and then merge. Merging must give the same contents in
-any order, and doing it twice must change nothing. The way to get there is to only add
-records, and where two exclude each other, to pick one by a fixed rule.
+Copies of a box change separately and then merge. Once two copies have met, they must hold
+the same, and meeting again must change nothing. The way to get there is to decide
+everything by fixed rules that look only at the records, never at which came first.
 
-The contracts do not keep to this everywhere yet; `HANDOFF.md`, sessions 4 to 7, lists
-where they fail. Tags and names can even be removed.
+A thread takes every change in three steps, whether it is a single record, a whole copy or a
+new box:
 
+1. **Check** each record by itself: its signature, its credential, and that it is filed in
+   its own place. One forged record refuses the whole delivery.
+2. **Add** the records. Where two are about the same thing, the newer one wins, or for
+   quotes the older one. Between two equally new votes the approving one wins, and between
+   other records the one with the smaller bytes.
+   This must agree with step 3: when a limit keeps the oldest, the oldest must win here
+   too, or three copies can go round in a circle.
+3. **Settle**: leave out what the bans, the closing and the limits do not allow. This
+   refuses nothing, so an unwanted record never keeps the others out.
+
+What is left out is gone, unless some copy still has it. For example, a reply that found the
+thread full does not come back when a ban makes room.
+
+The date of a post comes from its author, who can lie. So nothing may depend on whether a
+post was written before or after a ban or a closing:
+
+- A ban is permanent, and removes everything that the member did in the thread, except a
+  first post, because the thread hangs on it. A ban names no thread, so the same record is
+  valid in all of them. Today someone has to deliver it to each thread.
+- Closing a thread names the replies that stay. Votes go on.
+- A full thread keeps the replies with the oldest dates. With false dates, someone can push
+  out newer replies for good. The limit for each member keeps that to 100 a key.
 - Hiding a post adds a signed record. The post stays, and clients do not show it.
-- A ban is permanent. If it could be lifted, an old copy would bring it back.
 - For votes, the newest from each member about each target counts.
+- Votes and quotes stay only while the post that they are about is there.
+
+A sender is not told when a record is left out. A client must read the thread again to see
+whether its post is there.
+
+The other contracts do not work this way yet; `HANDOFF.md` lists where they fail. Tags and
+names can even be removed.
 
 ## Limits
 
@@ -64,6 +95,9 @@ where they fail. Tags and names can even be removed.
 | --- | --- |
 | Text of a post | 16 KiB |
 | Posts in a thread | 500, the first included |
+| Replies by one member in a thread | 100 |
+| Quotes by one member in a thread | 32 |
+| A tag | 32 bytes |
 | Image | 4 MiB |
 | Threads shown on the front page | 500 |
 | Threads on a board | 10,000 |
@@ -74,7 +108,7 @@ where they fail. Tags and names can even be removed.
 
 1. The image, if there is one, in its own box.
 2. The post, to its thread. For a new thread, first make the box.
-3. **Wait until the thread accepts it.** Otherwise a refused post leaves notes that lead
+3. **Read the thread again, and wait until the post is there.** Otherwise a refused post leaves notes that lead
    nowhere, and nobody can remove them.
 4. Make the boxes of the author's profile and of the tag pages, if they do not exist yet.
 5. Then a note to the front page, to the author's profile and to each tag page. A new

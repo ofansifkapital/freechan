@@ -42,6 +42,7 @@ fn op_for(
 ) -> (freechan_common::v2::PostV2, [u8; 32]) {
     use freechan_common::v2::{PostV2, SigningBodyV2};
     let body = SigningBodyV2 {
+        thread_id: None,
         author: author.verifying_key().to_bytes(),
         author_name: None,
         timestamp: ts,
@@ -62,7 +63,6 @@ fn op_for(
             body: String::new(),
             signature_b64: String::new(),
         },
-        author_name: None, // mirrored body field (shard checks equality)
     };
     op.signature = sig;
     (op, tid)
@@ -1289,4 +1289,29 @@ fn register_rejects_empty_tags() {
     assert!(err.to_string().contains("at least one tag"));
     assert_eq!(as_index(&mut st).registry.len(), 0);
     assert_eq!(as_index(&mut st).threads.len(), 0);
+}
+
+#[test]
+fn forged_threads_and_notes_are_refused() {
+    let admin = key(0xAD01).verifying_key();
+    let tags = Some(vec!["general".to_string()]);
+    for (p, empty) in [
+        (params(None), index_state(&["general"])),
+        (params(Some("general")), index_to_tag()),
+    ] {
+        let send =
+            |st: &mut ModeState, delta| apply_wrap(st, &p, &admin, wrapped(delta, tags.clone()));
+        let honest = register(&alice_key(), TID1, "title", &["general"], 10);
+        let mut forged = honest.clone();
+        forged.excerpt = "changed after signing".into();
+        let mut st = empty;
+        assert!(send(&mut st, ModeDelta::Register(forged)).is_err());
+        send(&mut st, ModeDelta::Register(honest)).unwrap();
+
+        let honest = notice(&bob_key(), TID1, [7; 32], 30);
+        let mut forged = honest.clone();
+        forged.preview = "changed after signing".into();
+        assert!(send(&mut st, ModeDelta::Notice(forged)).is_err());
+        send(&mut st, ModeDelta::Notice(honest)).unwrap();
+    }
 }

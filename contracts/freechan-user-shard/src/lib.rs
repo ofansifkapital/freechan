@@ -2,9 +2,9 @@
 //!
 //! Anyone may deliver a note, but it must be signed by the member.
 
-pub mod admission;
-
-use freechan_common::v2::{NoticeAction, PostNotice, TombstoneNotice, VoteRecord, VoteTarget};
+use freechan_common::v2::{
+    digest, keep, pack, replaces, NoticeAction, PostNotice, TombstoneNotice, VoteRecord, VoteTarget,
+};
 use freenet_stdlib::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -109,14 +109,15 @@ pub fn apply_notice(
     if &n.author != owner {
         return Err("notice author ≠ shard owner (param-bound)".to_string());
     }
-    if st
+    match st
         .notices
-        .iter()
-        .any(|m| m.reply_post_id == n.reply_post_id)
+        .iter_mut()
+        .find(|m| m.reply_post_id == n.reply_post_id)
     {
-        return Ok(());
+        Some(old) if replaces(n, old, |n| n.ts) => *old = n.clone(),
+        Some(_) => return Ok(()),
+        None => st.notices.push(n.clone()),
     }
-    st.notices.push(n.clone());
     // A fixed order, so that equal contents are equal bytes.
     st.notices.sort_by_key(|m| m.reply_post_id);
     st.enforce_caps();
@@ -133,23 +134,9 @@ pub fn apply_vote(st: &mut UserShardState, owner: &[u8; 32], v: &VoteRecord) -> 
     if target != *owner {
         return Err("vote target ≠ shard owner (the shard knows its own subject)".into());
     }
-    let inner = st.votes.entry(v.voter).or_default();
-    let entry = inner.entry(target);
-    match entry {
-        std::collections::btree_map::Entry::Occupied(mut e) => {
-            let stored = e.get();
-            let incoming_wins =
-                v.ts > stored.ts || (v.ts == stored.ts && v.approve && !stored.approve);
-            if incoming_wins {
-                e.insert(v.clone());
-            }
-            Ok(())
-        }
-        std::collections::btree_map::Entry::Vacant(e) => {
-            e.insert(v.clone());
-            Ok(())
-        }
-    }
+    let votes = st.votes.entry(v.voter).or_default();
+    keep(votes, target, v.clone(), VoteRecord::rank);
+    Ok(())
 }
 
 pub fn apply_tombstone(
@@ -268,24 +255,13 @@ pub fn authenticate_vote(
     };
     let admin = ed25519_dalek::VerifyingKey::from_bytes(&admin_key)
         .map_err(|e| invalid(format!("bad admin key: {e}")))?;
-    admission::check_credential_against(&v.credential, cert, &admin)
-        .map_err(|e| invalid(e.to_string()))?;
-    if v.credential.author_bytes() != Some(v.voter) {
-        return Err(invalid(
-            "credential author does not match vote voter".into(),
-        ));
-    }
+    let issuer = cert.verify(&admin).map_err(invalid)?;
+    v.credential.verify(&issuer, &v.voter).map_err(invalid)?;
     check_vote_claim(v, params, registry).map_err(invalid)
 }
 
 fn decode_state(bytes: &[u8]) -> Result<UserShardState, ContractError> {
     ciborium::de::from_reader(bytes).map_err(|e| invalid(format!("state CBOR: {e}")))
-}
-
-fn encode_state(st: &UserShardState) -> Result<Vec<u8>, ContractError> {
-    let mut buf = Vec::new();
-    ciborium::ser::into_writer(st, &mut buf).map_err(|e| invalid(format!("state CBOR: {e}")))?;
-    Ok(buf)
 }
 
 #[contract]
@@ -307,15 +283,25 @@ impl ContractInterface for UserShardContract {
             .map(|k| ed25519_dalek::VerifyingKey::from_bytes(&k))
             .transpose()
             .map_err(|e| invalid(format!("bad admin key: {e}")))?;
-        let mut seen = std::collections::BTreeSet::new();
+        // Merging does not repair an odd form, so a copy in one would differ from the others for
+        // good. Reading also skips what it does not know, which could hide megabytes of rubbish.
+        if pack(&st) != state.as_ref() {
+            return Err(invalid("holds more than its records".to_string()));
+        }
+        if !st
+            .notices
+            .is_sorted_by(|a, b| a.reply_post_id < b.reply_post_id)
+        {
+            return Err(invalid("notices out of order, or twice".to_string()));
+        }
+        if st.votes.values().any(|votes| votes.is_empty()) {
+            return Err(invalid("a voter without votes".to_string()));
+        }
         let (mut ops, mut replies) = (0usize, 0usize);
         for n in &st.notices {
             n.verify().map_err(invalid)?;
             if n.author != owner {
                 return Err(invalid("foreign notice in a param-bound shard".to_string()));
-            }
-            if !seen.insert(n.reply_post_id) {
-                return Err(invalid("duplicate notice in state".to_string()));
             }
             match n.action {
                 NoticeAction::Op => ops += 1,
@@ -326,8 +312,8 @@ impl ContractInterface for UserShardContract {
             for (target_key, v) in inner {
                 v.verify().map_err(invalid)?;
                 if let (Some(admin), Some(cert)) = (&admin, &params.genesis_issuer_cert) {
-                    admission::check_credential_against(&v.credential, cert, admin)
-                        .map_err(|e| invalid(e.to_string()))?;
+                    let issuer = cert.verify(admin).map_err(invalid)?;
+                    v.credential.verify(&issuer, voter).map_err(invalid)?;
                 }
                 if v.voter != *voter {
                     return Err(invalid("vote record under foreign voter key".into()));
@@ -484,7 +470,7 @@ impl ContractInterface for UserShardContract {
             };
             apply_notice(&mut st, &params.author_vk, &n).map_err(invalid)?;
         }
-        let buf = encode_state(&st)?;
+        let buf = pack(&st);
         Ok(UpdateModification::valid(State::from(buf)))
     }
 
@@ -493,24 +479,7 @@ impl ContractInterface for UserShardContract {
         state: State<'static>,
     ) -> Result<StateSummary<'static>, ContractError> {
         let st = decode_state(state.as_ref())?;
-        let mut ids: Vec<[u8; 32]> = st.notices.iter().map(|n| n.reply_post_id).collect();
-        ids.sort();
-        let mut sum = Vec::with_capacity(ids.len() * 32);
-        for id in ids {
-            sum.extend_from_slice(&id);
-        }
-        for (voter, inner) in &st.votes {
-            for (target_key, v) in inner {
-                sum.extend_from_slice(voter);
-                sum.extend_from_slice(target_key);
-                sum.push(v.approve as u8);
-                sum.extend_from_slice(&v.ts.to_le_bytes());
-            }
-        }
-        for id in st.tombstoned.keys() {
-            sum.extend_from_slice(id);
-        }
-        Ok(StateSummary::from(sum))
+        Ok(StateSummary::from(digest(&st).to_vec()))
     }
 
     fn get_state_delta(

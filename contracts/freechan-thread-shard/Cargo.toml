@@ -11,6 +11,8 @@ freechan-common = { path = "../../common" }
 serde.workspace = true
 ciborium.workspace = true
 ed25519-dalek = { workspace = true, default-features = false, features = ["alloc", "serde"] }
+
+[dev-dependencies]
 base64 = "0.22"
 
 [lib]

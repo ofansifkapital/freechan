@@ -1,6 +1,6 @@
 //! What the front page and tag pages hold, and how two copies merge.
 
-use freechan_common::v2::{PostNotice, PostV2, RegisterThread, TombstoneNotice};
+use freechan_common::v2::{PostNotice, PostV2, RegisterThread, TombstoneNotice, MAX_TAG_LEN};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -113,7 +113,7 @@ pub struct TagState {
 
 pub fn valid_tag(t: &str) -> bool {
     !t.is_empty()
-        && t.len() <= 32
+        && t.len() <= MAX_TAG_LEN
         && t.bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
