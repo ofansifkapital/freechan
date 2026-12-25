@@ -175,3 +175,36 @@ fn validate_name_chars(name: &str) -> Result<(), String> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_post_may_reach_each_limit_and_not_pass_it() {
+        let reference = PostRef {
+            post_id: [0; 32],
+            thread_id: [0; 32],
+        };
+        let post = |text, title, tags, tag_len, refs, name| SigningBodyV2 {
+            author: [0; 32],
+            author_name: Some("x".repeat(name)),
+            timestamp: 0,
+            content: "x".repeat(text),
+            title: Some("x".repeat(title)),
+            tags: vec!["x".repeat(tag_len); tags],
+            media: None,
+            post_refs: vec![reference; refs],
+        };
+        let valid = |post: SigningBodyV2| post.validate_structure().is_ok();
+        assert!(valid(post(1, 0, 0, 0, 0, 1)));
+        assert!(valid(post(16384, 256, 8, 32, 10, 24)));
+        assert!(!valid(post(0, 256, 8, 32, 10, 24)));
+        assert!(!valid(post(16385, 256, 8, 32, 10, 24)));
+        assert!(!valid(post(16384, 257, 8, 32, 10, 24)));
+        assert!(!valid(post(16384, 256, 9, 32, 10, 24)));
+        assert!(!valid(post(16384, 256, 8, 33, 10, 24)));
+        assert!(!valid(post(16384, 256, 8, 32, 11, 24)));
+        assert!(!valid(post(16384, 256, 8, 32, 10, 25)));
+    }
+}
