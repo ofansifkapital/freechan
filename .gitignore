@@ -17,3 +17,5 @@ genesis_sub_issuer_cert.txt
 web/board_params.json
 web/model_code_hash*.txt
 logs/
+webui/tests/node_modules/
+webui/tests/test-results/

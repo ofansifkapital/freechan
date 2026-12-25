@@ -1,0 +1,18 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { expect, folder, test } from "./board";
+
+test("the page recovers by itself when the node restarts", async ({ page, app }) => {
+  const title = "Reading thread: long novels";
+  await app.getByRole("link", { name: title }).first().click();
+  await expect(app.locator("article.post")).toHaveCount(8);
+  const restarted = promisify(execFile)("../../tools/test-board.sh", ["restart", folder]);
+  await expect(app.getByRole("status")).toContainText("No connection to Freenet");
+  await restarted;
+  await expect(app.getByRole("status")).toHaveCount(0);
+  // It is still in the same thread, and can open another.
+  await expect(app.locator("h1")).toHaveText(title);
+  await app.getByRole("link", { name: "front page" }).click();
+  await app.getByRole("link", { name: "Maps drawn by hand" }).first().click();
+  await expect(app.locator("article.post").nth(1)).toBeVisible();
+});

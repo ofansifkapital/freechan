@@ -10,7 +10,9 @@ with different software, so nothing you know about it applies here.
 Read these first:
 
 1. `docs/what-freechan-is.md`: what we are building, and for whom.
-2. `HANDOFF.md`: what is decided, and which session is next.
+2. `HANDOFF.md`: what is decided, and which session is next. It names the commit it was
+   written on. Run `git log --oneline <that commit>..HEAD`: anything beyond the handoff
+   itself and its merge means that it may be out of date.
 
 ## How we work
 
@@ -33,7 +35,8 @@ Read these first:
 - Test the webUI in a real browser, as Freenet serves it, not on the development server.
 - When a session's work is finished, a fresh agent reviews it.
 - While the user is away, do only work that is already decided.
-- End each session by rewriting `HANDOFF.md` from scratch and committing it last.
+- End each session by rewriting `HANDOFF.md` from scratch and committing it last. It starts
+  with three lines: `Written on commit:` (the last commit before it), `Date:` and `Branch:`.
 
 ## Never
 
@@ -87,10 +90,13 @@ Our history before 25 December 2026 is private. Never bring its commits in here;
 - `contracts/`: the programs that run on Freenet, in Rust. One holds a thread, one the
   front page and tag pages, one the names, one a member's profile, one an image.
 - `common/`: what the contracts share.
-- `tools/`: does not exist yet. The programs that make keys, run a board and set up a test
-  board go there, each written when a session needs it.
+- `client/`: what every client does in the same way: find the boxes of a board, read them,
+  and work out what to show. It also has a small command line, to try it without a browser.
+- `webui/`: the new webUI, with Dioxus. It only shows things and takes input.
+- `tools/`: the programs that make keys and run a board, each written when a session needs
+  it. `tools/test-board.sh` sets up a test board on a private network on this computer.
 - `web/`: the old webUI, in TypeScript. It no longer runs from here, and stays only to be
-  read until a new one in Rust, with Dioxus, replaces it. Do not fix or extend it. Where
+  read until `webui/` replaces it. Do not fix or extend it. Where
   the new one cannot avoid JavaScript, write TypeScript.
 - `docs/design.md`: how the contracts work today, and why.
 
@@ -114,6 +120,16 @@ pins the compiler for the same reason.
 cargo test --target x86_64-unknown-linux-gnu    # Rust tests
 cargo make build-wasms                          # the contracts
 ```
+
+The browser tests of the webUI read a test board, which they expect to have 90 threads:
+
+```
+export BOARD=~/<some folder>
+tools/test-board.sh start $BOARD 90
+cd webui/tests && npm install && npx playwright install chromium && npx playwright test
+```
+
+After a change to the webUI, `tools/test-board.sh page $BOARD` publishes it again.
 
 If `cargo make` is not installed, `Makefile.toml` holds the plain commands. Run long
 builds with `nice -n 19`. On a small computer, such as a Raspberry Pi, also set

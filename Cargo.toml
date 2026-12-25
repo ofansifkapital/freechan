@@ -6,8 +6,14 @@ members = [
     "contracts/freechan-name-registry",
     "contracts/freechan-index",
     "contracts/freechan-user-shard",
+    "client",
+    "tools",
+    "webui",
 ]
-resolver = "2"
+# 3 is 2, and also picks packages that work with our compiler.
+resolver = "3"
+# The webUI only runs in a browser.
+default-members = ["common", "contracts/*", "client", "tools"]
 
 [workspace.dependencies]
 # Serialization
@@ -31,6 +37,11 @@ strip = true
 
 [profile.release.package."*"]
 opt-level = 'z'
+
+# wasm-bindgen reads a part of the file that `strip = true` removes.
+[profile.webui]
+inherits = "release"
+strip = "debuginfo"
 
 # Tests check many signatures, which is very slow without this.
 [profile.dev]

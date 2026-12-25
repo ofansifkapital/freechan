@@ -1,7 +1,10 @@
 # Handoff
 
-Date: 2026-12-25
-Sessions 1 to 4 are done. **Next: session 5, the webUI for reading.**
+Written on commit: 7e01a5f
+Date: 25 December 2026
+Branch: claude/webui-reading
+
+Sessions 1 to 5 are done. **Next: session 6, names and logging in.**
 
 ## What we are doing
 
@@ -34,6 +37,31 @@ From its next restart, this computer has 8 processors and 16 GB of memory (check
 `nproc`). Agents may use all of it.
 
 The user is here most of the day until 1 January. Use that time to talk and decide.
+
+## What session 5 did
+
+The new webUI can read a board: the front page, threads, images, links, and a box under the
+mouse that shows an image in full size or the start of a quoted post. It is in `webui/`,
+with the shared code in `client/` and a test board in `tools/`. The user decided to go on
+with Dioxus. A fresh review found 17 faults; those that a client can fix are fixed, and the
+others are listed under sessions 7 and 9.
+
+- Measured in Chromium on a private network: the webUI is 0.25 MB packed. A page opens in 0.3
+  to 0.4 s once the node has the board. A first visit with a round trip of 0.4 s and 1% loss
+  took 7.4 s, and 9.8 s until the first image.
+- Not tested: Firefox, the real network, and how long a quoted post from another thread takes
+  on a slow connection. If fetching those causes trouble, show only posts of the same thread
+  (the user's fallback).
+- `AGENTS.md` says how to run the browser tests. The threads made for them are listed at the top of
+  `tools/src/bin/test-board.rs`. To prove a new browser test, run it on the old page too.
+- Two nodes must not share a port. The script refuses a port that is taken.
+- `~/freechan-webui-work` (outside this repository) holds the tools: `. env.sh` sets the
+  paths to `wasm-bindgen`, to copies of the node and `fdev`, and to the browser. A test
+  board may still run in its folder `net7`; stop it with `tools/test-board.sh stop`.
+- A page inside Freenet's wrapper: links need `data-freenet-no-intercept`, or a click closes the
+  connection. The wrapper owns the address bar, and is told of each change. When it refuses a
+  connection it says only "error". The library's own handler for that fails in a browser, so
+  `client/src/node.rs` replaces it.
 
 ## What session 4 did
 
@@ -99,7 +127,9 @@ Keep using that picture.
 We rewrite the webUI, the part of freechan that people see in their browser, from scratch
 in Rust, with Dioxus. We do it together with the contracts: each session that changes a
 contract also builds the part of the webUI that uses it. The old webUI in `web/` gets no
-more work, not even fixes.
+more work, not even fixes. Read it to learn what it did, but do not copy it. The archive has a
+list of its differences from sofiechan, `docs/reference/sofiechan-ui-parity.md`. Remove `web/`
+when the new webUI does everything it should, after session 11. The archive keeps it.
 
 The webUI is one client among many, so what all clients need goes into shared Rust code.
 The webUI, the admin tool, the program that writes the website (13) and a command-line
@@ -109,34 +139,6 @@ The numbers changed on 25 December. Older notes may use the old ones.
 
 Before the trial:
 
-5. **The webUI: reading.** Start the new webUI: open a board, its front page and a thread,
-   with images. Try it first with the front page alone, inside Freenet's page wrapper, as
-   River, Delta and Freenet Mail do it. Measure its size and how fast it opens, then
-   decide with the user whether to go on.
-   - Start the shared client code first: connect to Freenet, read a board and a thread.
-     Try it from the command line, then put the webUI on top. Use the definitions in
-     `common/`; the old webUI repeats some of them by hand.
-   - Write browser tests for the new webUI as it grows, which see only what a member sees.
-     The survey's helpers and the old browser tests on `private-records` may hold ideas.
-   - A thread gives no error when it leaves a post out (banned, closed, full, or over the
-     limit for one member). The shared code must read the thread again and say why.
-   - A link to a post that is gone shows "Post not found".
-   - Two faults of the old webUI to avoid, each with a test: a click on a link inside
-     freechan closes its connection in the wrapper, and the webUI never reconnects.
-   - Links name a thread or post by its ID, never by a contract address, so that they
-     survive a move. The old webUI does this too (`#/p/...`), but with only the first 8
-     characters of the ID, which two posts can share. Decide whether that is enough.
-   - Text from posts must never run as code. Test it.
-   - Keep the look, which follows sofiechan: `web/src/styles.css`.
-   - Write one simple command that sets up a test board, and the part of the key tool that
-     it needs. Nothing in this repository can do either today.
-   - What the old admin tool had learned about Freenet's node (from its comments, not
-     tested): a Rust client must ask for the encoding `native` when it connects; changes to
-     one box sent within 100 ms of each other are dropped without a word; and a refused
-     change may give no clear answer, so read the box again to be sure.
-   - Read the old webUI to learn what it did, but do not copy it. The archive has a list of
-     its differences from sofiechan, `docs/reference/sofiechan-ui-parity.md`. Remove `web/`
-     when the new webUI does everything it should, after session 11. The archive keeps it.
 6. **Names, and logging in.** Remove custom names: today, two claims of one name at the
    same moment split the board for good. Every name comes from the person's key. Make
    the Turko-Mongol and Lovecraftian generator richer (`web/src/v2/anonname.ts`). Decide
@@ -177,6 +179,29 @@ Before the trial:
      Nor does the front page check that a new thread's first post belongs to that thread.
    - A thread accepts a title of 256 bytes and 8 tags, but the front page only 128 bytes
      and 5 tags. Such a thread would exist and never be listed. Use one limit for both.
+   - The contract does not limit the text of a note, or its date, and accepts a false note
+     about a thread's first post. One note filled the page, and one with a date 900 years ahead
+     stayed at the top (tested). The client now cuts and ignores these, but the contract must.
+   - "Referenced by" can be false for a post in another thread: the contract checks who signed
+     the quote, not whether they wrote the quoting post (tested).
+   - When a thread leaves out a post that was sent (banned, closed, full, or over the limit for
+     one member), it gives no error. The shared code must read the thread again and say why.
+   - From the comments of the old admin tool, not tested: changes to one box sent within 100 ms
+     of each other are dropped without a word, and a refused change may give no clear answer, so
+     read the box again to be sure.
+   - Make the tags links to their pages.
+   - **Discuss attachments with the user first.** Today a post holds one picture, an AVIF file of
+     at most 4 MB, and the contract is the one from before, with better comments. Open: other
+     kinds of files, such as video or moving pictures, several in one post, a limit on size, a
+     small version for slow connections, and hidden data such as a place in a photo. Posts hold
+     the address of their picture, so this must be settled before the launch. The old tests
+     missed 20 of 49 breaks in this contract.
+   - The webUI keeps every thread and picture that was opened until the tab closes. Measure
+     whether that matters.
+   - The front page of a board with 500 threads and 6,000 replies is 3.45 MB (measured), and
+     every change of it that a node cannot send as a small one sends all of it. A note takes
+     about 530 bytes, partly because keys and signatures are written as lists of numbers.
+     The front page needs only the newest notes of each thread, and a count.
    - The user's idea: could tag pages and profiles be one kind of contract? Both hold the
      same signed notes (`PostNotice`). Profiles take notes only from their own member, and
      also hold votes about that member. Fewer kinds means less to move, but kinds that
@@ -190,6 +215,11 @@ Before the trial:
    publish the trial, without voting.
    - A built contract holds the path of the home folder where it was built (tested with
      `strings`). It changes the address, and tells the world the name of the user account.
+     The built webUI holds such paths too (tested).
+   - The contracts are built to be small, which makes checking signatures slow. Freenet's guide
+     advises building the cryptography for speed. This changes the addresses, so decide it
+     before the launch.
+   - The motto is a setting of the board. The user's is in the private notes.
    - This needs the tools for keys and for the admin: tags, bans, hiding, closing. Write
      them on the shared client code. Good habits of the old one: it only showed what it
      would do unless told to send, checked the result afterwards, and refused a key file
@@ -208,8 +238,8 @@ Before the launch:
     does it. Must be tested before the launch. Read in the source, not tested:
     - `freenet-migrate` has the list of old rules, the search of old addresses, and the
       small signed record described below. Its ready-made carrying step needs contents
-      built on `freenet-scaffold`, so what session 7 decides matters here. It also uses a
-      newer `freenet-stdlib` than our contracts do; updating theirs changes their addresses.
+      built on `freenet-scaffold`, so what session 7 decides matters here. Check
+      that it uses the same `freenet-stdlib` as we do: 0.12 since session 5.
     - In River, see `common/legacy_room_contracts.toml`, and `generation_watch.rs` and
       `backward_probe.rs` in `ui/src/components/app/freenet_api/`.
     - Every client must do the carrying, so it belongs in the shared code. A member can
@@ -279,6 +309,26 @@ After the launch:
 If time runs out, 15, 16 and 17 can follow the launch, but only once 10 works.
 
 ## Decided by the user
+
+In session 5:
+
+- Go on with Dioxus.
+- The motto of the board stands at the bottom of every page, and "freechan" there links to the
+  source on GitHub.
+- An image shows in full size under the mouse, on every page, and a link to a post shows the
+  start of that post, with its image, also from another thread.
+- A link holds the whole thread ID and the first 16 characters of the post ID. The page
+  still shows 8. With 8 in the link, this computer could make a post with the same link in
+  about 3 minutes (measured), and a link had to look up its thread on the front page.
+- The look: as close to sofiechan as we can, starting from the live site and not from the
+  old stylesheet, whose differences were partly mistakes. New ideas are welcome later.
+- What differs from sofiechan: our logo (important), tags written as `/ general / craft /`,
+  "12 posts" with the first post counted, a list of all tags below the threads, a slightly
+  darker grey, and no sign for "connected", only for a lost connection.
+- Until voting works, the front page shows the two newest replies of each thread. After
+  that, the best and the newest, as sofiechan does.
+- "+ new thread" shows only when logged in. "Get SkeletonKey" waits for the shop.
+- The page links are the word "freechan" in large thin letters, with an "e" for each page.
 
 In session 4:
 
