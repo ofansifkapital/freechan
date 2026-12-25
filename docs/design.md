@@ -43,16 +43,16 @@ box a new address.
 ## IDs
 
 A post's ID is the BLAKE3 hash of the bytes its author signed. In a reply, these include the
-ID of its thread, so nobody can copy an honest reply into another thread. A thread works it out for
-each new post and does not take it from the sender. Notes name a post by its ID, and
-nothing checks that such a post exists. A thread's ID is the ID of its first post, and is in
+ID of its thread, so nobody can copy an honest reply into another thread. A thread works out
+the ID of each new post and does not take it from the sender. Notes name a post by its ID,
+and nothing checks that such a post exists. A thread's ID is the ID of its first post, and is in
 the settings of its box, so the first post can never be replaced.
 
 ## Merging
 
 Copies of a box change separately and then merge. Once two copies have met, they must hold
-the same, and meeting again must change nothing. The way to get there is to only add
-records, and where two exclude each other, to pick one by a fixed rule.
+the same, and meeting again must change nothing. The way to get there is to decide
+everything by fixed rules that look only at the records, never at which came first.
 
 A thread takes every change in three steps, whether it is a single record, a whole copy or a
 new box:
