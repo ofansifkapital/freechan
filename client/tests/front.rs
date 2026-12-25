@@ -73,7 +73,7 @@ fn hide(index: &mut IndexState, post: u8) {
 }
 
 fn order(index: &IndexState) -> Vec<u8> {
-    let page = front_page(index);
+    let page = front_page(index, 1_000_000);
     page.threads.iter().map(|t| t.thread[0]).collect()
 }
 
@@ -95,7 +95,7 @@ fn it_shows_the_two_newest_replies_and_counts_every_post() {
         note(1, 1, 10),
         note(1, 13, 30),
     ];
-    let page = front_page(&index(&[&notes], &["a"]));
+    let page = front_page(&index(&[&notes], &["a"]), 1_000_000);
     let thread = &page.threads[0];
     let shown: Vec<_> = thread
         .newest
@@ -113,7 +113,7 @@ fn hidden_posts_are_neither_shown_nor_counted() {
     hide(&mut index, 12);
     hide(&mut index, 3);
     assert_eq!(order(&index), [2, 1]);
-    let page = front_page(&index);
+    let page = front_page(&index, 1_000_000);
     assert_eq!(page.threads[1].posts, 2);
     assert_eq!(page.threads[1].newest.len(), 1);
     assert_eq!(page.tags, [("a".to_string(), 2)]);
@@ -131,7 +131,7 @@ fn the_largest_tag_comes_first_and_empty_ones_stay() {
         &["few", "many", "many", "empty"],
     );
     index.tags = vec!["empty".into(), "few".into(), "many".into(), "none".into()];
-    let tags = front_page(&index).tags;
+    let tags = front_page(&index, 1_000_000).tags;
     let tags: Vec<_> = tags.iter().map(|(t, n)| (t.as_str(), *n)).collect();
     assert_eq!(tags, [("many", 2), ("empty", 1), ("few", 1), ("none", 0)]);
 }
@@ -153,4 +153,41 @@ fn ages_and_counts_are_short() {
     ] {
         assert_eq!(ago(1000, 1000 + past), text);
     }
+}
+
+#[test]
+fn a_note_cannot_bury_the_page_or_change_the_first_post() {
+    let mut long = note(1, 9, 30);
+    long.preview = "x".repeat(1_000_000);
+    let mut false_first = note(1, 8, 25);
+    false_first.action = NoticeAction::Op;
+    let mut future = note(1, 7, i64::MAX);
+    future.preview = "from the future".into();
+    let index = index(
+        &[
+            &[note(1, 1, 10), long, false_first, future],
+            &[note(2, 2, 40)],
+        ],
+        &["a"],
+    );
+    let page = front_page(&index, 50);
+    let row = page.threads.iter().find(|t| t.thread == [1; 32]).unwrap();
+    assert_eq!(row.posted, 10);
+    assert!(row
+        .newest
+        .iter()
+        .all(|line| line.text.len() <= 1100 && line.posted <= 50));
+}
+
+#[test]
+fn notes_of_banned_members_are_not_shown() {
+    let mut banned = note(1, 2, 20);
+    banned.author = [6; 32];
+    let mut index = index(&[&[note(1, 1, 10), banned]], &["a"]);
+    index.bans.insert([6; 32]);
+    let page = front_page(&index, 50);
+    assert_eq!(
+        (page.threads[0].posts, page.threads[0].newest.len()),
+        (1, 0)
+    );
 }

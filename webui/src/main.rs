@@ -19,6 +19,11 @@ fn window() -> web_sys::Window {
     web_sys::window().expect("this only runs in a browser")
 }
 
+/// In seconds.
+fn now() -> i64 {
+    (js_sys::Date::now() / 1000.0) as i64
+}
+
 fn board() -> Result<Board, String> {
     let element = window()
         .document()
@@ -104,8 +109,19 @@ fn Note(text: String) -> Element {
 /// leaving the page, and closes our connection.
 #[component]
 fn Go(to: Route, #[props(default)] class: String, children: Element) -> Element {
+    let link = to.to_string();
+    // The browser does nothing when the address stays the same.
+    let again = {
+        let link = link.clone();
+        move |_| {
+            if window().location().hash().is_ok_and(|here| here == link) {
+                let change = web_sys::Event::new("hashchange").expect("every browser has events");
+                let _ = window().dispatch_event(&change);
+            }
+        }
+    };
     rsx! {
-        a { class, href: "{to}", "data-freenet-no-intercept": "true", {children} }
+        a { class, href: link, "data-freenet-no-intercept": "true", onclick: again, {children} }
     }
 }
 
@@ -131,12 +147,11 @@ fn Tags(tags: Vec<String>) -> Element {
 /// How long ago, with the exact time in a tooltip.
 #[component]
 fn Time(at: i64) -> Element {
-    let now = (js_sys::Date::now() / 1000.0) as i64;
     let date = js_sys::Date::new(&(at as f64 * 1000.0).into());
     let exact = if date.get_time().is_nan() {
         String::new()
     } else {
         date.to_iso_string().into()
     };
-    rsx! { time { title: exact, "{freechan_client::ago(at, now)}" } }
+    rsx! { time { title: exact, "{freechan_client::ago(at, now())}" } }
 }

@@ -6,6 +6,8 @@ use freechan_index::IndexState;
 
 /// Replies shown under each thread.
 const NEWEST: usize = 2;
+/// Characters shown of a reply. The contract does not limit them.
+const PREVIEW: usize = 256;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FrontPage {
@@ -36,7 +38,8 @@ pub struct Line {
     pub posted: i64,
 }
 
-pub fn front_page(index: &IndexState) -> FrontPage {
+/// `now` is in seconds. A date in the future counts as now.
+pub fn front_page(index: &IndexState, now: i64) -> FrontPage {
     let hidden = |post: &Id| index.tombstoned.contains_key(post);
     let mut threads: Vec<(i64, Row)> = index
         .threads
@@ -44,16 +47,22 @@ pub fn front_page(index: &IndexState) -> FrontPage {
         .filter(|t| !hidden(&t.thread_id))
         .map(|t| {
             let notes = index.notices.get(&t.thread_id).map_or(&[][..], |n| n);
+            let shown = |n: &&PostNotice| {
+                let is_first = n.reply_post_id == t.thread_id;
+                !hidden(&n.reply_post_id)
+                    && !index.bans.contains(&n.author)
+                    && is_first == (n.action == NoticeAction::Op)
+            };
             let (first, mut replies): (Vec<&PostNotice>, Vec<&PostNotice>) = notes
                 .iter()
-                .filter(|n| !hidden(&n.reply_post_id))
+                .filter(shown)
                 .partition(|n| n.action == NoticeAction::Op);
             replies.sort_by_key(|n| (n.ts, n.reply_post_id));
-            let posted = first.first().map_or(t.last_activity, |n| n.ts);
-            let newest = replies.last().map_or(posted, |n| n.ts.max(posted));
+            let posted = first.first().map_or(t.last_activity, |n| n.ts).min(now);
+            let newest = replies.last().map_or(posted, |n| n.ts.min(now).max(posted));
             let row = Row {
                 thread: t.thread_id,
-                title: t.title.clone(),
+                title: shown_title(Some(&t.title)),
                 excerpt: t.excerpt.clone(),
                 tags: t.tags.clone(),
                 image: t
@@ -69,8 +78,8 @@ pub fn front_page(index: &IndexState) -> FrontPage {
                     .iter()
                     .map(|n| Line {
                         post: n.reply_post_id,
-                        text: n.preview.clone(),
-                        posted: n.ts,
+                        text: n.preview.chars().take(PREVIEW).collect(),
+                        posted: n.ts.min(now),
                     })
                     .collect(),
             };
@@ -92,6 +101,12 @@ pub fn front_page(index: &IndexState) -> FrontPage {
         threads: threads.into_iter().map(|(_, row)| row).collect(),
         tags,
     }
+}
+
+/// A thread may have no title.
+pub(crate) fn shown_title(title: Option<&str>) -> String {
+    let title = title.filter(|title| !title.trim().is_empty());
+    title.unwrap_or("Untitled thread").into()
 }
 
 /// "1 post", or "12 posts".

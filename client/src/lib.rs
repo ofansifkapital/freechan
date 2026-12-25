@@ -8,7 +8,7 @@ mod route;
 mod text;
 mod thread;
 
-pub use board::{cbor, Board, Id};
+pub use board::{Board, Id};
 pub use front::{ago, front_page, posts, FrontPage, Line, Row};
 pub use node::{read, Node};
 pub use route::{hex, short, Route};

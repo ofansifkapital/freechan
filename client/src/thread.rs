@@ -1,14 +1,14 @@
 //! What the page of a thread shows.
 
-use crate::{read_text, Id, TextLine};
-use freechan_common::v2::{MediaCommitments, PostRef, PostV2};
+use crate::{front::shown_title, read_text, Id, TextLine};
+use freechan_common::v2::{MediaCommitments, PostRef, PostV2, QuoteAttestation};
 use freechan_thread_shard::ThreadShardState;
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ThreadPage {
-    /// Empty if the first post is hidden.
-    pub title: String,
+    /// `None` if the first post is hidden.
+    pub title: Option<String>,
     pub tags: Vec<String>,
     pub closed: bool,
     /// The first post, then the replies by date.
@@ -59,7 +59,9 @@ pub fn thread_page(thread_id: Id, thread: &ThreadShardState) -> Option<ThreadPag
             quoted_by.entry(quoted.post_id).or_default().push(quoting);
         }
     }
-    for quote in thread.quotes.values() {
+    // For its own posts, the thread knows better than a record that anyone can sign.
+    let elsewhere = |q: &&QuoteAttestation| q.source_thread_id != thread_id;
+    for quote in thread.quotes.values().filter(elsewhere) {
         let source = PostRef {
             post_id: quote.source_post_id,
             thread_id: quote.source_thread_id,
@@ -94,10 +96,13 @@ pub fn thread_page(thread_id: Id, thread: &ThreadShardState) -> Option<ThreadPag
         }
     };
     let hidden = thread.tombstones.contains_key(&thread_id);
-    let title = first.body.title.clone().filter(|_| !hidden);
     Some(ThreadPage {
-        title: title.unwrap_or_default(),
-        tags: first.body.tags.clone(),
+        title: (!hidden).then(|| shown_title(first.body.title.as_deref())),
+        tags: if hidden {
+            vec![]
+        } else {
+            first.body.tags.clone()
+        },
         closed: thread.closed.is_some(),
         posts: posts.into_iter().map(&mut show).collect(),
     })

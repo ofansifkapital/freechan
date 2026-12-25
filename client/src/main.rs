@@ -11,12 +11,12 @@ async fn main() -> Result<(), String> {
     };
     let board = std::fs::read_to_string(board).map_err(|e| format!("{board}: {e}"))?;
     let board = Board::from_json(&board)?;
-    let mut node = Node::connect(host).await?;
+    let mut node = Node::connect(&format!("http://{host}")).await?;
     let Some(ModeState::Index(index)) = node.read(board.front_page().id()).await? else {
         return Err("Freenet cannot find this board".into());
     };
     let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs() as i64;
-    let page = front_page(&index);
+    let page = front_page(&index, now);
     println!("{}\n", board.name);
     for row in page.threads {
         println!("{}\n  {}", row.title, row.excerpt.replace('\n', " "));

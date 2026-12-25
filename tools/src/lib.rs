@@ -2,7 +2,8 @@
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use ed25519_dalek::{Signer, SigningKey};
-use freechan_client::{cbor, Node};
+use freechan_client::Node;
+use freechan_common::v2::pack;
 use freechan_common::{v2::MediaCommitments, IssuerCert, SkeletonKeyCredential};
 use freenet_stdlib::client_api::{ContractRequest, ContractResponse, HostResponse};
 use freenet_stdlib::prelude::*;
@@ -50,7 +51,7 @@ pub fn apply<C: ContractInterface>(
         .into_iter()
         .map(|c| UpdateData::Delta(StateDelta::from(c)));
     C::update_state(
-        Parameters::from(cbor(params)),
+        Parameters::from(pack(params)),
         State::from(vec![]),
         changes.collect(),
     )

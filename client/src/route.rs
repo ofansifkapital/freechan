@@ -65,6 +65,13 @@ pub fn hex(bytes: &[u8]) -> String {
     text
 }
 
+/// Whether an ID starts with these characters, as `hex` writes them.
+pub fn starts_with(id: &Id, start: &str) -> bool {
+    let digits = id.iter().flat_map(|byte| [byte >> 4, byte & 15]);
+    let mut digits = digits.map(|digit| char::from_digit(digit.into(), 16));
+    start.chars().all(|c| digits.next() == Some(Some(c)))
+}
+
 /// How a page shows an ID.
 pub fn short(id: &Id) -> String {
     hex(&id[..4])

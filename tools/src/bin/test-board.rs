@@ -9,9 +9,11 @@
 //! - 3: its picture is not the one that the post promises.
 //! - 4: its first reply quotes thread 6, which has a picture, and a post that never was; its
 //!   second is long, and its third quotes the second.
+//! - 8: every reply is 16,000 empty lines.
 
 use ed25519_dalek::{Signature, Signer, SigningKey};
-use freechan_client::{cbor, short, Board, Id, Node};
+use freechan_client::{short, Board, Id, Node};
+use freechan_common::v2::pack;
 use freechan_common::v2::*;
 use freechan_index::{tag_body, AddTag, DeltaWrap, IndexContract, ModeDelta};
 use freechan_thread_shard::ThreadShard;
@@ -29,7 +31,7 @@ const TEXTS: [&str; 8] = [
     "Pick one long novel and read it with us, fifty pages a week.\n\nI suggest we start with something that none of us has finished before.",
     "> fifty pages a week\nThat is a lot. Could we do thirty?",
     "Mostly my patience.",
-    "Şişli'de yağmur, İzmir'de güneş. Ağaçların gölgesi ığıl ığıl akan suya düşüyor.",
+    "Příliš žluťoučký kůň úpěl ďábelské ódy. Zażółć gęślą jaźń. İıŞşĞğ עברית 日本語",
     "See https://example.org/a?b=1&c=2 for the drawings.",
     "<script>document.title='broken in'</script><img src=x onerror=\"document.title='broken in'\"> javascript:alert(1)",
     "Donaudampfschifffahrtsgesellschaftskapitänsmützenabzeichenverleihungsurkundenausstellungsdatumsstempelkissenfarbe",
@@ -39,7 +41,7 @@ const TITLES: [&str; 6] = [
     "Reading thread: long novels",
     "Maps drawn by hand",
     "A question about sourdough",
-    "Eski haritalar",
+    "Žluťoučký kůň",
     "<b>Not bold</b> & \"quoted\"",
 ];
 
@@ -109,7 +111,7 @@ fn start_of(text: &str) -> String {
 }
 
 fn change(delta: ModeDelta, op_post: Option<PostV2>) -> Vec<u8> {
-    cbor(&DeltaWrap { delta, op_post })
+    pack(&DeltaWrap { delta, op_post })
 }
 
 fn thread(
@@ -160,6 +162,7 @@ fn thread(
                 body.post_refs = vec![quote(thread_id), quote([0; 32])];
                 body.content = format!(">>{} and >>00000000", short(&thread_id));
             }
+            (8, _) => body.content = "\n".repeat(16_000),
             (4, 1) => body.content = "A long post.\n".repeat(60),
             _ => {}
         }
@@ -182,7 +185,7 @@ fn thread(
     let params = board.thread_params(id);
     let state = apply::<ThreadShard>(&params, posts.collect()).expect("an allowed thread");
     Made {
-        params: cbor(&params),
+        params: pack(&params),
         state,
         notes,
     }
@@ -265,7 +268,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         thread_code: ContractCode::from(&thread_code[..]).hash_str(),
     };
 
-    let mut node = Node::connect(host).await?;
+    let mut node = Node::connect(&format!("http://{host}")).await?;
     let mut images = Vec::new();
     for picture in PICTURES {
         let (params, state) = pack_image(picture)?;
@@ -302,7 +305,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let params = board.index_params(None);
     let state = apply::<IndexContract>(&params, index)?;
     println!("front page: {} bytes", state.len());
-    put(&mut node, contract(&index_code, cbor(&params)), state).await?;
+    put(&mut node, contract(&index_code, pack(&params)), state).await?;
     std::fs::write(file, serde_json::to_string(&board)?)?;
     Ok(())
 }

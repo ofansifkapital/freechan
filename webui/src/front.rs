@@ -1,6 +1,6 @@
 //! The front page.
 
-use crate::{image::Image, Go, Heading, Tags, Time};
+use crate::{image::Image, Go, Heading, Note, Tags, Time};
 use dioxus::prelude::*;
 use freechan_client::{hex, posts, FrontPage, Route, Row};
 use freechan_common::v2::PostRef;
@@ -10,6 +10,7 @@ const THREADS_ON_A_PAGE: usize = 40;
 #[component]
 pub fn Front(name: String, front: FrontPage, page: usize) -> Element {
     let skip = THREADS_ON_A_PAGE.saturating_mul(page - 1);
+    let pages = front.threads.len().div_ceil(THREADS_ON_A_PAGE);
     let tags: Vec<String> = front.tags.iter().map(|(tag, _)| tag.clone()).collect();
     rsx! {
         Heading { text: name }
@@ -17,9 +18,11 @@ pub fn Front(name: String, front: FrontPage, page: usize) -> Element {
             Entry { key: "{hex(&row.thread)}", row: row.clone() }
         }
         if front.threads.is_empty() {
-            crate::Note { text: "No threads yet." }
+            Note { text: "No threads yet." }
+        } else if page > pages {
+            Note { text: "There is no page {page}." }
         }
-        Pages { page, pages: front.threads.len().div_ceil(THREADS_ON_A_PAGE) }
+        Pages { page, pages }
         nav { Tags { tags } }
     }
 }

@@ -1,7 +1,8 @@
 //! The connection to a Freenet node.
 
 use freenet_stdlib::client_api::{
-    ClientError, ClientRequest, ContractRequest, ContractResponse, HostResponse, WebApi,
+    ClientError, ClientRequest, ContractError, ContractRequest, ContractResponse, ErrorKind,
+    HostResponse, RequestError, WebApi,
 };
 use freenet_stdlib::prelude::ContractInstanceId;
 use serde::de::DeserializeOwned;
@@ -15,14 +16,14 @@ pub struct Node {
 }
 
 impl Node {
-    /// `host` is a name or address with a port.
+    /// `server` is an address such as `http://127.0.0.1:7509`.
     #[cfg(not(target_family = "wasm"))]
-    pub async fn connect(host: &str) -> Result<Self, String> {
+    pub async fn connect(server: &str) -> Result<Self, String> {
         let config = tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default()
             .max_message_size(None)
             .max_frame_size(None);
         let (socket, _) =
-            tokio_tungstenite::connect_async_with_config(url(host), Some(config), false)
+            tokio_tungstenite::connect_async_with_config(url(server), Some(config), false)
                 .await
                 .map_err(|e| format!("cannot reach the Freenet node: {e}"))?;
         Ok(Self {
@@ -30,15 +31,16 @@ impl Node {
         })
     }
 
-    /// `host` is a name or address with a port.
+    /// `server` is an address such as `http://127.0.0.1:7509`.
     #[cfg(target_family = "wasm")]
-    pub async fn connect(host: &str) -> Result<Self, String> {
+    pub async fn connect(server: &str) -> Result<Self, String> {
         use futures::{channel::mpsc, StreamExt};
-        let socket = web_sys::WebSocket::new(&url(host))
+        use web_sys::wasm_bindgen::{closure::Closure, JsCast};
+        let socket = web_sys::WebSocket::new(&url(server))
             .map_err(|e| format!("cannot reach the Freenet node: {e:?}"))?;
         let (answer, answers) = mpsc::unbounded();
         let (opened, mut open) = mpsc::unbounded::<Result<(), String>>();
-        let (failed, broken) = (opened.clone(), answer.clone());
+        let (failed, broken, refused) = (opened.clone(), answer.clone(), opened.clone());
         let api = WebApi::start(
             socket.clone(),
             move |result| drop(answer.unbounded_send(result)),
@@ -48,8 +50,10 @@ impl Node {
             },
             move || drop(opened.unbounded_send(Ok(()))),
         );
-        // The library's handler fails on the errors that browsers send. A close follows each.
-        socket.set_onerror(None);
+        // The library's own handler fails on the errors that browsers send.
+        let failed = move || drop(refused.unbounded_send(Err("the connection failed".into())));
+        let failed = Closure::once_into_js(failed);
+        socket.set_onerror(Some(failed.unchecked_ref()));
         open.next().await.unwrap_or(Err("no answer".into()))?;
         Ok(Self { api, answers })
     }
@@ -62,6 +66,10 @@ impl Node {
     }
 
     pub async fn receive(&mut self) -> Result<HostResponse, String> {
+        self.next().await.map_err(|e| e.to_string())
+    }
+
+    async fn next(&mut self) -> Answer {
         #[cfg(not(target_family = "wasm"))]
         let answer: Answer = self.api.recv().await;
         #[cfg(target_family = "wasm")]
@@ -70,7 +78,7 @@ impl Node {
             let closed = || Err("the connection is closed".to_string().into());
             self.answers.next().await.unwrap_or_else(closed)
         };
-        answer.map_err(|e| e.to_string())
+        answer
     }
 
     /// Asks for the contents of a box.
@@ -87,8 +95,16 @@ impl Node {
     /// The next box that arrives. `None` if Freenet cannot find it.
     pub async fn answer(&mut self) -> Result<(ContractInstanceId, Option<Vec<u8>>), String> {
         loop {
-            let HostResponse::ContractResponse(answer) = self.receive().await? else {
-                continue;
+            let answer = match self.next().await {
+                Ok(HostResponse::ContractResponse(answer)) => answer,
+                Ok(_) => continue,
+                Err(e) => match e.kind() {
+                    ErrorKind::RequestError(RequestError::ContractError(ContractError::Get {
+                        key,
+                        ..
+                    })) => return Ok((*key.id(), None)),
+                    _ => return Err(e.to_string()),
+                },
             };
             match answer {
                 ContractResponse::GetResponse { key, state, .. } => {
@@ -121,6 +137,7 @@ pub fn read<T: DeserializeOwned>(contents: &[u8]) -> Result<T, String> {
 }
 
 /// `native` is the encoding that this library speaks.
-fn url(host: &str) -> String {
-    format!("ws://{host}/v1/contract/command?encodingProtocol=native")
+fn url(server: &str) -> String {
+    let server = server.replacen("http", "ws", 1);
+    format!("{server}/v1/contract/command?encodingProtocol=native")
 }

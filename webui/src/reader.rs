@@ -82,8 +82,8 @@ async fn read_until_lost(
     wanted: &mut UnboundedReceiver<Want>,
     mut shown: Shown,
 ) -> Result<std::convert::Infallible, String> {
-    let host = crate::window().location().host().unwrap_or_default();
-    let mut node = Node::connect(&host).await?;
+    let server = crate::window().location().origin().unwrap_or_default();
+    let mut node = Node::connect(&server).await?;
     shown.lost.set(false);
     let front = *board.front_page().id();
     let mut asked = HashMap::new();
@@ -131,7 +131,7 @@ async fn read_until_lost(
         };
         if address == front {
             shown.front.set(match contents.as_deref().and_then(read) {
-                Some(ModeState::Index(index)) => Lookup::Found(front_page(&index)),
+                Some(ModeState::Index(index)) => Lookup::Found(front_page(&index, crate::now())),
                 _ => Lookup::Missing,
             });
         } else if let Some(thread) = asked.get(&address) {

@@ -1,6 +1,6 @@
 //! What a client must know about a board to find its boxes.
 
-use freechan_common::IssuerCert;
+use freechan_common::{v2::pack, IssuerCert};
 use freechan_index::IndexParams;
 use freechan_thread_shard::ThreadShardParams;
 use freenet_stdlib::prelude::{ContractKey, Parameters};
@@ -57,14 +57,7 @@ impl Board {
     }
 }
 
-/// How settings and contents are written.
-pub fn cbor(value: &impl Serialize) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    ciborium::into_writer(value, &mut bytes).expect("writing to memory cannot fail");
-    bytes
-}
-
 fn address(code: &str, params: &impl Serialize) -> ContractKey {
-    ContractKey::from_params(code, Parameters::from(cbor(params)))
+    ContractKey::from_params(code, Parameters::from(pack(params)))
         .expect("the hash of a program is base58")
 }

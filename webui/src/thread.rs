@@ -4,6 +4,9 @@ use crate::{hover::PostLink, image::Image, Go, Heading, Note, Tags, Time, Web};
 use dioxus::prelude::*;
 use freechan_client::{hex, short, Body, Piece, Route, TextLine, ThreadPage};
 
+/// A longer post is folded.
+const LINES: usize = 40;
+
 /// `wanted` is the start of the ID of the post that the link named.
 #[component]
 pub fn Thread(page: ThreadPage, wanted: Option<[u8; 8]>) -> Element {
@@ -11,11 +14,7 @@ pub fn Thread(page: ThreadPage, wanted: Option<[u8; 8]>) -> Element {
         .and_then(|wanted| page.find(&wanted))
         .map(|post| post.at);
     let missing = wanted.is_some() && found.is_none();
-    let title = if page.title.is_empty() {
-        "Hidden thread".into()
-    } else {
-        page.title
-    };
+    let title = page.title.unwrap_or("Hidden thread".into());
     rsx! {
         Heading { text: title }
         p { class: "meta", Tags { tags: page.tags } }
@@ -37,6 +36,8 @@ pub fn Post(
     #[props(default)] wanted: bool,
     #[props(default)] preview: bool,
 ) -> Element {
+    let mut whole = use_signal(|| false);
+    let lines = if whole() { usize::MAX } else { LINES };
     // An ID may be on the page only once.
     let id = (!preview).then(|| hex(&post.at.post_id[..8]));
     rsx! {
@@ -59,8 +60,11 @@ pub fn Post(
                         Image { media, grows: true }
                     }
                     div { class: "text",
-                        for line in text {
+                        for line in text.iter().take(lines).cloned() {
                             Line { line }
+                        }
+                        if text.len() > lines {
+                            button { onclick: move |_| whole.set(true), "Show all {text.len()} lines" }
                         }
                     }
                 },

@@ -25,7 +25,9 @@
 }
 * { box-sizing: border-box; margin: 0; }
 body { font: 15px/1.45 sans-serif; color: var(--text); background: var(--page); overflow-wrap: anywhere; }
-a { color: var(--pink); text-decoration: none; }
+/* `isolate`: no text before a link can turn its letters around. */
+a { color: var(--pink); text-decoration: none; unicode-bidi: isolate; }
+button { font: inherit; color: var(--pink); background: none; border: 0; padding: 0; cursor: pointer; }
 a:hover { text-decoration: underline; }
 a.plain { color: inherit; }
 header { display: flex; justify-content: space-between; align-items: center; padding: 8px; }

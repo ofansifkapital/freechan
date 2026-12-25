@@ -12,7 +12,8 @@ use wasm_bindgen::{closure::Closure, JsCast, JsValue};
 pub fn follow(shown: Shown, reader: Coroutine<Want>, hover: Hover) -> Signal<Option<Route>> {
     let mut route = use_signal(current);
     let mut arrived = use_signal(|| true);
-    let mut front_place = use_signal(|| 0.0);
+    // The page of the front page that was left, and the place on it.
+    let mut left = use_signal(|| (1, 0.0));
 
     use_hook(|| {
         // The browser would move the page before the new one is there.
@@ -24,8 +25,8 @@ pub fn follow(shown: Shown, reader: Coroutine<Want>, hover: Hover) -> Signal<Opt
             reader.send(Want::Page(route));
         }
         listen("hashchange", move |_| {
-            if matches!(&*route.peek(), Some(Route::Front { .. })) {
-                front_place.set(window().scroll_y().unwrap_or_default());
+            if let Some(Route::Front { page }) = &*route.peek() {
+                left.set((*page, window().scroll_y().unwrap_or_default()));
             }
             tell_wrapper();
             let next = current();
@@ -49,37 +50,39 @@ pub fn follow(shown: Shown, reader: Coroutine<Want>, hover: Hover) -> Signal<Opt
                 && get("__freenet_shell__") == Some(JsValue::TRUE)
                 && get("type") == Some("hash".into());
             if let Some(hash) = get("hash").filter(|_| from_wrapper) {
+                // The wrapper has its entry in the history already.
                 let _ = window()
                     .location()
-                    .set_hash(&hash.as_string().unwrap_or_default());
+                    .replace(&hash.as_string().unwrap_or_default());
             }
         });
     });
 
     // Once the page is there, go to the right place on it.
     use_effect(move || {
-        let place = match &*route.read() {
-            Some(Route::Front { .. }) => {
-                matches!(&*shown.front.read(), Lookup::Found(_)).then_some(None)
+        let (post, down) = match &*route.read() {
+            Some(Route::Front { page }) if matches!(&*shown.front.read(), Lookup::Found(_)) => {
+                let (left, place) = *left.peek();
+                (None, if left == *page { place } else { 0.0 })
             }
-            Some(Route::Thread { thread, post }) => {
-                let threads = shown.threads.read();
-                matches!(threads.get(thread), Some(Lookup::Found(_))).then_some(Some(*post))
+            Some(Route::Thread { thread, post })
+                if matches!(shown.threads.read().get(thread), Some(Lookup::Found(_))) =>
+            {
+                (*post, 0.0)
             }
-            None => None,
+            _ => return,
         };
-        let Some(place) = place.filter(|_| *arrived.peek()) else {
+        if !*arrived.peek() {
             return;
-        };
+        }
         arrived.set(false);
-        let post = place.flatten().and_then(|post| {
-            let document = window().document()?;
-            document.get_element_by_id(&hex(&post))
-        });
-        match (place, post) {
-            (_, Some(post)) => post.scroll_into_view(),
-            (None, _) => window().scroll_to_with_x_and_y(0.0, *front_place.peek()),
-            _ => window().scroll_to_with_x_and_y(0.0, 0.0),
+        let document = window().document();
+        match document
+            .zip(post)
+            .and_then(|(d, post)| d.get_element_by_id(&hex(&post)))
+        {
+            Some(post) => post.scroll_into_view(),
+            None => window().scroll_to_with_x_and_y(0.0, down),
         }
     });
     route

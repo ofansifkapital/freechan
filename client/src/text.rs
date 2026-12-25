@@ -1,7 +1,7 @@
 //! The text of a post, taken apart into what a page shows. Only addresses that start with
 //! `http://` or `https://` become links, so a link can never run a program.
 
-use crate::route::hex;
+use crate::route::starts_with;
 use freechan_common::v2::PostRef;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -54,18 +54,23 @@ fn read_line(line: &str, known: &[PostRef]) -> TextLine {
     }
 }
 
+/// Ends an address: quotes, and what would turn around the text after it.
+const STOP: &str = "<>\"\u{61c}\u{200e}\u{200f}\u{202a}\u{202b}\u{202c}\u{202d}\u{202e}\u{2066}\u{2067}\u{2068}\u{2069}";
+
 /// An address at the start of the text, without the punctuation of the sentence around it.
 fn web(text: &str) -> Option<(Piece, usize)> {
     let scheme = ["https://", "http://"]
         .into_iter()
         .find(|s| text.starts_with(s))?;
-    let end = text.find(|c: char| c.is_whitespace() || "<>\"".contains(c));
+    let end = text.find(|c: char| c.is_whitespace() || c.is_control() || STOP.contains(c));
     let mut address = &text[..end.unwrap_or(text.len())];
+    let count = |c| address.matches(c).count();
+    let (opened, mut closed) = (count('('), count(')'));
     while let Some(last) = address.chars().last() {
-        let count = |c| address.matches(c).count();
-        let extra = ".,;:!?'".contains(last) || (last == ')' && count(')') > count('('));
-        if !extra {
-            break;
+        match last {
+            ')' if closed > opened => closed -= 1,
+            '.' | ',' | ';' | ':' | '!' | '?' | '\'' => {}
+            _ => break,
         }
         address = &address[..address.len() - last.len_utf8()];
     }
@@ -79,7 +84,7 @@ fn post(text: &str, known: &[PostRef]) -> Option<(Piece, usize)> {
     if id.len() < 8 {
         return None;
     }
-    let meant = known.iter().find(|p| hex(&p.post_id).starts_with(id))?;
+    let meant = known.iter().find(|p| starts_with(&p.post_id, id))?;
     let shown = &text[..2 + id.len()];
     Some((Piece::Post(shown.into(), *meant), shown.len()))
 }

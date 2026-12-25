@@ -82,9 +82,15 @@ test("the pages of the front page show every thread once", async ({ app }) => {
     if (number > 1) await app.locator(".pages").getByTitle(`page ${number}`).click();
     await expect(app.locator("article")).toHaveCount(count);
     await expect(app.locator('.pages [aria-current="page"]')).toHaveAttribute("title", `page ${number}`);
+    await expect(app.locator("h1")).toBeInViewport();
     for (const link of await app.locator("h2 a").all()) seen.add((await link.getAttribute("href"))!);
   }
   expect(seen.size).toBe(90);
+  // The front page forgets the place on another of its pages.
+  await app.locator("article").last().locator("h2 a").click();
+  await app.getByRole("link", { name: "front page" }).click();
+  await expect(app.locator("article")).toHaveCount(40);
+  await expect(app.locator("h1")).toBeInViewport();
 });
 
 test("a link to a post that is gone says so, and shows the thread", async ({ page, app }) => {
@@ -94,10 +100,57 @@ test("a link to a post that is gone says so, and shows the thread", async ({ pag
   await expect(app.locator("article.post")).toHaveCount(8);
 });
 
+test("the same link works again after scrolling away", async ({ app }) => {
+  await app.locator("article").nth(4).locator("h2 a").click();
+  const link = app.locator("main article.post").nth(3).locator(".text a");
+  const wanted = app.locator("article.wanted .author");
+  for (let time = 0; time < 2; time++) {
+    await link.click();
+    await expect(wanted).toBeInViewport();
+    await link.scrollIntoViewIfNeeded();
+    await expect(wanted).not.toBeInViewport();
+  }
+});
+
+test("a new address in the address bar is one step in the history", async ({ page, app }) => {
+  await app.getByRole("link", { name: novels }).first().click();
+  await expect(app.locator("h1")).toHaveText(novels);
+  await page.goto(`${url}#/nothing`);
+  await expect(app.locator("h1")).toHaveText("There is no such page");
+  await page.goBack();
+  await expect(app.locator("h1")).toHaveText(novels);
+  await page.goBack();
+  await expect(app.locator("article")).toHaveCount(40);
+});
+
+test("very long posts are folded", async ({ app }) => {
+  await app.locator("article").nth(8).locator("h2 a").click();
+  const post = app.locator("article.post").nth(1);
+  const height = async () => (await post.boundingBox())!.height;
+  expect(await height()).toBeLessThan(1200);
+  await post.getByRole("button", { name: "Show all 16000 lines" }).click();
+  await expect.poll(height).toBeGreaterThan(100_000);
+});
+
+test("a refused connection is reported", async ({ page, app }) => {
+  // The wrapper allows 32 connections, and only says "error" about the next.
+  await page.addInitScript(() => {
+    if (window === window.top) return;
+    const url = `ws://${location.host}/v1/contract/command?encodingProtocol=native`;
+    for (let id = 0; id < 32; id++) {
+      window.parent.postMessage({ __freenet_ws__: true, type: "open", id: `x${id}`, url }, "*");
+    }
+  });
+  await page.reload();
+  await expect(app.getByRole("status")).toContainText("No connection to Freenet");
+});
+
 test("a link to nothing says so", async ({ page, app }) => {
   await expect(app.locator("article").first()).toBeVisible();
   await page.goto(`${url}#/nothing`);
   await expect(app.locator("h1")).toHaveText("There is no such page");
+  await page.goto(`${url}#/page/50`);
+  await expect(app.getByText("There is no page 50.")).toBeVisible();
   await page.goto(`${url}#/p/${"0".repeat(64)}`);
   await expect(app.locator("h1")).toHaveText("Thread not found", { timeout: 50_000 });
 });
