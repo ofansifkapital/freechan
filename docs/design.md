@@ -70,7 +70,8 @@ post was written before or after a ban or a closing:
   first post, because the thread hangs on it. A ban names no thread, so the same record is
   valid in all of them. Today someone has to deliver it to each thread.
 - Closing a thread names the replies that stay. Votes go on.
-- A full thread keeps its oldest replies.
+- A full thread keeps the replies with the oldest dates. With false dates, someone can push
+  out newer replies for good. The limit for each member keeps that to 100 a key.
 - Hiding a post adds a signed record. The post stays, and clients do not show it.
 - For votes, the newest from each member about each target counts.
 
@@ -86,6 +87,7 @@ names can even be removed.
 | --- | --- |
 | Text of a post | 16 KiB |
 | Posts in a thread | 500, the first included |
+| Replies by one member in a thread | 100 |
 | Quotes by one member in a thread | 32 |
 | A tag | 32 bytes |
 | Image | 4 MiB |

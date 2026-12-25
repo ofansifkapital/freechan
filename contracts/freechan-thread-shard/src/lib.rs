@@ -19,6 +19,8 @@ type Id = [u8; 32];
 
 /// Posts in a thread, the first included.
 pub const MAX_POSTS: usize = 500;
+/// Limits how many replies of others one member can push out with false dates.
+pub const MAX_REPLIES_PER_AUTHOR: usize = 100;
 /// Limits how much one member can add to a thread through quotes.
 pub const MAX_QUOTES_PER_AUTHOR: usize = 32;
 
@@ -190,6 +192,15 @@ impl ThreadShardState {
         self.votes.retain(|_, v| !bans.contains_key(&v.voter));
         if let Some(c) = &self.closed {
             self.replies.retain(|id, _| c.kept.contains(id));
+        }
+        let replies = self.replies.iter();
+        for id in over_limit(
+            replies
+                .map(|(id, p)| (p.body.author, p.body.timestamp, *id))
+                .collect(),
+            MAX_REPLIES_PER_AUTHOR,
+        ) {
+            self.replies.remove(&id);
         }
         let replies = self.replies.iter();
         for id in over_limit(

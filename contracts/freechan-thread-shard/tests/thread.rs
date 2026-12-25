@@ -688,13 +688,22 @@ fn a_vote_needs_its_post() {
 
 // ─── Limits ──────────────────────────────────────────────────────────
 
+/// Files replies without sending each one, which would be slow.
+fn fill(s: &mut Shard, by: &SigningKey, count: usize, timestamp: i64) {
+    for i in 0..count {
+        let r = post(by, &format!("filler {i}"), timestamp);
+        s.replies.insert(r.post_id(), r);
+    }
+}
+
 #[test]
 fn a_full_thread_keeps_its_oldest_replies() {
     let (p, mut s, _) = thread();
-    for i in s.replies.len()..MAX_POSTS - 2 {
-        let r = post(&bob(), &format!("filler {i}"), 200);
-        s.replies.insert(r.post_id(), r);
+    for i in 0..4 {
+        fill(&mut s, &key(20 + i), MAX_REPLIES_PER_AUTHOR, 200);
     }
+    let room = MAX_POSTS - 2 - s.replies.len();
+    fill(&mut s, &key(24), room, 200);
     let last = |by: &SigningKey, ts| {
         let full = send(&p, &s, DeltaPayload::Post(post(by, "last", ts)));
         assert_eq!(full.replies.len(), MAX_POSTS - 1);
@@ -710,6 +719,34 @@ fn a_full_thread_keeps_its_oldest_replies() {
     let mut over = early.clone();
     over.replies.extend(late.replies);
     assert!(!accepts(&p, &over));
+}
+
+#[test]
+fn a_member_adds_only_so_many_replies() {
+    let (p, mut s, _) = thread();
+    fill(&mut s, &carol(), MAX_REPLIES_PER_AUTHOR - 1, 200);
+    let last = |ts| send(&p, &s, DeltaPayload::Post(post(&carol(), "last", ts)));
+    let (early, late) = (last(300), last(301));
+    assert_eq!(early.replies.len(), MAX_REPLIES_PER_AUTHOR + 1);
+    assert!(exchange(&p, &early, &late) == early);
+}
+
+/// Someone with one key sends as many replies as fit, all with a false old date.
+#[test]
+fn one_member_cannot_wipe_a_thread() {
+    let (p, s, _) = thread();
+    let mut flood = s.clone();
+    fill(&mut flood, &key(67), MAX_POSTS - 2, 1);
+    let mut busy = s.clone();
+    for i in 0..3 {
+        fill(&mut busy, &key(20 + i), MAX_REPLIES_PER_AUTHOR, 200);
+    }
+    let after = merge(&p, &busy, &flood);
+    assert!(busy.replies.keys().all(|id| after.replies.contains_key(id)));
+    assert_eq!(
+        after.replies.len(),
+        busy.replies.len() + MAX_REPLIES_PER_AUTHOR
+    );
 }
 
 #[test]
