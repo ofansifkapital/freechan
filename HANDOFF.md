@@ -310,6 +310,20 @@ If time runs out, 15, 16 and 17 can follow the launch, but only once 10 works.
 
 ## Decided by the user
 
+For session 6 (25 December):
+
+- Every member has a name, because names make the board human. It is worked out from the key,
+  and four characters of the key always follow it: `cthuulkhan-7f3a`.
+- The generator becomes much richer, in the same Turko-Mongol and Lovecraftian flavour. Working
+  out a name is slow on purpose, so that nobody can hunt for a key with someone else's name.
+  After the trial starts, a change to it would rename everyone.
+- The names contract goes: such a name needs no record. Every key can vote.
+- Logging in and keeping a safe copy work like "Import ID" and "Export ID" in River. For now,
+  closing the tab logs out; session 15 changes that.
+- While the user is away: session 6, and after it, on a branch of its own, the part of session
+  7 that is decided: the front page's contract refuses forged copies, false notes, and notes of
+  banned members. Attachments and the look of posting wait for the user.
+
 In session 5:
 
 - Go on with Dioxus.
