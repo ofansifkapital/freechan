@@ -2,7 +2,7 @@
 
 use crate::{hover::PostLink, image::Image, Go, Heading, Note, Tags, Time, Web};
 use dioxus::prelude::*;
-use freechan_client::{hex, short, Body, Piece, Route, TextLine, ThreadPage};
+use freechan_client::{hex, name, short, Body, Id, Piece, Route, TextLine, ThreadPage};
 
 /// A longer post is folded.
 const LINES: usize = 40;
@@ -45,9 +45,7 @@ pub fn Post(
             id,
             class: if wanted { "post wanted" } else { "post" },
             p { class: "meta",
-                span { class: "author", style: "background: {color(&post.author)}",
-                    "anon_{short(&post.author)}"
-                }
+                Author { member: post.author }
                 " "
                 Go { to: Route::to_post(&post.at), "#{short(&post.at.post_id)}" }
                 " "
@@ -101,8 +99,15 @@ fn Line(line: TextLine) -> Element {
     }
 }
 
+#[component]
+pub fn Author(member: Id) -> Element {
+    rsx! {
+        span { class: "author", style: "background: {color(&member)}", "{name(&member)}" }
+    }
+}
+
 /// A light color for each member, so that dark text on it can always be read.
-fn color(author: &[u8; 32]) -> String {
+fn color(author: &Id) -> String {
     let light = |c: u8| 160 + c as u16 * 95 / 255;
     let [r, g, b] = [author[0], author[1], author[2]].map(light);
     format!("rgb({r} {g} {b})")

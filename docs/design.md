@@ -35,8 +35,21 @@ All signatures are Ed25519.
 
 Quotes carry the credential too. Notes do not yet.
 
-The admin key also signs tags, bans, hidden posts and closed threads. Because the certificate is in the settings, replacing the issuer key gives every
-box a new address.
+The admin key also signs tags, bans, hidden posts and closed threads. Because the
+certificate is in the settings, replacing the issuer key gives every box a new address.
+
+A **SkeletonKey** is the member key with its credential, as a text. "Export ID" gives it, and
+"Import ID" takes it. The webUI keeps it in the memory of the tab and nowhere else.
+
+## Names
+
+A member's name is worked out from their public key, so no box holds it: a word, then four
+characters, as in `skazothoth-d4a9`. There are about 27 million words, so two members can
+get the same one, and the four characters tell them apart.
+
+Both come out of a slow hash (Argon2id, 1 MiB, two passes; 2 ms in a browser). Trying keys
+until one has a given word takes hours, and until the four characters fit too, decades of one
+processor's work. **Any change to `client/src/name.rs` renames everyone.**
 
 ## IDs
 
