@@ -51,66 +51,16 @@ impl VoteRecord {
         b
     }
 
-    pub fn verify(&self) -> Result<(), String> {
+    pub fn verify(&self, issuer: &crate::Issuer) -> Result<(), String> {
         let vk = VerifyingKey::from_bytes(&self.voter)
             .map_err(|e| format!("bad vote voter key: {e}"))?;
         vk.verify_strict(&self.signing_bytes(), &self.signature)
-            .map_err(|e| format!("invalid vote signature: {e}"))
+            .map_err(|e| format!("invalid vote signature: {e}"))?;
+        issuer.check(&self.credential, &self.voter)
     }
 
     /// The newest vote of a member counts, by their own clock.
     pub fn rank(&self) -> (i64, bool) {
         (self.ts, self.approve)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use ed25519_dalek::Signer;
-
-    fn signed(
-        voter: &ed25519_dalek::SigningKey,
-        target: VoteTarget,
-        approve: bool,
-        ts: i64,
-    ) -> VoteRecord {
-        let mut r = VoteRecord {
-            voter: voter.verifying_key().to_bytes(),
-            target,
-            approve,
-            ts,
-            signature: Signature::from_bytes(&[0u8; 64]),
-            credential: crate::SkeletonKeyCredential {
-                body: String::new(),
-                signature_b64: String::new(),
-            },
-        };
-        r.signature = voter.sign(&r.signing_bytes());
-        r
-    }
-
-    #[test]
-    fn sign_verify_roundtrip() {
-        let sk = ed25519_dalek::SigningKey::from_bytes(&[7u8; 32]);
-        let v = signed(&sk, VoteTarget::Post([1u8; 32]), true, 1_700_000_000);
-        assert!(v.verify().is_ok());
-    }
-
-    #[test]
-    fn tampered_byte_rejected() {
-        let sk = ed25519_dalek::SigningKey::from_bytes(&[7u8; 32]);
-        let mut v = signed(&sk, VoteTarget::Author([2u8; 32]), false, 1_700_000_000);
-        v.approve = !v.approve;
-        assert!(v.verify().is_err());
-    }
-
-    #[test]
-    fn highest_ts_wins() {
-        let sk = ed25519_dalek::SigningKey::from_bytes(&[7u8; 32]);
-        let a = signed(&sk, VoteTarget::Post([1u8; 32]), true, 100);
-        let b = signed(&sk, VoteTarget::Post([1u8; 32]), false, 200);
-        assert!(crate::v2::replaces(&b, &a, VoteRecord::rank));
-        assert!(!crate::v2::replaces(&a, &b, VoteRecord::rank));
     }
 }

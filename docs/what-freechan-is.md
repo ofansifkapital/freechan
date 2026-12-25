@@ -52,9 +52,8 @@ Today's code differs from this document in the ways below. Whoever builds one of
 removes it from the list in the same branch. When the list is empty, this section goes
 too.
 
-- A ban is not complete. It works in each thread that it was delivered to. In other threads
-  a banned member can still post and vote, and their notes stay on the front page, on tag
-  pages and in their profile.
+- A ban is not complete. Threads, the front page, tag pages and profiles obey it, but each
+  only once it was delivered there. In other threads a banned member can still post and vote.
 - The website design allows posting. It has to become read-only, in plain HTML that works
   without JavaScript.
 - Keys are made in advance, secret part included. We want the member's own browser to make

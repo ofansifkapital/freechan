@@ -2,9 +2,7 @@
 
 use ed25519_dalek::Signature;
 use freechan_client::*;
-use freechan_common::v2::{
-    CloseRecord, PostRef, PostV2, QuoteAttestation, SigningBodyV2, TombstoneRecordV2,
-};
+use freechan_common::v2::{CloseRecord, PostRef, PostV2, SigningBodyV2, TombstoneRecordV2};
 use freechan_common::SkeletonKeyCredential;
 use freechan_thread_shard::ThreadShardState;
 
@@ -65,7 +63,7 @@ fn hide(thread: &mut ThreadShardState, post: u8) {
         reason: "spam".into(),
         signature: nobody(),
     };
-    thread.tombstones.insert([post; 32], record);
+    thread.moderation.hidden.insert([post; 32], record);
 }
 
 fn quoted_by(page: &ThreadPage, place: usize) -> Vec<PostRef> {
@@ -84,16 +82,9 @@ fn posts_come_by_date_after_the_first_one() {
 #[test]
 fn a_post_lists_the_posts_that_quote_it() {
     let mut thread = thread();
-    let quote = QuoteAttestation {
-        source_post_id: [9; 32],
-        source_thread_id: [8; 32],
-        target_post_id: [3; 32],
-        author: [7; 32],
-        timestamp: 35,
-        signature: nobody(),
-        credential: credential(),
-    };
-    thread.quotes.insert(([3; 32], [9; 32], [7; 32]), quote);
+    let mut quoting = post(">>03030303", 35, None, &[at(1, 3)]);
+    quoting.body.thread_id = Some([8; 32]);
+    thread.quotes.insert([9; 32], quoting.note());
     let page = thread_page([1; 32], &thread).unwrap();
     assert_eq!(quoted_by(&page, 0), [at(1, 4)]);
     assert_eq!(quoted_by(&page, 1), [at(8, 9), at(1, 4)]);
@@ -223,23 +214,6 @@ fn text_becomes_quotes_and_links() {
         read("https://a.org/\"><script>")[0].pieces[0],
         web("https://a.org/")
     );
-}
-
-#[test]
-fn nobody_can_make_a_post_quote_another_in_its_own_thread() {
-    let mut thread = thread();
-    let quote = QuoteAttestation {
-        source_post_id: [2; 32],
-        source_thread_id: [1; 32],
-        target_post_id: [3; 32],
-        author: [9; 32],
-        timestamp: 35,
-        signature: nobody(),
-        credential: credential(),
-    };
-    thread.quotes.insert(([3; 32], [2; 32], [9; 32]), quote);
-    let page = thread_page([1; 32], &thread).unwrap();
-    assert_eq!(quoted_by(&page, 1), [at(1, 4)]);
 }
 
 /// Each member may send 100 posts of 16 KB. Before, one such post took over a second.

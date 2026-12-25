@@ -2,6 +2,7 @@
 
 use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
+use std::{cell::RefCell, collections::BTreeMap};
 
 pub mod v2;
 
@@ -24,6 +25,43 @@ pub struct IssuerCert {
     pub signature_b64: String,
 }
 
+/// Checks credentials. It remembers those it has checked, because a member has one for all
+/// their posts, and a signature takes long to check.
+pub struct Issuer {
+    key: VerifyingKey,
+    admitted: RefCell<BTreeMap<[u8; 32], SkeletonKeyCredential>>,
+}
+
+impl Issuer {
+    /// Checks that the issuer admitted this member.
+    pub fn check(
+        &self,
+        credential: &SkeletonKeyCredential,
+        member: &[u8; 32],
+    ) -> Result<(), String> {
+        if self.admitted.borrow().get(member) == Some(credential) {
+            return Ok(());
+        }
+        credential.verify(&self.key, member)?;
+        let mut admitted = self.admitted.borrow_mut();
+        admitted.insert(*member, credential.clone());
+        Ok(())
+    }
+}
+
+/// The admin and the issuer, from the settings of a box.
+pub fn authorities(
+    admin: &[u8; 32],
+    issuer: &IssuerCert,
+) -> Result<(VerifyingKey, Issuer), String> {
+    let admin = VerifyingKey::from_bytes(admin).map_err(|e| format!("bad admin key: {e}"))?;
+    let issuer = Issuer {
+        key: issuer.verify(&admin)?,
+        admitted: RefCell::default(),
+    };
+    Ok((admin, issuer))
+}
+
 impl SkeletonKeyCredential {
     pub fn author_bytes(&self) -> Option<[u8; 32]> {
         let author = self.body.lines().find_map(|l| l.strip_prefix("Author: "))?;
@@ -31,8 +69,7 @@ impl SkeletonKeyCredential {
         bytes.try_into().ok()
     }
 
-    /// Checks that the issuer admitted this member.
-    pub fn verify(&self, issuer: &VerifyingKey, member: &[u8; 32]) -> Result<(), String> {
+    fn verify(&self, issuer: &VerifyingKey, member: &[u8; 32]) -> Result<(), String> {
         issuer
             .verify_strict(
                 self.body.as_bytes(),
@@ -54,7 +91,7 @@ impl IssuerCert {
     }
 
     /// Checks that the admin certified the issuer, and returns the key of the issuer.
-    pub fn verify(&self, admin: &VerifyingKey) -> Result<VerifyingKey, String> {
+    fn verify(&self, admin: &VerifyingKey) -> Result<VerifyingKey, String> {
         admin
             .verify_strict(
                 self.body.as_bytes(),

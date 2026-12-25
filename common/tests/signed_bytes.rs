@@ -46,8 +46,14 @@ fn post() {
         post_refs: vec![],
         ..full.clone()
     };
-    assert_eq!(hash(full.signing_bytes()), "3aa1f52d496581ac");
-    assert_eq!(hash(plain.signing_bytes()), "9b880fe3e09606e2");
+    let long = SigningBodyV2 {
+        content: "x".repeat(300),
+        ..plain.clone()
+    };
+    assert_eq!(
+        [full, plain, long].map(|p| hash(p.signing_bytes())),
+        ["c9ab10cbc11727c3", "831b321b0561a084", "fc6d74b25fc8f21e"]
+    );
 }
 
 #[test]
@@ -67,20 +73,6 @@ fn vote() {
 }
 
 #[test]
-fn quote() {
-    let quote = QuoteAttestation {
-        source_post_id: [1; 32],
-        source_thread_id: [2; 32],
-        target_post_id: [3; 32],
-        author: [4; 32],
-        timestamp: 5,
-        signature: unsigned(),
-        credential: no_credential(),
-    };
-    assert_eq!(hash(quote.signing_bytes()), "631bcbd9a258a349");
-}
-
-#[test]
 fn what_the_admin_signs() {
     let ban = BanRecord {
         author: [1; 32],
@@ -96,49 +88,16 @@ fn what_the_admin_signs() {
         signature: unsigned(),
     };
     assert_eq!(hash(hidden.signing_bytes()), "d8312952e11befdb");
-    let notice = TombstoneNotice {
-        post_id: [1; 32],
-        thread_id: [2; 32],
-        reason: "reason".into(),
-        signature: unsigned(),
-    };
-    assert_eq!(hash(notice.signing_bytes()), "d76b90a59228c1bb");
     let close = CloseRecord {
         kept: [[1; 32], [2; 32]].into(),
         timestamp: 3,
         signature: unsigned(),
     };
     assert_eq!(hash(close.signing_bytes(&[4; 32])), "508d0b8650ae5313");
-}
-
-#[test]
-fn notes() {
-    let mut thread = RegisterThread {
-        thread_id: [1; 32],
-        title: "title".into(),
-        tags: vec!["a".into(), "b".into()],
-        excerpt: "excerpt".into(),
-        thumb: Some([2; 32]),
-        thumb_hash: Some([3; 32]),
-        author: [4; 32],
-        ts: 5,
+    let tags = TagList {
+        tags: ["a".into(), "b".into()].into(),
+        timestamp: 3,
         signature: unsigned(),
     };
-    assert_eq!(hash(thread.signing_bytes()), "210a3029cd597aed");
-    thread.thumb_hash = None;
-    assert_eq!(hash(thread.signing_bytes()), "7218f8ba7a8c7244");
-    thread.thumb = None;
-    assert_eq!(hash(thread.signing_bytes()), "38eef9cdf27ec006");
-    let mut note = PostNotice {
-        thread_id: [1; 32],
-        reply_post_id: [2; 32],
-        author: [3; 32],
-        ts: 4,
-        action: NoticeAction::Op,
-        preview: "preview".into(),
-        signature: unsigned(),
-    };
-    assert_eq!(hash(note.signing_bytes()), "6308c9c6e1316c70");
-    note.action = NoticeAction::Reply;
-    assert_eq!(hash(note.signing_bytes()), "e921907511de389c");
+    assert_eq!(hash(tags.signing_bytes()), "fdf1a376199f1b9d");
 }

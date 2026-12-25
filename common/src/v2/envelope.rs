@@ -1,79 +1,42 @@
-//! How a change to a thread is packed: a version byte, a tag byte, then CBOR.
+//! How a change to a box is packed: a version byte, a tag byte, then CBOR.
 
 use serde::{Deserialize, Serialize};
 
 pub const ENVELOPE_VERSION: u8 = 1;
 
-/// Never reuse a number. 8 is free.
+/// Never reuse a number once a board is published.
 pub mod tag {
     pub const POST: u8 = 1;
-    pub const QUOTE_ATTESTATION: u8 = 2;
+    pub const NOTE: u8 = 2;
     pub const TOMBSTONE: u8 = 3;
     pub const BAN: u8 = 4;
     pub const CLOSE_THREAD: u8 = 5;
-    pub const REGISTER_THREAD: u8 = 6;
-    pub const POST_NOTICE: u8 = 7;
-    pub const VOTE: u8 = 9;
+    pub const VOTE: u8 = 6;
+    pub const TAGS: u8 = 7;
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum DeltaPayload {
     Post(crate::v2::PostV2),
-    QuoteAttestation(QuoteAttestation),
+    Note(crate::v2::Note),
     Tombstone(crate::v2::TombstoneRecordV2),
     Ban(crate::v2::BanRecord),
     CloseThread(crate::v2::CloseRecord),
-    RegisterThread(crate::v2::RegisterThread),
-    PostNotice(crate::v2::PostNotice),
     Vote(crate::v2::VoteRecord),
+    Tags(crate::v2::TagList),
 }
 
 impl DeltaPayload {
     pub fn tag(&self) -> u8 {
         match self {
             DeltaPayload::Post(_) => tag::POST,
-            DeltaPayload::QuoteAttestation(_) => tag::QUOTE_ATTESTATION,
+            DeltaPayload::Note(_) => tag::NOTE,
             DeltaPayload::Tombstone(_) => tag::TOMBSTONE,
             DeltaPayload::Ban(_) => tag::BAN,
             DeltaPayload::CloseThread(_) => tag::CLOSE_THREAD,
-            DeltaPayload::RegisterThread(_) => tag::REGISTER_THREAD,
-            DeltaPayload::PostNotice(_) => tag::POST_NOTICE,
             DeltaPayload::Vote(_) => tag::VOTE,
+            DeltaPayload::Tags(_) => tag::TAGS,
         }
-    }
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-/// "My post quotes yours", kept in the thread of the quoted post.
-pub struct QuoteAttestation {
-    pub source_post_id: [u8; 32],
-    pub source_thread_id: [u8; 32],
-    pub target_post_id: [u8; 32],
-    pub author: [u8; 32],
-    pub timestamp: i64,
-    pub signature: ed25519_dalek::Signature,
-    pub credential: crate::SkeletonKeyCredential,
-}
-
-impl QuoteAttestation {
-    pub const DOMAIN: &[u8] = b"freechan:quote:v2:";
-
-    pub fn signing_bytes(&self) -> Vec<u8> {
-        let mut b = Vec::with_capacity(16 + 4 * 32 + 8);
-        b.extend_from_slice(Self::DOMAIN);
-        b.extend_from_slice(&self.source_post_id);
-        b.extend_from_slice(&self.source_thread_id);
-        b.extend_from_slice(&self.target_post_id);
-        b.extend_from_slice(&self.author);
-        b.extend_from_slice(&self.timestamp.to_le_bytes());
-        b
-    }
-
-    pub fn verify(&self) -> Result<(), String> {
-        let vk = ed25519_dalek::VerifyingKey::from_bytes(&self.author)
-            .map_err(|e| format!("bad attestation author key: {e}"))?;
-        vk.verify_strict(&self.signing_bytes(), &self.signature)
-            .map_err(|e| format!("invalid attestation signature: {e}"))
     }
 }
 

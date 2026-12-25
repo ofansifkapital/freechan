@@ -1320,9 +1320,10 @@ dependencies = [
 name = "freechan-index"
 version = "0.1.0"
 dependencies = [
- "ciborium",
  "ed25519-dalek",
+ "freechan-client",
  "freechan-common",
+ "freechan-tools",
  "freenet-stdlib",
  "serde",
 ]
@@ -1342,10 +1343,10 @@ dependencies = [
 name = "freechan-thread-shard"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
- "ciborium",
  "ed25519-dalek",
+ "freechan-client",
  "freechan-common",
+ "freechan-tools",
  "freenet-stdlib",
  "serde",
 ]
@@ -1374,10 +1375,9 @@ dependencies = [
 name = "freechan-user-shard"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
- "ciborium",
- "ed25519-dalek",
+ "freechan-client",
  "freechan-common",
+ "freechan-tools",
  "freenet-stdlib",
  "serde",
 ]

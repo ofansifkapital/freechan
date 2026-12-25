@@ -4,7 +4,6 @@
 use dioxus::prelude::*;
 use freechan_client::{front_page, thread_page, Board, FrontPage, Id, Node, Route, ThreadPage};
 use freechan_common::v2::PostRef;
-use freechan_index::ModeState;
 use futures::{
     future::{select, Either},
     StreamExt,
@@ -131,7 +130,7 @@ async fn read_until_lost(
         };
         if address == front {
             shown.front.set(match contents.as_deref().and_then(read) {
-                Some(ModeState::Index(index)) => Lookup::Found(front_page(&index, crate::now())),
+                Some(index) => Lookup::Found(front_page(&index, crate::now())),
                 _ => Lookup::Missing,
             });
         } else if let Some(thread) = asked.get(&address) {

@@ -1,5 +1,6 @@
-//! A post, and how its ID is worked out.
+//! A post, and its note: the signed post without its text.
 
+use crate::{Issuer, SkeletonKeyCredential};
 use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
 
@@ -11,33 +12,15 @@ pub const MAX_TAGS_V2: usize = 8;
 /// In bytes.
 pub const MAX_TAG_LEN: usize = 32;
 pub const MAX_POST_REFS: usize = 10;
+/// How much of the text a note holds, in bytes.
+const MAX_START: usize = 200;
 
-pub const POST_DOMAIN: &[u8] = b"freechan:post:v3:";
+pub const POST_DOMAIN: &[u8] = b"freechan:post:v4:";
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct PostRef {
     pub post_id: [u8; 32],
     pub thread_id: [u8; 32],
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-/// The part of a post that its author signs.
-pub struct SigningBodyV2 {
-    #[serde(default)]
-    /// The thread that a reply belongs to, so that nobody can copy it into another. The first
-    /// post has none, because its own ID becomes the ID of the thread.
-    pub thread_id: Option<[u8; 32]>,
-    pub author: [u8; 32],
-    pub timestamp: i64,
-    pub content: String,
-    #[serde(default)]
-    pub title: Option<String>,
-    #[serde(default)]
-    pub tags: Vec<String>,
-    #[serde(default)]
-    pub media: Option<MediaCommitments>,
-    #[serde(default)]
-    pub post_refs: Vec<PostRef>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,59 +31,120 @@ pub struct MediaCommitments {
     pub image_hash: [u8; 32],
 }
 
-impl SigningBodyV2 {
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct SigningBodyV2 {
+    /// The thread that a reply belongs to, so that nobody can copy it into another. The first
+    /// post has none, because its own ID becomes the ID of the thread.
+    pub thread_id: Option<[u8; 32]>,
+    pub author: [u8; 32],
+    pub timestamp: i64,
+    pub content: String,
+    pub title: Option<String>,
+    pub tags: Vec<String>,
+    pub media: Option<MediaCommitments>,
+    pub post_refs: Vec<PostRef>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+/// The part of a post that its author signs. Everything but the text is in it, so it can prove
+/// without the text who wrote the post, when, in which thread, and which posts it quotes.
+pub struct Head {
+    pub thread_id: Option<[u8; 32]>,
+    pub author: [u8; 32],
+    pub timestamp: i64,
+    pub title: Option<String>,
+    pub tags: Vec<String>,
+    pub media: Option<MediaCommitments>,
+    pub post_refs: Vec<PostRef>,
+    /// The start of the text.
+    pub start: String,
+    /// Hash of the whole text.
+    pub text_hash: [u8; 32],
+}
+
+impl Head {
     /// Exactly these bytes are signed and hashed. Changing them breaks every existing post.
     pub fn signing_bytes(&self) -> Vec<u8> {
-        let mut b = Vec::with_capacity(256 + self.content.len());
-        b.extend_from_slice(POST_DOMAIN);
+        let mut b = POST_DOMAIN.to_vec();
         b.push(self.thread_id.is_some() as u8);
         b.extend_from_slice(self.thread_id.as_ref().map_or(&[], |id| &id[..]));
         b.extend_from_slice(&self.author);
         b.extend_from_slice(&self.timestamp.to_le_bytes());
-        push_len_block(&mut b, self.content.as_bytes());
-        push_name_block(&mut b, self.title.as_deref());
-        push_tags_block(&mut b, &self.tags);
-        match self.media {
-            Some(m) => {
-                b.push(1);
-                b.extend_from_slice(&m.media_key);
-                b.extend_from_slice(&m.image_hash);
-            }
-            None => b.push(0),
+        b.push(self.title.is_some() as u8);
+        push_text(&mut b, self.title.as_deref().unwrap_or_default());
+        b.push(self.tags.len() as u8);
+        for tag in &self.tags {
+            push_text(&mut b, tag);
         }
-        b.push(self.post_refs.len().min(MAX_POST_REFS) as u8);
-        for r in self.post_refs.iter().take(MAX_POST_REFS) {
+        b.push(self.media.is_some() as u8);
+        if let Some(m) = self.media {
+            b.extend_from_slice(&m.media_key);
+            b.extend_from_slice(&m.image_hash);
+        }
+        b.push(self.post_refs.len() as u8);
+        for r in &self.post_refs {
             b.extend_from_slice(&r.post_id);
             b.extend_from_slice(&r.thread_id);
         }
+        push_text(&mut b, &self.start);
+        b.extend_from_slice(&self.text_hash);
         b
     }
 
-    pub fn validate_structure(&self) -> Result<(), String> {
-        if self.content.is_empty() {
-            return Err("empty content".into());
+    fn check(&self) -> Result<(), String> {
+        let first = self.thread_id.is_none();
+        if self.title.is_some() != first || self.tags.is_empty() == first {
+            return Err("only the first post has a title and tags, and it needs both".into());
         }
-        if self.content.len() > MAX_POST_TEXT {
-            return Err(format!("content exceeds {MAX_POST_TEXT} bytes"));
-        }
-        if self.title.is_some() != self.thread_id.is_none() {
-            return Err("the first post has a title, and a reply has none".into());
-        }
-        if let Some(t) = &self.title {
-            if t.len() > MAX_TITLE_V2 {
-                return Err(format!("title exceeds {MAX_TITLE_V2} bytes"));
+        if let Some(title) = &self.title {
+            if title.trim().is_empty() || title.len() > MAX_TITLE_V2 {
+                return Err(format!("a title needs 1 to {MAX_TITLE_V2} bytes"));
             }
         }
         if self.tags.len() > MAX_TAGS_V2 {
             return Err(format!("more than {MAX_TAGS_V2} tags"));
         }
-        if self.tags.iter().any(|t| t.len() > MAX_TAG_LEN) {
-            return Err(format!("tag exceeds {MAX_TAG_LEN} bytes"));
+        if !self.tags.iter().all(|t| valid_tag(t)) {
+            return Err("a tag is not allowed".into());
         }
         if self.post_refs.len() > MAX_POST_REFS {
-            return Err(format!("more than {MAX_POST_REFS} post_refs"));
+            return Err(format!("quotes more than {MAX_POST_REFS} posts"));
+        }
+        if self.start.len() > MAX_START + MORE.len() {
+            return Err("the start of the text is too long".into());
         }
         Ok(())
+    }
+}
+
+/// Small letters without accents, digits, and hyphens.
+pub fn valid_tag(tag: &str) -> bool {
+    let allowed = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-';
+    (1..=MAX_TAG_LEN).contains(&tag.len()) && tag.bytes().all(allowed)
+}
+
+/// At the end of a start that is not the whole text.
+const MORE: &str = " ...";
+
+impl SigningBodyV2 {
+    pub fn head(&self) -> Head {
+        let start = &self.content[..self.content.floor_char_boundary(MAX_START)];
+        let more = if start == self.content { "" } else { MORE };
+        Head {
+            thread_id: self.thread_id,
+            author: self.author,
+            timestamp: self.timestamp,
+            title: self.title.clone(),
+            tags: self.tags.clone(),
+            media: self.media,
+            post_refs: self.post_refs.clone(),
+            start: format!("{start}{more}"),
+            text_hash: *blake3::hash(self.content.as_bytes()).as_bytes(),
+        }
+    }
+
+    pub fn signing_bytes(&self) -> Vec<u8> {
+        self.head().signing_bytes()
     }
 }
 
@@ -108,19 +152,37 @@ impl SigningBodyV2 {
 pub struct PostV2 {
     pub body: SigningBodyV2,
     pub signature: Signature,
-    pub credential: crate::SkeletonKeyCredential,
+    pub credential: SkeletonKeyCredential,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+/// A post without its text, for the front page, tag pages, profiles, and the threads that it
+/// quotes.
+pub struct Note {
+    pub head: Head,
+    pub signature: Signature,
+    pub credential: SkeletonKeyCredential,
 }
 
 impl PostV2 {
-    pub fn post_id(&self) -> [u8; 32] {
-        post_id_from_signing_bytes(&self.body)
+    pub fn note(&self) -> Note {
+        Note {
+            head: self.body.head(),
+            signature: self.signature,
+            credential: self.credential.clone(),
+        }
     }
 
-    pub fn verify_signature(&self) -> Result<(), String> {
-        let vk = VerifyingKey::from_bytes(&self.body.author)
-            .map_err(|e| format!("bad author key: {e}"))?;
-        vk.verify_strict(&self.body.signing_bytes(), &self.signature)
-            .map_err(|e| format!("invalid signature: {e}"))
+    pub fn post_id(&self) -> [u8; 32] {
+        post_id(&self.body.head())
+    }
+
+    /// Checks everything but the place of the post.
+    pub fn verify(&self, issuer: &Issuer) -> Result<(), String> {
+        if self.body.content.is_empty() || self.body.content.len() > MAX_POST_TEXT {
+            return Err(format!("a post needs 1 to {MAX_POST_TEXT} bytes of text"));
+        }
+        self.note().verify(issuer)
     }
 
     pub fn is_op(&self) -> bool {
@@ -128,36 +190,40 @@ impl PostV2 {
     }
 }
 
-pub fn post_id_from_signing_bytes(body: &SigningBodyV2) -> [u8; 32] {
-    let bytes = body.signing_bytes();
-    *blake3::hash(&bytes).as_bytes()
-}
+impl Note {
+    pub fn post_id(&self) -> [u8; 32] {
+        post_id(&self.head)
+    }
 
-/// A thread has the ID of its first post.
-pub fn thread_id_from_op(op_body: &SigningBodyV2) -> [u8; 32] {
-    post_id_from_signing_bytes(op_body)
-}
+    /// A thread has the ID of its first post.
+    pub fn thread_id(&self) -> [u8; 32] {
+        self.head.thread_id.unwrap_or_else(|| self.post_id())
+    }
 
-fn push_len_block(buf: &mut Vec<u8>, bytes: &[u8]) {
-    buf.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
-    buf.extend_from_slice(bytes);
-}
+    pub fn is_op(&self) -> bool {
+        self.head.thread_id.is_none()
+    }
 
-fn push_name_block(buf: &mut Vec<u8>, name: Option<&str>) {
-    match name {
-        Some(n) => {
-            buf.push(1);
-            push_len_block(buf, n.as_bytes());
-        }
-        None => buf.push(0),
+    /// Checks that a member wrote this post, and that it keeps to the limits.
+    pub fn verify(&self, issuer: &Issuer) -> Result<(), String> {
+        self.head.check()?;
+        let author = VerifyingKey::from_bytes(&self.head.author)
+            .map_err(|e| format!("bad author key: {e}"))?;
+        author
+            .verify_strict(&self.head.signing_bytes(), &self.signature)
+            .map_err(|e| format!("invalid signature: {e}"))?;
+        issuer.check(&self.credential, &self.head.author)
     }
 }
 
-fn push_tags_block(buf: &mut Vec<u8>, tags: &[String]) {
-    buf.push(tags.len().min(u8::MAX as usize) as u8);
-    for t in tags {
-        push_len_block(buf, t.as_bytes());
-    }
+fn post_id(head: &Head) -> [u8; 32] {
+    *blake3::hash(&head.signing_bytes()).as_bytes()
+}
+
+/// With its length, so that text cannot move from one field to the next.
+fn push_text(b: &mut Vec<u8>, text: &str) {
+    b.extend_from_slice(&(text.len() as u32).to_le_bytes());
+    b.extend_from_slice(text.as_bytes());
 }
 
 #[cfg(test)]
@@ -170,31 +236,69 @@ mod tests {
             post_id: [0; 32],
             thread_id: [0; 32],
         };
-        let post = |text, title, tags, tag_len, refs| SigningBodyV2 {
-            thread_id: None,
-            author: [0; 32],
-            timestamp: 0,
-            content: "x".repeat(text),
-            title: Some("x".repeat(title)),
-            tags: vec!["x".repeat(tag_len); tags],
-            media: None,
-            post_refs: vec![reference; refs],
+        let head = |title, tags, tag_len, refs| {
+            SigningBodyV2 {
+                thread_id: None,
+                author: [0; 32],
+                timestamp: 0,
+                content: "x".repeat(MAX_POST_TEXT),
+                title: Some("x".repeat(title)),
+                tags: vec!["x".repeat(tag_len); tags],
+                media: None,
+                post_refs: vec![reference; refs],
+            }
+            .head()
         };
-        let valid = |post: SigningBodyV2| post.validate_structure().is_ok();
-        assert!(valid(post(1, 0, 0, 0, 0)));
-        assert!(valid(post(16384, 256, 8, 32, 10)));
-        assert!(!valid(post(0, 256, 8, 32, 10)));
-        assert!(!valid(post(16385, 256, 8, 32, 10)));
-        assert!(!valid(post(16384, 257, 8, 32, 10)));
-        assert!(!valid(post(16384, 256, 9, 32, 10)));
-        assert!(!valid(post(16384, 256, 8, 33, 10)));
-        assert!(!valid(post(16384, 256, 8, 32, 11)));
-        let mut reply = post(1, 0, 0, 0, 0);
+        let valid = |head: Head| head.check().is_ok();
+        assert!(valid(head(1, 1, 1, 0)));
+        assert!(valid(head(256, 8, 32, 10)));
+        for (title, tags, tag_len, refs) in [
+            (0, 1, 1, 0),
+            (257, 1, 1, 0),
+            (1, 0, 1, 0),
+            (1, 9, 1, 0),
+            (1, 1, 0, 0),
+            (1, 1, 33, 0),
+            (1, 1, 1, 11),
+        ] {
+            assert!(!valid(head(title, tags, tag_len, refs)));
+        }
+        for tag in ["Big", "two words", "\u{e7}ay", "a/b"] {
+            let mut bad = head(1, 1, 1, 0);
+            bad.tags = vec![tag.into()];
+            assert!(!valid(bad), "{tag}");
+        }
+        let mut long = head(1, 1, 1, 0);
+        long.start.push('x');
+        assert!(!valid(long));
+
+        let mut reply = head(1, 1, 1, 0);
         reply.thread_id = Some([1; 32]);
         assert!(!valid(reply.clone()));
         reply.title = None;
+        assert!(!valid(reply.clone()));
+        reply.tags.clear();
         assert!(valid(reply.clone()));
         reply.thread_id = None;
         assert!(!valid(reply));
+    }
+
+    #[test]
+    fn a_note_holds_the_start_of_the_text() {
+        let mut body = SigningBodyV2 {
+            thread_id: Some([1; 32]),
+            author: [0; 32],
+            timestamp: 0,
+            content: "\u{e7}".repeat(100),
+            title: None,
+            tags: vec![],
+            media: None,
+            post_refs: vec![],
+        };
+        assert_eq!(body.head().start, body.content);
+        body.content.insert(0, 'x');
+        let start = "x".to_string() + &"\u{e7}".repeat(99) + " ...";
+        assert_eq!(body.head().start, start);
+        assert!(body.head().check().is_ok());
     }
 }

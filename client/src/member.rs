@@ -3,8 +3,8 @@
 
 use crate::{Board, Id};
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
-use ed25519_dalek::{SigningKey, VerifyingKey};
-use freechan_common::SkeletonKeyCredential;
+use ed25519_dalek::SigningKey;
+use freechan_common::{authorities, SkeletonKeyCredential};
 
 const START: &str = "-----BEGIN SKELETONKEY-----";
 const SIGNATURE: &str = "-----BEGIN SKELETONKEY SIGNATURE-----";
@@ -54,9 +54,8 @@ impl Member {
                 signature_b64: signature.split_whitespace().collect(),
             },
         };
-        let admin = VerifyingKey::from_bytes(&board.admin).map_err(|e| e.to_string())?;
-        let issuer = board.issuer.verify(&admin)?;
-        match member.credential.verify(&issuer, &member.id()) {
+        let (_, issuer) = authorities(&board.admin, &board.issuer)?;
+        match issuer.check(&member.credential, &member.id()) {
             Ok(()) => Ok(member),
             Err(_) => Err("This SkeletonKey is damaged, or it is for another board.".into()),
         }
