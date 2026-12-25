@@ -283,6 +283,22 @@ If time runs out, 15, 16 and 17 can follow the launch, but only once 10 works.
 
 ## Decided by the user
 
+In session 5:
+
+- A link holds the whole thread ID and the first 16 characters of the post ID. The page
+  still shows 8. With 8 in the link, this computer could make a post with the same link in
+  about 3 minutes (measured), and a link had to look up its thread on the front page.
+- The look: as close to sofiechan as we can, starting from the live site and not from the
+  old stylesheet, whose differences were partly mistakes. New ideas are welcome later.
+- What differs from sofiechan: our logo (important), tags written as `/ general / craft /`,
+  "12 posts" with the first post counted, a list of all tags below the threads, a slightly
+  darker grey, and no sign for "connected", only for a lost connection.
+- Until voting works, the front page shows the two newest replies of each thread. After
+  that, the best and the newest, as sofiechan does.
+- "+ new thread" shows only when logged in. "Get SkeletonKey" waits for the shop.
+- The page links spelled `fr-e-e-chan` look lame as they are, but may stay if we make them
+  look good.
+
 In session 4:
 
 - A ban removes everything that the member wrote, in every thread, except the first posts of
