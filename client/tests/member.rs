@@ -37,7 +37,7 @@ fn names_are_easy_to_read_and_differ_and_never_change() {
         let (word, tail) = name.split_once('-').unwrap();
         assert!((6..=20).contains(&word.len()), "{name}");
         assert!(word.bytes().all(|b| b.is_ascii_lowercase()), "{name}");
-        assert_eq!(tail.len(), 4, "{name}");
+        assert_eq!(tail.len(), 6, "{name}");
         assert!(!word.contains("sik") && !word.contains("anal"), "{name}");
     }
     let words: BTreeSet<_> = names.iter().map(|n| n.split('-').next()).collect();
@@ -45,7 +45,7 @@ fn names_are_easy_to_read_and_differ_and_never_change() {
     assert_eq!(names.iter().collect::<BTreeSet<_>>().len(), names.len());
     // If this fails, some members get another name.
     let hash = blake3::hash(names.concat().as_bytes());
-    assert_eq!(hash.to_hex()[..16], *"024f8c89748244a2");
+    assert_eq!(hash.to_hex()[..16], *"da32fa67f478b9a3");
 }
 
 #[test]

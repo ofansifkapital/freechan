@@ -9,7 +9,7 @@ use std::{cell::RefCell, collections::HashMap};
 const MEMORY_KIB: u32 = 1024;
 const PASSES: u32 = 2;
 
-/// `zhengalnahr-7f3a`: steppe and abyss, then four characters that tell apart two members
+/// `zhengalnahr-7f3a90`: steppe and abyss, then six characters that tell apart two members
 /// whose names are the same. It remembers the names it has worked out.
 pub fn name(member: &Id) -> String {
     thread_local!(static KNOWN: RefCell<HashMap<Id, String>> = Default::default());
@@ -26,7 +26,7 @@ fn work_out(member: &Id) -> String {
     let argon2 = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
     let mut input = member.to_vec();
     loop {
-        let mut hash = [0; 26];
+        let mut hash = [0; 27];
         argon2
             .hash_password_into(&input, b"freechan:name:v1", &mut hash)
             .expect("allowed lengths");
