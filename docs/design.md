@@ -120,23 +120,59 @@ post was written before or after a ban or a closing:
 A sender is not told when a record is left out. A client must read the thread again to see
 whether its post is there.
 
-## Limits
+## Numbers
 
-| What | Limit |
-| --- | --- |
-| Text of a post | 16 KiB |
-| Posts in a thread | 500, the first included |
-| Replies by one member in a thread | 100 |
-| Quotes by one member in a thread | 32 |
-| Title | 256 bytes |
-| Tags | 1 to 8, of up to 32 bytes: `a` to `z`, digits and `-`. Only a first post has any |
-| Posts that one post quotes | 10 |
-| Chosen name | 24 characters |
-| Attached file | 4 MiB. Only clients check this |
-| Preview | 100 KiB, and 800 dots on a side. Only clients check this |
-| Front page, and each tag page | the 2,000 newest notes, at most 200 of them by one member, and the first posts of their threads |
-| Month of the archive | the 1,000 newest threads, at most 100 of them by one member, with 3 replies each |
-| Notes in a profile | 500 threads and 500 replies |
+Every number that somebody chose, with its name in the code. Whoever adds or changes one does so
+here too. An empty reason means that the number seemed sensible and nobody has tested another.
+
+**In the contracts.** A change moves the board to new addresses, so settle these before the launch.
+
+| What | Number | Name | Why |
+| --- | --- | --- | --- |
+| Text of a post | 16 KiB | `MAX_POST_TEXT` | |
+| Start of the text in a note | 200 bytes | `MAX_START` | enough for the lists |
+| Title | 256 bytes | `MAX_TITLE_V2` | |
+| Tags of a first post | 1 to 8 | `MAX_TAGS_V2` | |
+| Tag | 32 bytes: `a` to `z`, digits and `-` | `MAX_TAG_LEN` | |
+| Chosen name | 24 characters: `a` to `z` and `_` | `MAX_NICKNAME` | decided by the user |
+| Name of a file | 64 bytes | `MAX_FILE_NAME` | |
+| Posts that one post quotes | 10 | `MAX_POST_REFS` | |
+| Reason for a ban or for hiding | 256 bytes | `MAX_REASON` | |
+| Posts in a thread | 500, the first included | `MAX_POSTS` | decided by the user |
+| Replies by one member in a thread | 100 | `MAX_REPLIES_PER_AUTHOR` | decided by the user; limits what one key can push out |
+| Quotes by one member in a thread | 32 | `MAX_QUOTES_PER_AUTHOR` | |
+| Votes in a thread | no limit | | open, see session 11 in `HANDOFF.md` |
+| Notes on the front page, and on each tag page | the 2,000 newest, and the first posts of their threads | `MAX_NOTES` | up to 4,000 in all, which take 1.3 s to check; Freenet stops a contract after 5 s |
+| Of these by one member | 200 | `MAX_NOTES_PER_MEMBER` | ten keys can fill the page |
+| Threads in a month of the archive | the 1,000 newest | `THREADS_IN_ARCHIVE` | with their replies, 4,000 notes again |
+| Of these by one member | 100 | `THREADS_IN_ARCHIVE_PER_MEMBER` | ten keys can fill the month |
+| Replies to each thread in the archive | 3 | `REPLIES_IN_ARCHIVE` | one would do, but its author can be banned too |
+| Notes in a profile | 500 threads and 500 replies | `MAX_NOTES` | |
+| Summary of a box | 256 groups of 16 bytes | `MAX_GROUPS`, `GROUP` | a new note on a full page sends only a few KB |
+
+**In the names.** A change renames everyone, so it is only possible before the trial.
+
+| What | Number | Name | Why |
+| --- | --- | --- | --- |
+| Slow hash | 1 MiB, two passes | `MEMORY_KIB`, `PASSES` | 1 to 2 ms for each name in a browser |
+| Characters after the word | 6 | | decided by the user |
+
+**In the clients.** These can change at any time. A contract does not check them.
+
+| What | Number | Name | Why |
+| --- | --- | --- | --- |
+| Attached file | 4 MiB | `MAX_FILE` | decided by the user |
+| Preview | 100 KiB | `MAX_PREVIEW` | it loads without a click; ours have 5 to 20 KB |
+| Side of a preview | 800 dots | `MAX_PREVIEW_SIDE` | 38 bytes can unfold into gigabytes |
+| Preview that we make | 400 by 300 dots, quality 0.8 | `SIZE` | twice what a page shows, for screens with small dots |
+| Picture for the preview of a video | at 1 second, or in the middle of a shorter video | | decided by the user |
+| Wait for one answer from Freenet | 120 s | `PATIENCE` | |
+| Wait before connecting again | 2 s | | |
+| Dates ahead of our clock | 1 hour | | a later date counts as the oldest |
+| Threads on a page | 40 | `THREADS_ON_A_PAGE` | |
+| Newest replies under a thread | 2 | `NEWEST` | decided by the user, until voting works |
+| Lines before a post is folded | 40 | `LINES` | |
+| Characters of a post's ID | 8 shown, 16 in links and in `>>` of the reply button | | a post whose ID starts with the same 8 can be made in under an hour |
 
 ## The archive
 
