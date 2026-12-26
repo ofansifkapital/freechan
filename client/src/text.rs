@@ -36,6 +36,21 @@ pub fn quoted(text: &str, known: &[PostRef]) -> Vec<PostRef> {
     quoted
 }
 
+/// The start of a text, on one line and safe to print. Without this, a post could give commands
+/// to a terminal, or show its letters in another order.
+pub fn plain(text: &str, length: usize) -> String {
+    let safe = |c: char| match c {
+        '\n' | '\t' => ' ',
+        '\u{200b}'..='\u{200f}'
+        | '\u{2028}'..='\u{202e}'
+        | '\u{2060}'..='\u{206f}'
+        | '\u{feff}' => '\u{fffd}',
+        c if c.is_control() => '\u{fffd}',
+        c => c,
+    };
+    text.chars().take(length).map(safe).collect()
+}
+
 fn read_line(line: &str, known: &[PostRef]) -> TextLine {
     let mut pieces = Vec::new();
     let mut plain = String::new();

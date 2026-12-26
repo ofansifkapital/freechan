@@ -14,14 +14,14 @@ mod thread;
 
 pub use board::{Board, Id};
 pub use file::{
-    fits, is_preview, kind, link, pack_file, path, read_link, Kind, MAX_FILE, MAX_PREVIEW,
-    MAX_PREVIEW_SIDE,
+    contract, fits, is_preview, kind, link, pack_file, path, read_link, Kind, MAX_FILE,
+    MAX_PREVIEW, MAX_PREVIEW_SIDE,
 };
 pub use list::{ago, day, known, listing, posts, Author, Line, List, Listing, Month, Row};
 pub use member::Member;
 pub use name::name;
 pub use node::{read, Node};
-pub use route::{hex, short, Route};
-pub use send::{left_out, nickname, send, send_file, Draft};
-pub use text::{quoted, read_text, Piece, TextLine};
+pub use route::{from_hex, hex, short, Route};
+pub use send::{deliver, left_out, lists_with, nickname, send, send_file, Draft};
+pub use text::{plain, quoted, read_text, Piece, TextLine};
 pub use thread::{thread_page, Body, Post, ThreadPage};

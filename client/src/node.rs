@@ -6,12 +6,18 @@ use freenet_stdlib::client_api::{
 };
 use freenet_stdlib::prelude::*;
 use serde::de::DeserializeOwned;
-use std::{future::Future, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    future::Future,
+    time::Duration,
+};
 
 type Answer = Result<HostResponse, ClientError>;
 
 /// For one answer. A slow network needs long for a large file.
 const PATIENCE: Duration = Duration::from_secs(120);
+/// Boxes to ask for at the same time.
+const OPEN: usize = 32;
 
 pub struct Node {
     api: WebApi,
@@ -189,16 +195,45 @@ impl Node {
         &mut self,
         address: &ContractInstanceId,
     ) -> Result<Option<T>, String> {
-        self.ask(address).await?;
-        in_time(async {
-            loop {
-                let (from, contents) = self.answer().await?;
-                if from == *address {
-                    return contents.map(|contents| read(&contents)).transpose();
-                }
+        let mut found = self.read_all(&[*address]).await?;
+        Ok(found.pop().flatten())
+    }
+
+    /// Reads different boxes, and returns them in the same order. `None` for each that Freenet
+    /// cannot find.
+    pub async fn read_all<T: DeserializeOwned>(
+        &mut self,
+        addresses: &[ContractInstanceId],
+    ) -> Result<Vec<Option<T>>, String> {
+        let all = self.contents(addresses).await?.into_iter();
+        all.map(|held| held.map(|held| read(&held)).transpose())
+            .collect()
+    }
+
+    /// As `read_all`, for boxes that are not ours.
+    pub async fn contents(
+        &mut self,
+        addresses: &[ContractInstanceId],
+    ) -> Result<Vec<Option<Vec<u8>>>, String> {
+        let mut found = HashMap::new();
+        for part in addresses.chunks(OPEN) {
+            for address in part {
+                self.ask(address).await?;
             }
-        })
-        .await
+            in_time(async {
+                let mut open: HashSet<_> = part.iter().copied().collect();
+                while !open.is_empty() {
+                    let (from, contents) = self.answer().await?;
+                    if open.remove(&from) {
+                        found.insert(from, contents);
+                    }
+                }
+                Ok(())
+            })
+            .await?;
+        }
+        let take = |address| found.remove(address).flatten();
+        Ok(addresses.iter().map(take).collect())
     }
 }
 
