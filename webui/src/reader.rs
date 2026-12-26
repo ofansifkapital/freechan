@@ -2,7 +2,7 @@
 //! breaks, it connects again and reads again.
 
 use dioxus::prelude::*;
-use freechan_client::{front_page, thread_page, Board, FrontPage, Id, Node, Route, ThreadPage};
+use freechan_client::{listing, thread_page, Board, Id, List, Listing, Node, Route, ThreadPage};
 use freechan_common::v2::PostRef;
 use futures::{
     future::{select, Either},
@@ -26,7 +26,7 @@ pub enum Want {
 /// What was read so far.
 #[derive(Clone, Copy, PartialEq)]
 pub struct Shown {
-    pub front: Signal<Lookup<FrontPage>>,
+    pub lists: Signal<HashMap<List, Lookup<Listing>>>,
     pub threads: Signal<HashMap<Id, Lookup<ThreadPage>>>,
     pub lost: Signal<bool>,
 }
@@ -34,18 +34,27 @@ pub struct Shown {
 impl Shown {
     pub fn new() -> Self {
         Self {
-            front: use_signal(|| Lookup::Reading),
+            lists: use_signal(HashMap::new),
             threads: use_signal(HashMap::new),
             lost: use_signal(|| false),
+        }
+    }
+
+    /// The tags of the board, with their number of threads. Empty until the front page is there.
+    pub fn tags(&self) -> Vec<(String, usize)> {
+        match self.lists.read().get(&List::Front) {
+            Some(Lookup::Found(front)) => front.tags.clone(),
+            _ => vec![],
         }
     }
 
     /// Forgets what cannot show this page, so that nobody takes it for the answer.
     pub fn expect(mut self, route: &Route) {
         match route {
-            Route::Front { .. } => {
-                if *self.front.peek() == Lookup::Missing {
-                    self.front.set(Lookup::Reading);
+            Route::New => {}
+            Route::List { list, .. } => {
+                if self.lists.peek().get(list) == Some(&Lookup::Missing) {
+                    self.lists.write().insert(list.clone(), Lookup::Reading);
                 }
             }
             Route::Thread { thread, post } => {
@@ -84,16 +93,22 @@ async fn read_until_lost(
     let server = crate::window().location().origin().unwrap_or_default();
     let mut node = Node::connect(&server).await?;
     shown.lost.set(false);
-    let front = *board.front_page().id();
     let mut asked = HashMap::new();
+    let front = *board.list(&List::Front).id();
+    asked.insert(front, Asked::List(List::Front));
+    // Every page needs the tags of the board.
+    node.ask(&front).await?;
     let mut want = route.clone().map(Want::Page);
     loop {
         let thread = match want.take() {
             Some(Want::Page(page)) => {
                 *route = Some(page.clone());
                 match page {
-                    Route::Front { .. } => {
-                        node.ask(&front).await?;
+                    Route::New => None,
+                    Route::List { list, .. } => {
+                        let address = *board.list(&list).id();
+                        asked.insert(address, Asked::List(list));
+                        node.ask(&address).await?;
                         None
                     }
                     Route::Thread { thread, .. } => Some(thread),
@@ -111,7 +126,7 @@ async fn read_until_lost(
         };
         if let Some(thread) = thread {
             let address = *board.thread(thread).id();
-            asked.insert(address, thread);
+            asked.insert(address, Asked::Thread(thread));
             let mut threads = shown.threads.write();
             let entry = threads.entry(thread).or_insert(Lookup::Reading);
             if *entry == Lookup::Missing {
@@ -128,18 +143,27 @@ async fn read_until_lost(
                 continue;
             }
         };
-        if address == front {
-            shown.front.set(match contents.as_deref().and_then(read) {
-                Some(index) => Lookup::Found(front_page(&index, crate::now())),
-                _ => Lookup::Missing,
-            });
-        } else if let Some(thread) = asked.get(&address) {
-            let state = contents.as_deref().and_then(read);
-            let page = state.and_then(|state| thread_page(*thread, &state));
-            let page = page.map_or(Lookup::Missing, Lookup::Found);
-            shown.threads.write().insert(*thread, page);
+        match asked.get(&address) {
+            Some(Asked::List(list)) => {
+                let index = contents.as_deref().and_then(read);
+                let found = index.map(|index| listing(&index, crate::now()));
+                let found = found.map_or(Lookup::Missing, Lookup::Found);
+                shown.lists.write().insert(list.clone(), found);
+            }
+            Some(Asked::Thread(thread)) => {
+                let state = contents.as_deref().and_then(read);
+                let page = state.and_then(|state| thread_page(*thread, &state));
+                let page = page.map_or(Lookup::Missing, Lookup::Found);
+                shown.threads.write().insert(*thread, page);
+            }
+            None => {}
         }
     }
+}
+
+enum Asked {
+    List(List),
+    Thread(Id),
 }
 
 fn read<T: serde::de::DeserializeOwned>(contents: &[u8]) -> Option<T> {

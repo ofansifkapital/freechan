@@ -53,16 +53,34 @@ article { display: flow-root; margin-bottom: 20px; }
 
 article.post { margin: 8px -8px; padding: 8px; border-radius: 4px; background: var(--card); box-shadow: 0 0 4px var(--shadow); }
 article.wanted { background: var(--wanted); }
+.own { font-size: 12px; }
 .author { padding: 0 4px; border-radius: 4px; color: #222; }
 .text { margin: 4px 0; }
 .text p { min-height: 1.45em; white-space: pre-wrap; }
 .quote { color: var(--quote); }
-.post .thumb { max-width: 200px; max-height: 150px; cursor: zoom-in; }
-.large { display: block; max-width: 100%; margin: 8px auto; cursor: zoom-out; }
+.post .thumb { max-width: 200px; max-height: 150px; }
+.grows { cursor: zoom-in; }
+.file.thumb { width: 100px; height: 75px; padding: 4px; overflow: hidden; font-size: 12px; border: 1px solid var(--line); }
+.large { margin: 8px 0; }
+.large img, .large video { display: block; max-width: 100%; max-height: 100vh; }
+.loading { filter: blur(2px); }
+.old { margin-bottom: 12px; }
+.new, .months { margin-bottom: 20px; }
+
+.compose { margin: 20px 0; }
+.compose > * { margin-bottom: 8px; }
+.compose input:not([type]), .compose textarea { width: 100%; padding: 6px 8px; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 4px; }
+.compose textarea { height: 150px; }
+.compose label { margin-right: 12px; white-space: nowrap; }
+.compose [role="alert"] { font-weight: bold; }
+.compose .file { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.compose .file input:not([type]) { flex: 1; width: auto; }
+.picked img { display: block; max-width: 200px; max-height: 150px; border-radius: 4px; }
+button:disabled { color: var(--grey); cursor: default; }
 
 /* Below the pointer nothing may change, or the box would close itself. */
 .hover { position: fixed; z-index: 1; pointer-events: none; border-radius: 4px; background: var(--card); box-shadow: 0 0 8px var(--grey); }
-img.hover { top: 0; bottom: 0; margin: auto 0; max-height: 100vh; }
+img.hover, video.hover { top: 0; bottom: 0; margin: auto 0; max-height: 100vh; }
 div.hover { width: 600px; max-height: 45vh; overflow: hidden; padding: 0 8px; }
 div.hover .post { margin: 0; padding: 8px 0; box-shadow: none; }
 /* Only a box that is cut off is high enough to show this. */

@@ -1,25 +1,31 @@
 //! Logging in with a SkeletonKey. It stays in the memory of this tab, and is never sent.
 
-use crate::{thread::Author, window};
+use crate::{compose::Session, thread::By, window};
 use dioxus::{prelude::*, web::WebEventExt};
-use freechan_client::{Board, Member};
+use freechan_client::{Author, Board, Member};
 use wasm_bindgen::JsCast;
 
 #[component]
 pub fn Login(board: Board) -> Element {
-    let mut member = use_signal(|| None::<Member>);
+    let session = use_context::<Session>();
     let mut open = use_signal(|| false);
-    let known = member.read().clone();
+    let known = session.member.read().clone();
     rsx! {
         nav { class: "login",
             if let Some(member) = &known {
-                Author { member: member.id() }
+                By {
+                    author: Author {
+                        id: member.id(),
+                        nickname: None,
+                        since: member.credential.since(),
+                    },
+                }
                 button { onclick: move |_| open.set(true), "Export ID" }
             } else {
                 button { onclick: move |_| open.set(true), "Import ID" }
             }
             if known.is_some() {
-                button { onclick: move |_| member.set(None), "Log out" }
+                button { disabled: session.busy(), onclick: move |_| session.log_out(), "Log out" }
             }
         }
         if open() {
@@ -34,9 +40,11 @@ pub fn Login(board: Board) -> Element {
                     Export { text: member.export(), done: move |_| open.set(false) }
                 } else {
                     Import {
-                        board,
+                        board: board.clone(),
                         done: move |new: Option<Member>| {
-                            member.set(new);
+                            if let Some(new) = new {
+                                session.log_in(new, board.clone());
+                            }
                             open.set(false);
                         },
                     }

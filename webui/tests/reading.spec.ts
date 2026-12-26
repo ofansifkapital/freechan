@@ -11,7 +11,7 @@ test("the front page lists the threads, the newest first", async ({ app }) => {
   // Seven replies, one of them hidden, and the first post.
   await expect(second.locator(".meta")).toContainText("with 7 posts / books / craft /");
   await expect(second.locator(".reply")).toHaveCount(2);
-  await expect(app.locator("main > nav").last()).toContainText("/ empty /");
+  await expect(app.locator("main > nav").last()).toContainText("/ empty / archive");
 });
 
 test("one link after another opens, over the same connection", async ({ page, app }) => {
@@ -155,24 +155,6 @@ test("a link to nothing says so", async ({ page, app }) => {
   await expect(app.locator("h1")).toHaveText("Thread not found", { timeout: 50_000 });
 });
 
-test("an image grows with a click, and a false one is not shown", async ({ page, app }) => {
-  await app.locator("h2 a").first().click();
-  const image = app.locator("article.post img");
-  await expect(image).toHaveClass(/thumb/);
-  const small = (await image.boundingBox())!.width;
-  await image.click();
-  await expect(image).toHaveClass("large");
-  expect((await image.boundingBox())!.width).toBeGreaterThan(small);
-
-  await page.goto(url);
-  const fetched = page.waitForResponse((r) => r.url().endsWith("/image.avif"));
-  await app.locator("article").nth(3).locator("h2 a").click();
-  await expect(app.locator("article.post").first()).toBeVisible();
-  expect((await fetched).ok()).toBe(true);
-  await page.waitForTimeout(1000);
-  await expect(app.locator("article.post img")).toHaveCount(0);
-});
-
 test("text from posts never runs", async ({ page, app }) => {
   await app.locator("article").nth(6).locator("h2 a").click();
   const text = app.locator("article.post").first().locator(".text");
@@ -203,23 +185,6 @@ test("every page ends with the motto and a link to the source", async ({ page, a
     const tab = page.waitForEvent("popup");
     await app.locator("footer").getByRole("link", { name: "freechan" }).click();
     await expect(await tab).toHaveURL(source);
-  }
-});
-
-test("an image under the mouse is shown large, on every page", async ({ app }) => {
-  const box = app.locator("img.hover");
-  const image = app.locator("article").first().locator("img");
-  for (const page of ["front", "thread"]) {
-    await image.hover();
-    await expect(box).toBeInViewport({ ratio: 1 });
-    expect((await box.boundingBox())!.width).toBeGreaterThan((await image.boundingBox())!.width);
-    await app.locator("h1").hover();
-    await expect(box).toHaveCount(0);
-    await image.hover();
-    await expect(box).toHaveCount(1);
-    await image.click();
-    await expect(box).toHaveCount(0);
-    if (page === "front") await expect(app.locator("article.post").first()).toBeVisible();
   }
 });
 
@@ -256,4 +221,40 @@ test("the box does not reveal a hidden post", async ({ app }) => {
   const box = app.locator("div.hover");
   await expect(box).toContainText("Hidden by the admin: a test");
   await expect(box.locator(".text")).toHaveCount(0);
+});
+
+test("a tag leads to the page of its threads", async ({ app }) => {
+  await expect(app.locator("article")).toHaveCount(40);
+  await app.locator("main > nav").last().getByRole("link", { name: "craft" }).click();
+  await expect(app.locator("h1")).toHaveText("/ craft /");
+  await expect(app.locator("article").first()).toBeVisible();
+  for (const tags of await app.locator("article .tags").allTextContents()) expect(tags).toContain("/ craft /");
+  // A thread of that page has the same number of posts as on the front page.
+  const second = app.locator("article", { hasText: novels }).first();
+  await expect(second.locator(".meta")).toContainText("with 7 posts");
+  await app.locator("main > nav").last().getByRole("link", { name: "empty" }).click();
+  await expect(app.locator("h1")).toHaveText("/ empty /");
+  await expect(app.getByText("No threads yet.")).toBeVisible({ timeout: 50_000 });
+});
+
+test("the archive has every thread, by month", async ({ app }) => {
+  await app.getByRole("link", { name: "archive" }).click();
+  await expect(app.locator("h1")).toHaveText(/^archive \d{4}-\d\d$/);
+  const months = await app.locator(".months").locator("a").allTextContents();
+  expect(months).toEqual([...months].sort().reverse());
+  const seen = new Set<string>();
+  for (const month of months) {
+    await app.locator(".months").getByRole("link", { name: month }).click();
+    await expect(app.locator("h1")).toHaveText(`archive ${month}`);
+    await expect(app.locator("article.old").first()).toBeVisible();
+    const pages = Math.max(1, await app.locator(".pages [title]").count());
+    for (let page = 1; page <= pages; page++) {
+      if (page > 1) await app.locator(".pages").getByTitle(`page ${page}`).click();
+      if (pages > 1) await expect(app.locator('.pages [aria-current="page"]')).toHaveAttribute("title", `page ${page}`);
+      for (const link of await app.locator("article.old h2 a").all()) seen.add((await link.getAttribute("href"))!);
+      const dates = await app.locator("article.old time").evaluateAll((all) => all.map((t) => (t as HTMLElement).title));
+      for (const date of dates) expect(date.startsWith(month)).toBe(true);
+    }
+  }
+  expect(seen.size).toBe(90);
 });

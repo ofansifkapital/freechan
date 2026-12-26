@@ -1,0 +1,423 @@
+//! The form for a reply or a new thread. What a member wrote stays until it is sent, also when
+//! they look at another page.
+
+use crate::attachment::{fetch, source, FileLink};
+use crate::reader::{Lookup, Shown};
+use crate::{preview::preview, window, Note};
+use dioxus::{core::spawn_forever, prelude::*};
+use freechan_client::*;
+use freechan_common::v2::{Attachment, File, PostRef, PostV2, MAX_NICKNAME, MAX_TITLE_V2};
+use futures::future::{select, Either};
+use std::{collections::HashMap, future::Future, pin::pin, rc::Rc};
+use wasm_bindgen::JsCast;
+
+const PATIENCE: u32 = 120_000;
+
+/// The member that is logged in, and what they are writing.
+#[derive(Clone, Copy)]
+pub struct Session {
+    pub member: Signal<Option<Member>>,
+    nickname: Signal<String>,
+    /// By thread. A new thread has none yet.
+    writings: Signal<HashMap<Option<Id>, Writing>>,
+}
+
+#[derive(Clone, Default, PartialEq)]
+struct Writing {
+    draft: Draft,
+    file: Option<Picked>,
+    /// It may be in its thread already, so to try again, the same post must go out.
+    signed: Option<PostV2>,
+    /// What is going on, while nothing can be changed.
+    busy: Option<&'static str>,
+    wrong: Option<String>,
+}
+
+#[derive(Clone, PartialEq)]
+struct Picked {
+    file: Source,
+    /// The preview, and its address inside this tab.
+    preview: Option<(Rc<Vec<u8>>, String)>,
+    /// Why there is no preview.
+    why: Option<String>,
+}
+
+#[derive(Clone, PartialEq)]
+enum Source {
+    New(Rc<Vec<u8>>, &'static str),
+    /// Freenet has it already.
+    Old(File),
+}
+
+impl Session {
+    pub fn provide() {
+        let session = Self {
+            member: use_signal(|| None),
+            nickname: use_signal(String::new),
+            writings: use_signal(HashMap::new),
+        };
+        use_context_provider(|| session);
+    }
+
+    /// Also looks up the name that the member used last.
+    pub fn log_in(mut self, member: Member, board: Board) {
+        let id = member.id();
+        self.member.set(Some(member));
+        spawn_forever(async move {
+            let last = async { nickname(&mut Node::connect(&server()).await?, &board, id).await };
+            let same = |member: &Option<Member>| member.as_ref().is_some_and(|m| m.id() == id);
+            if let Ok(Some(last)) = last.await {
+                if same(&self.member.peek()) && self.nickname.peek().is_empty() {
+                    self.nickname.set(last);
+                }
+            }
+        });
+    }
+
+    pub fn log_out(mut self) {
+        self.member.set(None);
+        self.nickname.set(String::new());
+        self.writings.write().clear();
+    }
+
+    /// Whether something is on its way.
+    pub fn busy(self) -> bool {
+        self.writings.read().values().any(|w| w.busy.is_some())
+    }
+
+    /// Adds a quote of this post to the reply.
+    pub fn quote(self, post: &PostRef) {
+        self.change(Some(post.thread_id), |writing| {
+            if writing.signed.is_some() || writing.busy.is_some() {
+                return;
+            }
+            let text = &mut writing.draft.text;
+            if !text.is_empty() && !text.ends_with('\n') {
+                text.push('\n');
+            }
+            *text += &format!(">>{}\n", short(&post.post_id));
+        });
+        let form = window()
+            .document()
+            .and_then(|d| d.get_element_by_id("write"));
+        if let Some(form) = form {
+            form.scroll_into_view();
+            let _ = form.unchecked_ref::<web_sys::HtmlElement>().focus();
+        }
+    }
+
+    fn change(mut self, thread: Option<Id>, change: impl FnOnce(&mut Writing)) {
+        change(self.writings.write().entry(thread).or_default());
+    }
+}
+
+fn server() -> String {
+    window().location().origin().unwrap_or_default()
+}
+
+/// Without `thread`, it starts a new one.
+#[component]
+pub fn Compose(board: Board, #[props(default)] thread: Option<Id>) -> Element {
+    let shown = use_context::<Shown>();
+    let session = use_context::<Session>();
+    let mut nickname = session.nickname;
+    let mut pasted = use_signal(String::new);
+    let writing = session.writings.read().get(&thread).cloned();
+    let Writing {
+        draft,
+        file,
+        busy,
+        wrong,
+        signed,
+    } = writing.unwrap_or_default();
+    if session.member.read().is_none() {
+        return rsx! { Note { text: "Import your ID to write." } };
+    }
+    let waits = busy.is_some() || signed.is_some();
+    let check = move |_| {
+        let link = pasted.take();
+        pick(session, thread, async move { linked(&link).await });
+    };
+    rsx! {
+        section { class: "compose", "aria-label": if thread.is_some() { "Reply" } else { "New thread" },
+            input {
+                aria_label: "Name",
+                placeholder: "name (optional): a to z and _",
+                autocomplete: "off",
+                maxlength: MAX_NICKNAME as i64,
+                disabled: waits,
+                value: "{nickname}",
+                oninput: move |event| nickname.set(event.value()),
+            }
+            if thread.is_none() {
+                input {
+                    aria_label: "Title",
+                    placeholder: "title",
+                    autocomplete: "off",
+                    maxlength: MAX_TITLE_V2 as i64,
+                    disabled: waits,
+                    value: "{draft.title}",
+                    oninput: move |event| session.change(thread, |w| w.draft.title = event.value()),
+                }
+                p { role: "group", "aria-label": "Tags",
+                    for (tag, _) in shown.tags() {
+                        label {
+                            input {
+                                r#type: "checkbox",
+                                disabled: waits,
+                                checked: draft.tags.contains(&tag),
+                                onchange: {
+                                    let tag = tag.clone();
+                                    move |event: Event<FormData>| session.change(thread, |w| {
+                                        w.draft.tags.retain(|t| *t != tag);
+                                        if event.checked() {
+                                            w.draft.tags.push(tag.clone());
+                                        }
+                                    })
+                                },
+                            }
+                            " {tag}"
+                        }
+                    }
+                }
+            }
+            textarea {
+                id: "write",
+                aria_label: "Text",
+                disabled: waits,
+                value: "{draft.text}",
+                oninput: move |event| session.change(thread, |w| w.draft.text = event.value()),
+            }
+            if let Some(file) = file {
+                p { class: "picked",
+                    if let Some((_, preview)) = &file.preview {
+                        img { src: "{preview}", alt: "Preview" }
+                    }
+                    if let Source::Old(file) = file.file {
+                        FileLink { file }
+                    }
+                    if let Some(why) = file.why {
+                        "Shown as a link only. {why}"
+                    }
+                    button {
+                        disabled: waits,
+                        onclick: move |_| session.change(thread, |w| w.file = None),
+                        "Remove the file"
+                    }
+                }
+            } else {
+                p { class: "file",
+                    input {
+                        r#type: "file",
+                        aria_label: "File",
+                        title: "An AVIF image, or a WebM video with AV1 and Opus. At most 4 MB.",
+                        accept: ".avif,.webm",
+                        disabled: waits,
+                        onchange: move |event| {
+                            if let Some(file) = event.files().first().cloned() {
+                                pick(session, thread, async move {
+                                    fits(file.size() as usize)?;
+                                    let read = file.read_bytes().await;
+                                    picked(read.map_err(|_| "This file cannot be read.")?.to_vec()).await
+                                });
+                            }
+                        },
+                    }
+                    input {
+                        aria_label: "Link to a file",
+                        placeholder: "or a link: freenet:...",
+                        autocomplete: "off",
+                        disabled: waits,
+                        value: "{pasted}",
+                        oninput: move |event| pasted.set(event.value()),
+                    }
+                    button { disabled: waits || pasted.read().is_empty(), onclick: check, "Add" }
+                }
+            }
+            if let Some(wrong) = wrong {
+                p { role: "alert", "{wrong}" }
+            }
+            p { class: "buttons",
+                if let Some(busy) = busy {
+                    span { role: "status", "{busy}" }
+                }
+                if signed.is_some() && busy.is_none() {
+                    button {
+                        title: "If the post has arrived already, this makes a second one.",
+                        onclick: move |_| session.change(thread, |w| (w.signed, w.wrong) = (None, None)),
+                        "Change it"
+                    }
+                }
+                button {
+                    disabled: busy.is_some(),
+                    onclick: move |_| submit(session, shown, board.clone(), thread),
+                    if signed.is_some() { "Try again" } else { "Send" }
+                }
+            }
+        }
+    }
+}
+
+/// Not bound to the form, which goes away when the member looks at another page.
+fn pick(
+    session: Session,
+    thread: Option<Id>,
+    find: impl Future<Output = Result<Picked, String>> + 'static,
+) {
+    session.change(thread, |w| {
+        (w.busy, w.wrong) = (Some("Checking the file ..."), None);
+    });
+    spawn_forever(async move {
+        let found = find.await;
+        session.change(thread, |w| {
+            w.busy = None;
+            match found {
+                Ok(file) => w.file = Some(file),
+                Err(why) => w.wrong = Some(why),
+            }
+        });
+    });
+}
+
+async fn picked(bytes: Vec<u8>) -> Result<Picked, String> {
+    let kind = kind(&bytes)?;
+    let preview = with_address(preview(&bytes, kind).await?)?;
+    let why = preview
+        .is_none()
+        .then(|| "Your browser cannot make a preview.".into());
+    Ok(Picked {
+        file: Source::New(Rc::new(bytes), kind.file_name()),
+        preview,
+        why,
+    })
+}
+
+/// A file that Freenet has. One that a board does not show can still be linked to.
+async fn linked(link: &str) -> Result<Picked, String> {
+    let (address, name) = read_link(link).ok_or("This is not a link to a file on Freenet.")?;
+    let bytes = fetch(&path(&address, name)).await;
+    let bytes = bytes.map_err(|_| "Freenet cannot find this file.")?;
+    let file = Source::Old(File {
+        address,
+        name: name.into(),
+        hash: blake3::hash(&bytes).into(),
+    });
+    let checked = picked(bytes).await;
+    Ok(match checked {
+        Ok(checked) => Picked { file, ..checked },
+        Err(why) => Picked {
+            file,
+            preview: None,
+            why: Some(why),
+        },
+    })
+}
+
+type Preview = (Rc<Vec<u8>>, String);
+
+fn with_address(preview: Option<Vec<u8>>) -> Result<Option<Preview>, String> {
+    let Some(preview) = preview else {
+        return Ok(None);
+    };
+    let address = source(&preview, "image/webp").map_err(|_| "Your browser is out of memory.")?;
+    Ok(Some((Rc::new(preview), address)))
+}
+
+fn submit(session: Session, shown: Shown, board: Board, thread: Option<Id>) {
+    let member = session.member.peek().clone();
+    let Some(member) = member else { return };
+    session.change(thread, |w| {
+        w.draft.nickname = session.nickname.peek().clone();
+        (w.busy, w.wrong) = (Some("Sending ..."), None);
+    });
+    spawn_forever(async move {
+        let sent = {
+            let late = gloo_timers::future::TimeoutFuture::new(PATIENCE);
+            let sending = send_writing(session, shown, &board, thread, &member);
+            match select(pin!(sending), late).await {
+                Either::Left((sent, _)) => sent,
+                Either::Right(_) => Err("Freenet does not answer. Try again.".into()),
+            }
+        };
+        match sent {
+            Ok(post) => {
+                session.writings.clone().write().remove(&thread);
+                let here = Route::parse(&window().location().hash().unwrap_or_default());
+                let stayed = match here {
+                    Some(Route::New) => thread.is_none(),
+                    Some(Route::Thread { thread: here, .. }) => thread == Some(here),
+                    _ => false,
+                };
+                if stayed {
+                    let _ = window()
+                        .location()
+                        .set_hash(&Route::to_post(&post).to_string());
+                }
+            }
+            Err(why) => session.change(thread, |w| (w.busy, w.wrong) = (None, Some(why))),
+        }
+    });
+}
+
+async fn send_writing(
+    session: Session,
+    shown: Shown,
+    board: &Board,
+    thread: Option<Id>,
+    member: &Member,
+) -> Result<PostRef, String> {
+    let writing = session.writings.peek().get(&thread).cloned();
+    let Writing {
+        mut draft,
+        file,
+        signed,
+        ..
+    } = writing.unwrap_or_default();
+    let mut node = Node::connect(&server()).await?;
+    let post = match signed {
+        Some(post) => post,
+        None => {
+            let known = posts_here(shown, thread);
+            // First without the file, so that no file is sent for a post that cannot be.
+            draft.sign(member, thread, &known, crate::now())?;
+            if let Some(file) = file {
+                draft.attachment = Some(attach(&mut node, file).await?);
+            }
+            draft.sign(member, thread, &known, crate::now())?
+        }
+    };
+    session.change(thread, |w| w.signed = Some(post.clone()));
+
+    let tags: Vec<_> = shown.tags().into_iter().map(|(tag, _)| tag).collect();
+    let code = |name: &'static str| async move { fetch(&format!("{name}.wasm")).await };
+    send(&mut node, board, code, &post, &tags).await?;
+    let post_id = post.post_id();
+    Ok(PostRef {
+        post_id,
+        thread_id: thread.unwrap_or(post_id),
+    })
+}
+
+async fn attach(node: &mut Node, file: Picked) -> Result<Attachment, String> {
+    let preview = match &file.preview {
+        Some((bytes, _)) => Some(send_file(node, bytes, "preview.webp").await?),
+        None => None,
+    };
+    let file = match file.file {
+        Source::New(bytes, name) => send_file(node, &bytes, name).await?,
+        Source::Old(file) => file,
+    };
+    Ok(Attachment { file, preview })
+}
+
+/// What `>>` can mean: the posts of this thread, and then those of the others that were read.
+fn posts_here(shown: Shown, thread: Option<Id>) -> Vec<PostRef> {
+    let threads = shown.threads.peek();
+    let mut found: Vec<_> = threads.iter().collect();
+    found.sort_by_key(|(id, _)| (Some(**id) != thread, **id));
+    let posts = found.into_iter().filter_map(|(_, found)| match found {
+        Lookup::Found(page) => Some(&page.posts),
+        _ => None,
+    });
+    posts.flatten().map(|post| post.at).collect()
+}

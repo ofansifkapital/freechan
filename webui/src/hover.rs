@@ -1,14 +1,15 @@
-//! A box over the page with what the mouse is on: an image in full size, or a post.
+//! A box over the page with what the mouse is on: a file in full size, or a post.
 
 use crate::reader::{Lookup, Shown, Want};
-use crate::{thread::Post, window, Go, Note};
+use crate::{attachment::Whole, thread::Post, window, Go, Note};
 use dioxus::prelude::*;
 use freechan_client::Route;
-use freechan_common::v2::PostRef;
+use freechan_common::v2::{File, PostRef};
 
 #[derive(Clone, PartialEq)]
 pub enum Under {
-    Image(String),
+    /// With the address of its preview.
+    File(File, String),
     Post(PostRef),
 }
 
@@ -82,8 +83,8 @@ pub fn HoverBox(shown: Shown) -> Element {
     let (across, room) = place(x, width, "left", "right");
     let (down, _) = place(y, height, "top", "bottom");
     match under {
-        Under::Image(source) => rsx! {
-            img { class: "hover", style: "{across} max-width: {room}px", src: "{source}", alt: "" }
+        Under::File(file, preview) => rsx! {
+            Whole { class: "hover", style: "{across} max-width: {room}px", file, preview }
         },
         Under::Post(at) => {
             let threads = shown.threads.read();
