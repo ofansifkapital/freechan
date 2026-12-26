@@ -1,0 +1,445 @@
+//! Tests of the front page and the tag pages.
+
+use freechan_client::Member;
+use freechan_common::v2::*;
+use freechan_index::*;
+use freechan_tools::{ban, hide, tag_list, testing::*, write};
+use DeltaPayload::{Ban, Tags, Tombstone};
+
+type Page = TestBox<IndexParams>;
+
+fn page(tag: Option<&str>) -> Page {
+    TestBox(IndexParams {
+        admin_pubkey: freechan_tools::public(&admin()),
+        genesis_issuer_cert: cert(),
+        board_tag: "test".into(),
+        tag: tag.map(Into::into),
+    })
+}
+
+fn front() -> Page {
+    page(None)
+}
+
+fn alice() -> Member {
+    member(10)
+}
+fn bob() -> Member {
+    member(11)
+}
+fn carol() -> Member {
+    member(12)
+}
+
+fn start(by: &Member, text: &str, timestamp: i64) -> Note {
+    first_post(by, text, timestamp, &["craft", "books"]).note()
+}
+
+fn answer(by: &Member, thread: &Note, text: &str, timestamp: i64) -> Note {
+    reply(by, thread.post_id(), text, timestamp).note()
+}
+
+fn note(note: &Note) -> DeltaPayload {
+    DeltaPayload::Note(note.clone())
+}
+
+fn banned(member: &Member, timestamp: i64) -> DeltaPayload {
+    Ban(ban(&admin(), member.id(), timestamp, "spam"))
+}
+
+fn hidden(note: &Note) -> DeltaPayload {
+    Tombstone(hide(&admin(), note.post_id(), 1, "spam"))
+}
+
+/// A thread by Alice with a reply by Bob, and an empty one by Carol.
+fn board(p: &Page) -> (IndexState, [Note; 3]) {
+    let thread = start(&alice(), "first", 100);
+    let reply = answer(&bob(), &thread, "reply", 101);
+    let other = start(&carol(), "other", 102);
+    let notes = [thread, reply, other];
+    let s = p.send_all(&IndexState::default(), notes.each_ref().map(note));
+    assert_eq!(s.notes.len(), 3);
+    (s, notes)
+}
+
+// ─── Forgeries ───────────────────────────────────────────────────────
+
+#[test]
+fn honest_records_are_accepted() {
+    for p in [front(), page(Some("craft"))] {
+        let (s, [thread, reply, _]) = board(&p);
+        let mut records = vec![
+            note(&start(&bob(), &"x".repeat(MAX_POST_TEXT), 1)),
+            note(&answer(&carol(), &thread, "yes", 1)),
+            banned(&member(20), 1),
+            hidden(&reply),
+        ];
+        if p.0.tag.is_none() {
+            records.push(Tags(tag_list(&admin(), 1, &["books", "craft"])));
+        }
+        for payload in records {
+            let sent = p.send(&s, payload.clone());
+            assert!(sent != s, "{payload:?}");
+            assert!(sent == p.merge(&s, &sent), "{payload:?}");
+            assert!(sent == p.send(&sent, payload), "sending twice changes it");
+        }
+    }
+}
+
+#[test]
+fn forged_records_are_refused() {
+    for p in [front(), page(Some("craft"))] {
+        let (s, [thread, reply, _]) = board(&p);
+        let (alice, bob) = (alice(), bob());
+
+        // By somebody who never bought a key.
+        for by in [stranger(), borrower()] {
+            p.refuses(&s, "thread", note(&start(&by, "never paid", 1)));
+            p.refuses(&s, "reply", note(&answer(&by, &thread, "never paid", 1)));
+        }
+
+        // Every part of a note is signed.
+        type Change<'a> = (&'a str, &'a dyn Fn(&mut Head));
+        let changes: [Change; 8] = [
+            ("author", &|h| h.author = bob.id()),
+            ("date", &|h| h.timestamp += 1),
+            ("title", &|h| h.title = Some("changed".into())),
+            ("tags", &|h| h.tags.truncate(1)),
+            ("image", &|h| {
+                h.media = Some(MediaCommitments {
+                    media_key: [1; 32],
+                    image_hash: [2; 32],
+                })
+            }),
+            ("quotes", &|h| {
+                h.post_refs.push(PostRef {
+                    post_id: reply.post_id(),
+                    thread_id: thread.post_id(),
+                })
+            }),
+            ("start", &|h| h.start.push('!')),
+            ("text", &|h| h.text_hash = [0; 32]),
+        ];
+        for (what, change) in changes {
+            let mut x = start(&alice, "honest", 1);
+            change(&mut x.head);
+            p.refuses(&s, what, note(&x));
+        }
+        // A reply cannot move to another thread.
+        let mut x = reply.clone();
+        x.head.thread_id = Some([9; 32]);
+        p.refuses(&s, "moved", note(&x));
+
+        // Only the admin decides these.
+        let x = ban(&bob.key, alice.id(), 1, "spam");
+        p.refuses(&s, "banned by a member", Ban(x));
+        let x = hide(&bob.key, thread.post_id(), 1, "spam");
+        p.refuses(&s, "hidden by a member", Tombstone(x));
+        let x = tag_list(&bob.key, 1, &["mine"]);
+        p.refuses(&s, "tags by a member", Tags(x));
+        let mut x = tag_list(&admin(), 1, &["books"]);
+        x.tags.insert("mine".into());
+        p.refuses(&s, "changed tags", Tags(x));
+
+        // Not for a front page at all.
+        let post = reply_with_text();
+        assert!(p.try_send(&s, DeltaPayload::Post(post)).is_err());
+    }
+}
+
+fn reply_with_text() -> PostV2 {
+    reply(&bob(), [1; 32], "text", 1)
+}
+
+#[test]
+fn a_note_keeps_to_the_limits_of_a_post() {
+    let (p, by) = (front(), alice());
+    let (s, _) = board(&p);
+    let with = |tags: &[&str], title: Option<&str>| {
+        let body = SigningBodyV2 {
+            title: title.map(Into::into),
+            ..first_post(&by, "text", 1, tags).body
+        };
+        note(&write(&by, body).note())
+    };
+    assert!(p.send(&s, with(&["books"], Some("title"))) != s);
+    let many: Vec<_> = (0..=MAX_TAGS_V2).map(|i| format!("tag{i}")).collect();
+    let many: Vec<_> = many.iter().map(|t| &t[..]).collect();
+    p.refuses(&s, "many tags", with(&many, Some("title")));
+    p.refuses(&s, "no tag", with(&[], Some("title")));
+    p.refuses(&s, "bad tag", with(&["Two Words"], Some("title")));
+    p.refuses(&s, "no title", with(&["books"], None));
+    p.refuses(&s, "empty title", with(&["books"], Some(" ")));
+    let long = "x".repeat(MAX_TITLE_V2 + 1);
+    p.refuses(&s, "long title", with(&["books"], Some(&long)));
+
+    // The author signed this start, but it is longer than any honest one.
+    let mut x = start(&by, "text", 1);
+    x.head.start = "x".repeat(10_000);
+    x.signature = ed25519_dalek::Signer::sign(&by.key, &x.head.signing_bytes());
+    p.refuses(&s, "long start", note(&x));
+    let x = tag_list(&admin(), 1, &["Not a tag"]);
+    p.refuses(&s, "bad tag of the admin", Tags(x));
+}
+
+#[test]
+fn records_filed_in_the_wrong_place_are_refused() {
+    let p = front();
+    let (s, [thread, ..]) = board(&p);
+    let mut bad = s.clone();
+    bad.notes.insert([9; 32], thread);
+    p.refuses_copy(&s, "note", &bad);
+
+    let craft = page(Some("craft"));
+    let (s, _) = board(&craft);
+    let elsewhere = first_post(&bob(), "no craft", 1, &["books"]).note();
+    craft.refuses(&s, "thread with other tags", note(&elsewhere));
+    let tags = Tags(tag_list(&admin(), 1, &["books"]));
+    craft.refuses(&s, "tags on a tag page", tags);
+}
+
+#[test]
+fn a_new_box_with_anything_that_is_not_allowed_is_refused() {
+    let p = front();
+    let (s, [thread, reply, _]) = board(&p);
+    assert!(p.accepts(&s));
+    assert!(!p.accepts(&slip_in(&s, banned(&bob(), 1))));
+    assert!(!p.accepts(&slip_in(&s, hidden(&reply))));
+    let mut stray = s.clone();
+    stray.notes.remove(&thread.post_id());
+    assert!(!p.accepts(&stray));
+}
+
+// ─── What stays ──────────────────────────────────────────────────────
+
+#[test]
+fn a_reply_needs_its_thread() {
+    let p = front();
+    let empty = IndexState::default();
+    let thread = start(&alice(), "first", 100);
+    let reply = answer(&bob(), &thread, "reply", 101);
+    assert!(p.send(&empty, note(&reply)) == empty);
+    let both = [&reply, &thread].map(|n| DeltaEnvelope { payload: note(n) }.encode());
+    assert_eq!(
+        p.receive(&empty, &[&both[0], &both[1]])
+            .unwrap()
+            .notes
+            .len(),
+        2
+    );
+}
+
+#[test]
+fn a_ban_removes_the_notes_of_a_member() {
+    for p in [front(), page(Some("craft"))] {
+        let (s, [thread, reply, other]) = board(&p);
+        let after = p.send(&s, banned(&bob(), 9));
+        assert!(!after.notes.contains_key(&reply.post_id()));
+        assert_eq!(after.notes.len(), 2);
+        for late in [note(&reply), note(&start(&bob(), "again", 200))] {
+            assert!(p.send(&after, late) == after);
+        }
+        assert!(p.exchange(&after, &s) == after);
+
+        // The thread of a banned member stays only because others have replies in it.
+        let both = p.send_all(&s, [banned(&alice(), 9), banned(&carol(), 9)]);
+        let left: Vec<_> = both.notes.keys().copied().collect();
+        let mut expected = [thread.post_id(), reply.post_id()];
+        expected.sort();
+        assert_eq!(left, expected);
+        assert!(!both.notes.contains_key(&other.post_id()));
+        let nobody = p.send(&both, banned(&bob(), 9));
+        assert!(nobody.notes.is_empty());
+        p.exchange(&nobody, &s);
+    }
+}
+
+#[test]
+fn a_hidden_post_leaves_no_note() {
+    let p = front();
+    let (s, [thread, reply, other]) = board(&p);
+    let after = p.send(&s, hidden(&reply));
+    assert_eq!(after.notes.len(), 2);
+    assert!(p.send(&after, note(&reply)) == after);
+    let after = p.send(&s, hidden(&thread));
+    assert_eq!(
+        after.notes.into_keys().collect::<Vec<_>>(),
+        [other.post_id()]
+    );
+}
+
+#[test]
+fn the_newest_list_of_tags_counts() {
+    let p = front();
+    let empty = IndexState::default();
+    let with = |ts, tags: &[&str]| p.send(&empty, Tags(tag_list(&admin(), ts, tags)));
+    let tags = |s: IndexState| s.tags.unwrap().tags.into_iter().collect::<Vec<_>>();
+    for (old, new) in [("a", "b"), ("b", "a")] {
+        let both = p.exchange(&with(1, &[old]), &with(2, &[new]));
+        assert_eq!(tags(both), [new]);
+    }
+    p.exchange(&with(1, &["a"]), &with(1, &["b"]));
+}
+
+// ─── Limits ──────────────────────────────────────────────────────────
+
+/// Files threads without sending each one, which would be slow.
+fn fill(s: &mut IndexState, by: &Member, count: usize, timestamp: i64) {
+    for i in 0..count {
+        let n = start(by, &format!("filler {i}"), timestamp);
+        s.notes.insert(n.post_id(), n);
+    }
+}
+
+#[test]
+fn one_member_cannot_push_out_everything() {
+    let p = front();
+    let (s, _) = board(&p);
+    let mut flood = IndexState::default();
+    fill(&mut flood, &member(67), MAX_NOTES_PER_MEMBER + 5, i64::MAX);
+    let after = p.merge(&s, &flood);
+    assert_eq!(after.notes.len(), MAX_NOTES_PER_MEMBER + 3);
+    assert!(s.notes.keys().all(|id| after.notes.contains_key(id)));
+}
+
+#[test]
+fn a_full_page_keeps_the_newest_notes() {
+    let p = front();
+    let mut s = IndexState::default();
+    // The oldest note of all, whose thread still gets replies.
+    let old = start(&alice(), "old thread", 1);
+    s.notes.insert(old.post_id(), old.clone());
+    for i in 0..10 {
+        let count = MAX_NOTES_PER_MEMBER - usize::from(i == 9);
+        fill(&mut s, &member(20 + i), count, 100);
+    }
+    assert_eq!(s.notes.len(), MAX_NOTES);
+    let alone = start(&bob(), "newer thread", 200);
+    let ours = p.send(&s, note(&alone));
+    assert_eq!(ours.notes.len(), MAX_NOTES);
+    assert!(!ours.notes.contains_key(&old.post_id()));
+    // With a new reply, the old thread stays, one over the limit.
+    let theirs = p.send(&s, note(&answer(&bob(), &old, "new reply", 201)));
+    assert!(theirs.notes.contains_key(&old.post_id()));
+    assert_eq!(theirs.notes.len(), MAX_NOTES + 1);
+    let both = p.exchange(&ours, &theirs);
+    assert!(both.notes.contains_key(&old.post_id()));
+    assert_eq!(both.notes.len(), MAX_NOTES + 1);
+}
+
+/// Limits applied in another order would leave room, and old copies would fill it again.
+#[test]
+fn a_member_over_the_limit_leaves_no_gap_on_a_full_page() {
+    let mut s = IndexState::default();
+    fill(&mut s, &member(20), MAX_NOTES_PER_MEMBER + 5, 300);
+    for i in 1..11 {
+        fill(
+            &mut s,
+            &member(20 + i),
+            MAX_NOTES_PER_MEMBER,
+            200 - i as i64,
+        );
+    }
+    let after = front().merge(&IndexState::default(), &s);
+    assert_eq!(after.notes.len(), MAX_NOTES);
+    assert!(front().merge(&after, &s) == after);
+}
+
+/// Clients must send both notes together.
+#[test]
+fn a_reply_to_a_forgotten_thread_needs_the_note_of_the_thread_with_it() {
+    let p = front();
+    let mut s = IndexState::default();
+    for i in 0..10 {
+        fill(&mut s, &member(20 + i), MAX_NOTES_PER_MEMBER, 100);
+    }
+    let old = start(&alice(), "old", 1);
+    let reply = answer(&bob(), &old, "reply", 200);
+    assert!(p.send_all(&s, [note(&old), note(&reply)]) == s);
+    assert!(p.send_all(&s, [note(&reply), note(&old)]) == s);
+    let both = slip_in(&slip_in(&IndexState::default(), note(&old)), note(&reply));
+    let after = p.merge(&s, &both);
+    assert!([old, reply]
+        .iter()
+        .all(|n| after.notes.contains_key(&n.post_id())));
+}
+
+// ─── Copies ──────────────────────────────────────────────────────────
+
+#[test]
+fn copies_notice_every_missing_note() {
+    let p = front();
+    let (s, [thread, ..]) = board(&p);
+    // Older than the last activity of its thread.
+    let more = p.send(&s, note(&answer(&carol(), &thread, "late", 1)));
+    assert!(p.exchange(&s, &more) == more);
+}
+
+#[test]
+fn a_new_note_does_not_send_the_whole_page() {
+    let mut s = IndexState::default();
+    for i in 0..10 {
+        fill(&mut s, &member(20 + i), MAX_NOTES_PER_MEMBER, 1);
+    }
+    let more = slip_in(&s, note(&start(&carol(), "new", 2)));
+    let known = summary::<IndexState>(&pack(&s)).unwrap();
+    assert!(known.len() <= 4096);
+    let missing = difference::<IndexState>(&pack(&more), &known).unwrap();
+    assert!(missing.len() < pack(&more).len() / 50, "{}", missing.len());
+    let p = front();
+    assert!(p.receive(&s, &[&missing]).unwrap() == p.merge(&s, &more));
+}
+
+#[test]
+fn copies_agree_when_a_member_has_two_credentials() {
+    let p = front();
+    let again = Member {
+        credential: freechan_tools::admit(&issuer(), &alice().key, 1),
+        ..alice()
+    };
+    let with = |by: &Member| p.send(&IndexState::default(), note(&start(by, "first", 1)));
+    let (a, b) = (with(&alice()), with(&again));
+    assert!(a != b);
+    p.exchange(&a, &b);
+}
+
+fn copies_agree_however_they_meet(tag: Option<&str>, seed: u64) {
+    let p = page(tag);
+    let (base, [thread, reply, other]) = board(&p);
+    let members = [alice(), bob(), carol()];
+    let mut events = vec![];
+    for (i, by) in members.iter().enumerate() {
+        for j in 0..3 {
+            let date = 200 + (i * j) as i64;
+            let new = start(by, &format!("thread {j}"), date);
+            events.push(note(&new));
+            for (k, by) in members.iter().enumerate() {
+                let text = format!("reply {k}");
+                events.push(note(&answer(by, &new, &text, date + k as i64)));
+            }
+            events.push(note(&answer(by, &thread, &format!("reply {j}"), date)));
+        }
+    }
+    for ts in [1, 2] {
+        events.push(banned(&members[ts as usize], ts));
+        if tag.is_none() {
+            let tags = [["books", "a"], ["craft", "b"]][ts as usize - 1];
+            events.push(Tags(tag_list(&admin(), ts, &tags)));
+        }
+    }
+    events.extend([hidden(&reply), hidden(&other)]);
+    p.agrees_however_copies_meet(&base, &events, seed);
+}
+
+#[test]
+fn copies_of_the_front_page_agree_1() {
+    copies_agree_however_they_meet(None, 1);
+}
+#[test]
+fn copies_of_the_front_page_agree_2() {
+    copies_agree_however_they_meet(None, 2);
+}
+#[test]
+fn copies_of_a_tag_page_agree() {
+    copies_agree_however_they_meet(Some("craft"), 3);
+}

@@ -1,4 +1,5 @@
-//! Fills a test board, with new throwaway keys, and writes its settings to a file.
+//! Fills a test board, with new throwaway keys, and writes its settings and the SkeletonKey
+//! of one member to files.
 //!
 //! Every third thread has a picture, and a thread has 0 to 24 replies. Some threads are
 //! special, for the browser tests:
@@ -11,11 +12,10 @@
 //!   second is long, and its third quotes the second.
 //! - 8: every reply is 16,000 empty lines.
 
-use ed25519_dalek::{Signature, Signer, SigningKey};
-use freechan_client::{short, Board, Id, Node};
-use freechan_common::v2::pack;
+use ed25519_dalek::SigningKey;
+use freechan_client::{short, Board, Member, Node};
 use freechan_common::v2::*;
-use freechan_index::{tag_body, AddTag, DeltaWrap, IndexContract, ModeDelta};
+use freechan_index::IndexContract;
 use freechan_thread_shard::ThreadShard;
 use freechan_tools::*;
 use freenet_stdlib::prelude::ContractCode;
@@ -50,68 +50,7 @@ struct Made {
     params: Vec<u8>,
     state: Vec<u8>,
     /// For the front page.
-    notes: Vec<Vec<u8>>,
-}
-
-struct Member {
-    key: SigningKey,
-    credential: freechan_common::SkeletonKeyCredential,
-}
-
-impl Member {
-    fn post(&self, mut body: SigningBodyV2) -> PostV2 {
-        body.author = public(&self.key);
-        PostV2 {
-            signature: self.key.sign(&body.signing_bytes()),
-            credential: self.credential.clone(),
-            body,
-        }
-    }
-
-    fn note(&self, thread_id: Id, post: &PostV2) -> PostNotice {
-        let mut note = PostNotice {
-            thread_id,
-            reply_post_id: post.post_id(),
-            author: public(&self.key),
-            ts: post.body.timestamp,
-            action: if post.is_op() {
-                NoticeAction::Op
-            } else {
-                NoticeAction::Reply
-            },
-            preview: start_of(&post.body.content),
-            signature: Signature::from_bytes(&[0; 64]),
-        };
-        note.signature = self.key.sign(&note.signing_bytes());
-        note
-    }
-
-    fn register(&self, first: &PostV2) -> RegisterThread {
-        let mut thread = RegisterThread {
-            thread_id: first.post_id(),
-            title: first.body.title.clone().unwrap(),
-            tags: first.body.tags.clone(),
-            excerpt: start_of(&first.body.content),
-            thumb: first.body.media.map(|m| m.media_key),
-            thumb_hash: first.body.media.map(|m| m.image_hash),
-            author: public(&self.key),
-            ts: first.body.timestamp,
-            signature: Signature::from_bytes(&[0; 64]),
-        };
-        thread.signature = self.key.sign(&thread.signing_bytes());
-        thread
-    }
-}
-
-/// At most 200 bytes and "...", without cutting a letter in two.
-fn start_of(text: &str) -> String {
-    let start = &text[..text.floor_char_boundary(200)];
-    let more = if start.len() < text.len() { " ..." } else { "" };
-    format!("{start}{more}")
-}
-
-fn change(delta: ModeDelta, op_post: Option<PostV2>) -> Vec<u8> {
-    pack(&DeltaWrap { delta, op_post })
+    notes: Vec<DeltaPayload>,
 }
 
 fn thread(
@@ -122,18 +61,11 @@ fn thread(
     images: &[MediaCommitments],
     board: &Board,
 ) -> Made {
-    let author = &members[t % members.len()];
     let first = first_post(t, now, members, images);
     let mut body = first.body.clone();
     let started = body.timestamp;
     let id = first.post_id();
-    let mut notes = vec![
-        change(
-            ModeDelta::Register(author.register(&first)),
-            Some(first.clone()),
-        ),
-        change(ModeDelta::Notice(author.note(id, &first)), None),
-    ];
+    let mut notes = vec![DeltaPayload::Note(first.note())];
     let mut posts = vec![DeltaPayload::Post(first)];
     let mut replies = vec![];
     (body.thread_id, body.title, body.media) = (Some(id), None, None);
@@ -166,24 +98,21 @@ fn thread(
             (4, 1) => body.content = "A long post.\n".repeat(60),
             _ => {}
         }
-        let reply = author.post(body.clone());
+        let reply = write(author, body.clone());
         replies.push(reply.post_id());
-        notes.push(change(ModeDelta::Notice(author.note(id, &reply)), None));
+        notes.push(DeltaPayload::Note(reply.note()));
         posts.push(DeltaPayload::Post(reply));
     }
     if t == 1 {
-        let (hidden, notice) = hide(admin, id, replies[0]);
-        posts.push(DeltaPayload::Tombstone(hidden));
-        notes.push(change(ModeDelta::TombstoneNotice(notice), None));
+        let hidden = DeltaPayload::Tombstone(hide(admin, replies[0], 0, "a test"));
+        posts.push(hidden.clone());
+        notes.push(hidden);
     }
     if t == 2 {
-        posts.push(DeltaPayload::CloseThread(close(admin, id, now, &replies)));
+        posts.push(DeltaPayload::CloseThread(close(admin, &id, now, &replies)));
     }
-    let posts = posts
-        .into_iter()
-        .map(|payload| DeltaEnvelope { payload }.encode());
     let params = board.thread_params(id);
-    let state = apply::<ThreadShard>(&params, posts.collect()).expect("an allowed thread");
+    let state = apply::<ThreadShard>(&params, posts).expect("an allowed thread");
     Made {
         params: pack(&params),
         state,
@@ -196,7 +125,6 @@ fn first_post(t: usize, now: i64, members: &[Member], images: &[MediaCommitments
     let mut body = SigningBodyV2 {
         thread_id: None,
         author: [0; 32],
-        author_name: None,
         timestamp: now - 3600 * (t as i64 * 7 + 1),
         content: TEXTS[t % TEXTS.len()].into(),
         title: Some(TITLES[t % TITLES.len()].into()),
@@ -207,42 +135,14 @@ fn first_post(t: usize, now: i64, members: &[Member], images: &[MediaCommitments
     if let Some(media) = body.media.as_mut().filter(|_| t == 3) {
         media.image_hash = [0; 32];
     }
-    members[t % members.len()].post(body)
-}
-
-fn hide(admin: &SigningKey, thread_id: Id, post_id: Id) -> (TombstoneRecordV2, TombstoneNotice) {
-    let mut record = TombstoneRecordV2 {
-        post_id,
-        timestamp: 0,
-        reason: "a test".into(),
-        signature: Signature::from_bytes(&[0; 64]),
-    };
-    record.signature = admin.sign(&record.signing_bytes());
-    let mut notice = TombstoneNotice {
-        post_id,
-        thread_id,
-        reason: "a test".into(),
-        signature: record.signature,
-    };
-    notice.signature = admin.sign(&notice.signing_bytes());
-    (record, notice)
-}
-
-fn close(admin: &SigningKey, thread_id: Id, timestamp: i64, kept: &[Id]) -> CloseRecord {
-    let mut record = CloseRecord {
-        kept: kept.iter().copied().collect(),
-        timestamp,
-        signature: Signature::from_bytes(&[0; 64]),
-    };
-    record.signature = admin.sign(&record.signing_bytes(&thread_id));
-    record
+    write(&members[t % members.len()], body)
 }
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [host, contracts, threads, file] = &args[..] else {
-        return Err("usage: test-board <host:port> <folder of the built contracts> <number of threads> <board.json>".into());
+    let [host, contracts, threads, file, keys] = &args[..] else {
+        return Err("usage: test-board <host:port> <folder of the built contracts> <number of threads> <board.json> <file for a member's key>".into());
     };
     let code = |name: &str| std::fs::read(format!("{contracts}/{name}.wasm"));
     let (index_code, thread_code) = (code("freechan_index")?, code("freechan_thread_shard")?);
@@ -277,16 +177,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         put(&mut node, image, state).await?;
     }
 
-    let mut index: Vec<Vec<u8>> = TAGS
-        .iter()
-        .map(|tag| {
-            let tag = AddTag {
-                tag: tag.to_string(),
-                signature: admin.sign(&tag_body(tag, true)),
-            };
-            change(ModeDelta::AddTag(tag), None)
-        })
-        .collect();
+    let mut index = vec![DeltaPayload::Tags(tag_list(&admin, now, &TAGS))];
     let make = |t| thread(t, now, &admin, &members, &images, &board);
     let workers = std::thread::available_parallelism()?.get();
     let made: Vec<_> = std::thread::scope(|scope| {
@@ -307,5 +198,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("front page: {} bytes", state.len());
     put(&mut node, contract(&index_code, pack(&params)), state).await?;
     std::fs::write(file, serde_json::to_string(&board)?)?;
+    std::fs::write(keys, members[0].export())?;
     Ok(())
 }

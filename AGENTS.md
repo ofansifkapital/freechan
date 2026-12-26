@@ -88,7 +88,7 @@ Our history before 25 December 2026 is private. Never bring its commits in here;
 ## The code
 
 - `contracts/`: the programs that run on Freenet, in Rust. One holds a thread, one the
-  front page and tag pages, one the names, one a member's profile, one an image.
+  front page and tag pages, one a member's profile, one an image.
 - `common/`: what the contracts share.
 - `client/`: what every client does in the same way: find the boxes of a board, read them,
   and work out what to show. It also has a small command line, to try it without a browser.

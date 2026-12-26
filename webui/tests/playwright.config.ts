@@ -9,7 +9,7 @@ export default defineConfig({
   reporter: "list",
   use: { viewport: { width: 1000, height: 800 } },
   projects: [
-    { name: "reading", testMatch: "reading.spec.ts" },
+    { name: "reading", testIgnore: "node.spec.ts" },
     { name: "node", testMatch: "node.spec.ts", dependencies: ["reading"] },
   ],
 });

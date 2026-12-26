@@ -1,10 +1,11 @@
-//! Making keys, and sending boxes to Freenet.
+//! Making keys and signed records, and sending boxes to Freenet.
+
+pub mod testing;
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
-use ed25519_dalek::{Signer, SigningKey};
-use freechan_client::Node;
-use freechan_common::v2::pack;
-use freechan_common::{v2::MediaCommitments, IssuerCert, SkeletonKeyCredential};
+use ed25519_dalek::{Signature, Signer, SigningKey};
+use freechan_client::{Id, Member, Node};
+use freechan_common::{v2::*, IssuerCert, SkeletonKeyCredential};
 use freenet_stdlib::client_api::{ContractRequest, ContractResponse, HostResponse};
 use freenet_stdlib::prelude::*;
 use serde::Serialize;
@@ -42,14 +43,86 @@ pub fn admit(issuer: &SigningKey, member: &SigningKey, now: i64) -> SkeletonKeyC
     }
 }
 
+/// Until the signature is known.
+const UNSIGNED: [u8; 64] = [0; 64];
+
+/// Signs a post in the name of its author.
+pub fn write(by: &Member, body: SigningBodyV2) -> PostV2 {
+    let body = SigningBodyV2 {
+        author: by.id(),
+        ..body
+    };
+    PostV2 {
+        signature: by.key.sign(&body.signing_bytes()),
+        credential: by.credential.clone(),
+        body,
+    }
+}
+
+pub fn vote(by: &Member, target: VoteTarget, approve: bool, ts: i64) -> VoteRecord {
+    let mut vote = VoteRecord {
+        voter: by.id(),
+        target,
+        approve,
+        ts,
+        signature: Signature::from_bytes(&UNSIGNED),
+        credential: by.credential.clone(),
+    };
+    vote.signature = by.key.sign(&vote.signing_bytes());
+    vote
+}
+
+pub fn ban(admin: &SigningKey, member: Id, timestamp: i64, reason: &str) -> BanRecord {
+    let mut ban = BanRecord {
+        author: member,
+        timestamp,
+        reason: reason.into(),
+        signature: Signature::from_bytes(&UNSIGNED),
+    };
+    ban.signature = admin.sign(&ban.signing_bytes());
+    ban
+}
+
+pub fn hide(admin: &SigningKey, post: Id, timestamp: i64, reason: &str) -> TombstoneRecordV2 {
+    let mut hidden = TombstoneRecordV2 {
+        post_id: post,
+        timestamp,
+        reason: reason.into(),
+        signature: Signature::from_bytes(&UNSIGNED),
+    };
+    hidden.signature = admin.sign(&hidden.signing_bytes());
+    hidden
+}
+
+/// Closes a thread, and keeps only these replies.
+pub fn close(admin: &SigningKey, thread: &Id, timestamp: i64, kept: &[Id]) -> CloseRecord {
+    let mut closed = CloseRecord {
+        kept: kept.iter().copied().collect(),
+        timestamp,
+        signature: Signature::from_bytes(&UNSIGNED),
+    };
+    closed.signature = admin.sign(&closed.signing_bytes(thread));
+    closed
+}
+
+pub fn tag_list(admin: &SigningKey, timestamp: i64, tags: &[&str]) -> TagList {
+    let mut list = TagList {
+        tags: tags.iter().map(|t| t.to_string()).collect(),
+        timestamp,
+        signature: Signature::from_bytes(&UNSIGNED),
+    };
+    list.signature = admin.sign(&list.signing_bytes());
+    list
+}
+
 /// Runs the rules of a contract here, on a new box and these changes.
 pub fn apply<C: ContractInterface>(
     params: &impl Serialize,
-    changes: Vec<Vec<u8>>,
+    changes: Vec<DeltaPayload>,
 ) -> Result<Vec<u8>, String> {
     let changes = changes
         .into_iter()
-        .map(|c| UpdateData::Delta(StateDelta::from(c)));
+        .map(|payload| UpdateData::Delta(DeltaEnvelope { payload }.encode().into()));
     C::update_state(
         Parameters::from(pack(params)),
         State::from(vec![]),

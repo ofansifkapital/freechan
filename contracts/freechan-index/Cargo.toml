@@ -9,8 +9,11 @@ license = "GPL-3.0-only"
 freenet-stdlib = { version = "0.12.4", features = ["contract"], default-features = false }
 freechan-common = { path = "../../common" }
 serde.workspace = true
-ciborium.workspace = true
-ed25519-dalek = { workspace = true, default-features = false, features = ["alloc", "serde"] }
+
+[dev-dependencies]
+ed25519-dalek.workspace = true
+freechan-client = { path = "../../client" }
+freechan-tools = { path = "../../tools" }
 
 [lib]
 crate-type = ["cdylib", "rlib"]

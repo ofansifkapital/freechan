@@ -1,138 +1,102 @@
 //! The front page of a board, or the page of one tag. The settings say which.
+//!
+//! It holds the newest notes, and the note of the first post of each thread that they are in.
 
-pub mod defs;
-pub mod state;
-
-pub use defs::{
-    tag_body, valid_tag, AddTag, BumpBanEpoch, DeltaWrap, IndexParams, IndexState, ModeDelta,
-    ModeState, RemoveTag, TagState, ThreadDescriptor, ThreadEntry, MAX_EXCERPT_LEN, MAX_TAGS,
-    MAX_TITLE_LEN, REGISTRY_CAP, TAG_NOTICE_WINDOW, TAG_THREADS_CAP, WINDOW_SIZE,
-};
+use freechan_common::{authorities, contract_of, v2::*, IssuerCert};
 use freenet_stdlib::prelude::*;
+use serde::{Deserialize, Serialize};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet};
 
-fn invalid(msg: String) -> ContractError {
-    ContractError::Other(format!("freechan-index: {msg}"))
+type Id = [u8; 32];
+
+/// With the first posts that stay for their replies, a page can hold twice as many. More would
+/// be too slow to check: Freenet stops a contract after five seconds.
+pub const MAX_NOTES: usize = 2_000;
+/// Limits how many notes of others one member can push out.
+pub const MAX_NOTES_PER_MEMBER: usize = 200;
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct IndexParams {
+    pub admin_pubkey: [u8; 32],
+    pub genesis_issuer_cert: IssuerCert,
+    pub board_tag: String,
+    /// `None` for the front page.
+    pub tag: Option<String>,
 }
 
-fn decode_state(bytes: &[u8]) -> Result<ModeState, ContractError> {
-    ciborium::de::from_reader(bytes).map_err(|e| invalid(format!("state CBOR: {e}")))
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct IndexState {
+    pub notes: BTreeMap<Id, Note>,
+    pub moderation: Moderation,
+    /// Only on the front page.
+    pub tags: Option<TagList>,
 }
 
-fn encode_state(st: &ModeState) -> Result<Vec<u8>, ContractError> {
-    let mut buf = Vec::new();
-    ciborium::ser::into_writer(st, &mut buf).map_err(|e| invalid(format!("state CBOR: {e}")))?;
-    Ok(buf)
-}
+contract_of!(IndexContract, IndexState);
 
-pub struct IndexContract;
+impl Contents for IndexState {
+    type Settings = IndexParams;
 
-#[contract]
-impl ContractInterface for IndexContract {
-    fn validate_state(
-        _parameters: Parameters<'static>,
-        state: State<'static>,
-        _related: RelatedContracts<'static>,
-    ) -> Result<ValidateResult, ContractError> {
-        if state.as_ref().is_empty() {
-            return Ok(ValidateResult::Valid);
+    fn from_change(change: DeltaPayload) -> Result<Self, String> {
+        let mut s = Self::default();
+        match change {
+            DeltaPayload::Note(n) => drop(s.notes.insert(n.post_id(), n)),
+            DeltaPayload::Tombstone(t) => s.moderation = Moderation::from_hidden(t),
+            DeltaPayload::Ban(b) => s.moderation = Moderation::from_ban(b),
+            DeltaPayload::Tags(t) => s.tags = Some(t),
+            _ => return Err("this change is not for a front page".into()),
         }
-        let st = decode_state(state.as_ref())?;
-        match st {
-            ModeState::Index(idx) => {
-                if idx.registry.len() > REGISTRY_CAP {
-                    return Err(invalid("registry over hard cap".to_string()));
-                }
-                for d in &idx.registry {
-                    if d.title.is_empty() || d.tags.len() > MAX_TAGS {
-                        return Err(invalid("invalid descriptor".to_string()));
-                    }
-                }
-                for id in idx.threads.keys() {
-                    if !idx.registry.iter().any(|d| d.thread_id == *id) {
-                        return Err(invalid("windowed thread missing from registry".to_string()));
-                    }
-                }
-                Ok(ValidateResult::Valid)
-            }
-            ModeState::Tag(tag) => {
-                if tag.threads.len() > TAG_THREADS_CAP {
-                    return Err(invalid("tag threads over cap".to_string()));
-                }
-                for v in tag.notices.values() {
-                    if v.len() > TAG_NOTICE_WINDOW {
-                        return Err(invalid("notice window over cap".to_string()));
-                    }
-                }
-                Ok(ValidateResult::Valid)
-            }
-        }
+        Ok(s)
     }
 
-    fn update_state(
-        parameters: Parameters<'static>,
-        state: State<'static>,
-        data: Vec<UpdateData<'static>>,
-    ) -> Result<UpdateModification<'static>, ContractError> {
-        let params: IndexParams = ciborium::de::from_reader(parameters.as_ref())
-            .map_err(|e| invalid(format!("params CBOR: {e}")))?;
-        let mut st: ModeState = if state.as_ref().is_empty() {
-            if params.tag.is_some() {
-                ModeState::Tag(TagState::default())
-            } else {
-                ModeState::Index(IndexState::default())
-            }
-        } else {
-            decode_state(state.as_ref())?
-        };
-        let admin = ed25519_dalek::VerifyingKey::from_bytes(&params.admin_pubkey)
-            .map_err(|e| invalid(format!("bad admin key: {e}")))?;
-
-        for update in data {
-            let bytes: Vec<u8> = match update {
-                UpdateData::Delta(d) => d.as_ref().to_vec(),
-                UpdateData::State(s) => s.as_ref().to_vec(),
-                other => return Err(invalid(format!("unsupported update variant: {other:?}"))),
-            };
-            // Freenet passes the empty contents of a new box through here.
-            if bytes.is_empty() {
-                continue;
-            }
-            let as_peer: Result<ModeState, _> = ciborium::de::from_reader(&bytes[..]);
-            if let Ok(peer) = as_peer {
-                defs::merge_peer(&mut st, peer).map_err(invalid)?;
-                continue;
-            }
-            let wrap: DeltaWrap = ciborium::de::from_reader(&bytes[..])
-                .map_err(|e| invalid(format!("delta CBOR: {e}")))?;
-            defs::apply_wrap(&mut st, &params, &admin, wrap).map_err(invalid)?;
-        }
-
-        let buf = encode_state(&st)?;
-        Ok(UpdateModification::valid(State::from(buf)))
+    fn retain(&mut self, wanted: Wanted) {
+        retain(&mut self.notes, wanted);
+        self.moderation.retain(wanted);
+        retain_one(&mut self.tags, wanted);
     }
 
-    fn summarize_state(
-        _parameters: Parameters<'static>,
-        state: State<'static>,
-    ) -> Result<StateSummary<'static>, ContractError> {
-        let st = decode_state(state.as_ref())?;
-        let sum = match st {
-            ModeState::Index(idx) => state::index_summary(&idx),
-            ModeState::Tag(tag) => state::tag_summary(&tag),
-        };
-        Ok(StateSummary::from(sum))
+    fn check(&self, settings: &IndexParams) -> Result<(), String> {
+        let (admin, issuer) = authorities(&settings.admin_pubkey, &settings.genesis_issuer_cert)?;
+        for (id, note) in &self.notes {
+            filed(note.post_id() == *id)?;
+            if let Some(tag) = &settings.tag {
+                filed(!note.is_op() || note.head.tags.contains(tag))?;
+            }
+            note.verify(&issuer)?;
+        }
+        if let Some(tags) = &self.tags {
+            filed(settings.tag.is_none())?;
+            tags.verify(&admin)?;
+        }
+        self.moderation.check(&admin)
     }
 
-    fn get_state_delta(
-        _parameters: Parameters<'static>,
-        state: State<'static>,
-        summary: StateSummary<'static>,
-    ) -> Result<StateDelta<'static>, ContractError> {
-        let ours = Self::summarize_state(_parameters, state.clone())?;
-        if ours.as_ref() == summary.as_ref() && !state.as_ref().is_empty() {
-            Ok(StateDelta::from(Vec::new()))
-        } else {
-            Ok(StateDelta::from(state.as_ref().to_vec()))
+    fn add(&mut self, new: Self) {
+        for (id, note) in new.notes {
+            keep(&mut self.notes, id, note, |_| ());
         }
+        self.moderation.add(new.moderation);
+        replace(&mut self.tags, new.tags, |t| t.timestamp);
+    }
+
+    fn settle(&mut self) {
+        let known = &self.moderation;
+        self.notes.retain(|id, _| !known.is_hidden(id));
+        let first = |(id, n): (&Id, &Note)| n.is_op().then_some(*id);
+        let threads: BTreeSet<Id> = self.notes.iter().filter_map(first).collect();
+        self.notes
+            .retain(|_, n| n.head.thread_id.is_none_or(|t| threads.contains(&t)));
+
+        // A thread of a banned member stays only as long as others have replies in it.
+        let counted = |n: &&Note| !known.is_banned(&n.head.author);
+        let mut newest: BTreeMap<Id, &Note> = self.notes.iter().map(|(id, n)| (*id, n)).collect();
+        newest.retain(|_, n| counted(n));
+        let date = |n: &&Note| Reverse(n.head.timestamp);
+        keep_first(&mut newest, MAX_NOTES_PER_MEMBER, |n| n.head.author, date);
+        keep_first(&mut newest, MAX_NOTES, |_| (), date);
+        let mut stay: BTreeSet<Id> = newest.values().filter_map(|n| n.head.thread_id).collect();
+        stay.extend(newest.keys());
+        self.notes.retain(|id, _| stay.contains(id));
     }
 }

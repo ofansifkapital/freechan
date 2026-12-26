@@ -1,13 +1,12 @@
 //! What the front page shows.
 
 use crate::Id;
-use freechan_common::v2::{MediaCommitments, NoticeAction, PostNotice};
+use freechan_common::v2::{MediaCommitments, Note};
 use freechan_index::IndexState;
+use std::{cmp::Reverse, collections::BTreeMap};
 
 /// Replies shown under each thread.
 const NEWEST: usize = 2;
-/// Characters shown of a reply. The contract does not limit them.
-const PREVIEW: usize = 256;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FrontPage {
@@ -38,75 +37,62 @@ pub struct Line {
     pub posted: i64,
 }
 
-/// `now` is in seconds. A date in the future counts as now.
+/// `now` is in seconds.
 pub fn front_page(index: &IndexState, now: i64) -> FrontPage {
-    let hidden = |post: &Id| index.tombstoned.contains_key(post);
-    let mut threads: Vec<(i64, Row)> = index
-        .threads
-        .values()
-        .filter(|t| !hidden(&t.thread_id))
-        .map(|t| {
-            let notes = index.notices.get(&t.thread_id).map_or(&[][..], |n| n);
-            let shown = |n: &&PostNotice| {
-                let is_first = n.reply_post_id == t.thread_id;
-                !hidden(&n.reply_post_id)
-                    && !index.bans.contains(&n.author)
-                    && is_first == (n.action == NoticeAction::Op)
-            };
-            let (first, mut replies): (Vec<&PostNotice>, Vec<&PostNotice>) = notes
-                .iter()
-                .filter(shown)
-                .partition(|n| n.action == NoticeAction::Op);
-            replies.sort_by_key(|n| (n.ts, n.reply_post_id));
-            let posted = first.first().map_or(t.last_activity, |n| n.ts).min(now);
-            let newest = replies.last().map_or(posted, |n| n.ts.min(now).max(posted));
-            let row = Row {
-                thread: t.thread_id,
-                title: shown_title(Some(&t.title)),
-                excerpt: t.excerpt.clone(),
-                tags: t.tags.clone(),
-                image: t
-                    .thumb
-                    .zip(t.thumb_hash)
-                    .map(|(media_key, image_hash)| MediaCommitments {
-                        media_key,
-                        image_hash,
-                    }),
-                posted,
-                posts: 1 + replies.len(),
-                newest: replies[replies.len().saturating_sub(NEWEST)..]
-                    .iter()
-                    .map(|n| Line {
-                        post: n.reply_post_id,
-                        text: n.preview.chars().take(PREVIEW).collect(),
-                        posted: n.ts.min(now),
-                    })
-                    .collect(),
-            };
-            (newest, row)
-        })
-        .collect();
-    threads.sort_by_key(|(newest, row)| (std::cmp::Reverse(*newest), row.thread));
-
-    let count = |tag: &String| {
-        let threads = index.registry.iter();
-        threads
-            .filter(|t| t.tags.contains(tag) && !hidden(&t.thread_id))
-            .count()
+    // Dates come from the authors. One in the future must not hold a thread at the top.
+    let date = |n: &Note| match n.head.timestamp {
+        future if future > now + 3600 => 0,
+        date => date.min(now),
     };
-    let mut tags: Vec<_> = index.tags.iter().map(|t| (t.clone(), count(t))).collect();
+    let shown = |n: &Note| n.head.timestamp.min(now);
+    let mut replies: BTreeMap<Id, Vec<(Id, &Note)>> = BTreeMap::new();
+    for (id, note) in &index.notes {
+        if let Some(thread) = note.head.thread_id {
+            replies.entry(thread).or_default().push((*id, note));
+        }
+    }
+    let mut threads = Vec::new();
+    for (thread, first) in index.notes.iter().filter(|(_, n)| n.is_op()) {
+        let mut replies = replies.remove(thread).unwrap_or_default();
+        replies.sort_by_key(|(id, n)| (date(n), *id));
+        let newest = replies.last().map_or(0, |(_, n)| date(n)).max(date(first));
+        let line = |(post, n): &(Id, &Note)| Line {
+            post: *post,
+            text: n.head.start.clone(),
+            posted: shown(n),
+        };
+        let row = Row {
+            thread: *thread,
+            title: first.head.title.clone().unwrap_or_default(),
+            excerpt: first.head.start.clone(),
+            tags: first.head.tags.clone(),
+            image: first.head.media,
+            posted: shown(first),
+            posts: 1 + replies.len(),
+            newest: replies[replies.len().saturating_sub(NEWEST)..]
+                .iter()
+                .map(line)
+                .collect(),
+        };
+        threads.push((Reverse(newest), row));
+    }
+    threads.sort_by_key(|(newest, row)| (*newest, row.thread));
+    let mut threads: Vec<Row> = threads.into_iter().map(|(_, row)| row).collect();
+
+    // Anyone can write any tag in a post, but only the admin's tags count.
+    let known = index
+        .tags
+        .as_ref()
+        .map(|t| t.tags.clone())
+        .unwrap_or_default();
+    for row in &mut threads {
+        row.tags.retain(|tag| known.contains(tag));
+    }
+    let count = |tag: &String| threads.iter().filter(|t| t.tags.contains(tag)).count();
+    let mut tags: Vec<_> = known.iter().map(|t| (t.clone(), count(t))).collect();
     tags.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
 
-    FrontPage {
-        threads: threads.into_iter().map(|(_, row)| row).collect(),
-        tags,
-    }
-}
-
-/// A thread may have no title.
-pub(crate) fn shown_title(title: Option<&str>) -> String {
-    let title = title.filter(|title| !title.trim().is_empty());
-    title.unwrap_or("Untitled thread").into()
+    FrontPage { threads, tags }
 }
 
 /// "1 post", or "12 posts".

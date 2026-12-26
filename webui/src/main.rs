@@ -3,6 +3,7 @@
 mod front;
 mod hover;
 mod image;
+mod login;
 mod place;
 mod reader;
 mod thread;
@@ -44,7 +45,10 @@ fn App() -> Element {
 fn Page(board: Board) -> Element {
     let (name, motto) = (board.name.clone(), board.motto.clone());
     let shown = Shown::new();
-    let reader = use_coroutine(move |wanted| reader::follow(board.clone(), wanted, shown));
+    let reader = {
+        let board = board.clone();
+        use_coroutine(move |wanted| reader::follow(board.clone(), wanted, shown))
+    };
     let hover = hover::Hover::new();
     let route = place::follow(shown, reader, hover);
 
@@ -79,6 +83,7 @@ fn Page(board: Board) -> Element {
             if *shown.lost.read() {
                 p { role: "status", "No connection to Freenet. Trying again ..." }
             }
+            login::Login { board }
         }
         main {
             {page}

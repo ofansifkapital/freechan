@@ -77,7 +77,8 @@ start)
     node A 7571 31371 --is-gateway \
         --public-network-address 127.0.0.1 --public-network-port 31371
     node_b
-    "$built/$linux/debug/test-board" 127.0.0.1:7571 "$wasm" "$threads" "$folder/board.json"
+    "$built/$linux/debug/test-board" 127.0.0.1:7571 "$wasm" "$threads" \
+        "$folder/board.json" "$folder/member.key"
     XDG_CONFIG_HOME="$folder" "$fdev" website init test > /dev/null
     publish ;;
 page) publish ;;

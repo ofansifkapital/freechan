@@ -1,7 +1,6 @@
 //! Reads a board from the command line.
 
 use freechan_client::{ago, front_page, posts, Board, Node};
-use freechan_index::ModeState;
 
 #[tokio::main]
 async fn main() -> Result<(), String> {
@@ -12,7 +11,7 @@ async fn main() -> Result<(), String> {
     let board = std::fs::read_to_string(board).map_err(|e| format!("{board}: {e}"))?;
     let board = Board::from_json(&board)?;
     let mut node = Node::connect(&format!("http://{host}")).await?;
-    let Some(ModeState::Index(index)) = node.read(board.front_page().id()).await? else {
+    let Some(index) = node.read(board.front_page().id()).await? else {
         return Err("Freenet cannot find this board".into());
     };
     let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs() as i64;

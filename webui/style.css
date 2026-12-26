@@ -32,7 +32,13 @@ a:hover { text-decoration: underline; }
 a.plain { color: inherit; }
 header { display: flex; justify-content: space-between; align-items: center; padding: 8px; }
 header img { height: 40px; display: block; }
-header [role="status"] { position: fixed; top: 8px; right: 8px; padding: 4px 8px; border-radius: 4px; background: var(--text); color: var(--page); }
+header [role="status"] { position: fixed; bottom: 8px; right: 8px; padding: 4px 8px; border-radius: 4px; background: var(--text); color: var(--page); }
+.login, .buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px 16px; }
+dialog { width: 600px; max-width: calc(100vw - 16px); margin: auto; padding: 16px; border: 0; border-radius: 4px; color: var(--text); background: var(--card); }
+dialog::backdrop { background: #0008; }
+dialog > * { margin-bottom: 12px; }
+dialog textarea { width: 100%; height: 220px; font: 12px/1.4 monospace; }
+dialog [role="alert"] { font-weight: bold; }
 main { max-width: 800px; margin: 0 auto; padding: 0 8px; }
 h1 { font-size: 30px; font-weight: 200; margin: 20px 0; }
 h1 + article:not(.post) { margin-top: 50px; }

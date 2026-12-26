@@ -1,7 +1,7 @@
 //! What the page of a thread shows.
 
-use crate::{front::shown_title, read_text, Id, TextLine};
-use freechan_common::v2::{MediaCommitments, PostRef, PostV2, QuoteAttestation};
+use crate::{read_text, Id, TextLine};
+use freechan_common::v2::{MediaCommitments, PostRef, PostV2};
 use freechan_thread_shard::ThreadShardState;
 use std::collections::BTreeMap;
 
@@ -53,31 +53,28 @@ pub fn thread_page(thread_id: Id, thread: &ThreadShardState) -> Option<ThreadPag
 
     let mut quoted_by: BTreeMap<Id, Vec<(i64, PostRef)>> = BTreeMap::new();
     for (id, post) in &posts {
-        let hidden = thread.tombstones.contains_key(id);
+        let hidden = thread.moderation.is_hidden(id);
         for quoted in post.body.post_refs.iter().filter(|_| !hidden) {
             let quoting = (post.body.timestamp, at(*id));
             quoted_by.entry(quoted.post_id).or_default().push(quoting);
         }
     }
-    // For its own posts, the thread knows better than a record that anyone can sign.
-    let elsewhere = |q: &&QuoteAttestation| q.source_thread_id != thread_id;
-    for quote in thread.quotes.values().filter(elsewhere) {
+    for (id, note) in &thread.quotes {
         let source = PostRef {
-            post_id: quote.source_post_id,
-            thread_id: quote.source_thread_id,
+            post_id: *id,
+            thread_id: note.thread_id(),
         };
-        let quoting = (quote.timestamp, source);
-        quoted_by
-            .entry(quote.target_post_id)
-            .or_default()
-            .push(quoting);
+        for quoted in &note.head.post_refs {
+            let quoting = (note.head.timestamp, source);
+            quoted_by.entry(quoted.post_id).or_default().push(quoting);
+        }
     }
 
     let mut show = |(id, post): (Id, &PostV2)| {
         let mut quoted_by = quoted_by.remove(&id).unwrap_or_default();
         quoted_by.sort();
         quoted_by.dedup();
-        let body = match thread.tombstones.get(&id) {
+        let body = match thread.moderation.hidden.get(&id) {
             Some(record) => Body::Hidden(record.reason.clone()),
             None => {
                 let known = [&post.body.post_refs[..], &here].concat();
@@ -95,9 +92,9 @@ pub fn thread_page(thread_id: Id, thread: &ThreadShardState) -> Option<ThreadPag
             quoted_by: quoted_by.into_iter().map(|(_, source)| source).collect(),
         }
     };
-    let hidden = thread.tombstones.contains_key(&thread_id);
+    let hidden = thread.moderation.is_hidden(&thread_id);
     Some(ThreadPage {
-        title: (!hidden).then(|| shown_title(first.body.title.as_deref())),
+        title: first.body.title.clone().filter(|_| !hidden),
         tags: if hidden {
             vec![]
         } else {
