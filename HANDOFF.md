@@ -1,12 +1,12 @@
 # Handoff
 
-Written on commit: b9a6389
+Written on commit: 1d1442d
 Date: 26 December 2026
-Branch: claude/custom-names
+Branch: claude/attachments-and-posting
 
-Sessions 1 to 6 are done, and the part of session 7 that needed no decisions: the contracts.
-**Next: the rest of session 7, attachments and posting.** Everything
-before it is merged.
+Sessions 1 to 7 are done. A member can now read, reply, start threads and attach files on a test
+board. **Next: session 8, the always-on node, with the user.** This branch waits for the user to
+merge it.
 
 ## What we are doing
 
@@ -40,32 +40,36 @@ From its next restart, this computer has 8 processors and 16 GB of memory (check
 
 The user is here most of the day until 1 January. Use that time to talk and decide.
 
-## What session 7 did so far
+## What session 7 did
 
-The front page, tag pages and profiles now refuse forged copies, notes of members who never
-bought a key, and notes of banned members. `docs/design.md` describes the result ("Posts and
-notes", "Merging", "Limits").
+First the contracts, which now refuse forged copies, notes of members who never bought a key,
+and notes of banned members. Then attachments, chosen names, the archive, and the form for
+writing. `docs/design.md` describes all of it. The code is in `client/src/file.rs`, `send.rs` and
+`list.rs`, and `webui/src/compose.rs`, `attachment.rs` and `preview.rs`.
 
-- **A note is the signed post without its text.** The author signs a hash of the text together
-  with all the rest. One record so replaced seven, and a false note or a false "referenced by"
-  is no longer possible.
-- The three steps of the thread contract are written once, in `common/src/v2/contents.rs`, and
-  all three contracts use them. So `freenet-scaffold` is not used: it asks each part of the
-  contents for the same work in four functions of its own, and leaves the limits and bans to us
-  (read in the source).
-- `tools/src/lib.rs` makes every signed record: posts, votes, bans, hidden posts, closings,
-  the list of tags. The admin tool can use it. `tools/src/testing.rs` holds what the tests of
-  the contracts share. `TestBox::refuses` sends a forgery alone, in a copy and in a new box.
-- Measured on this computer: one node takes about 0.33 ms for each note that it checks, so 0.7 s
-  for a full page of 2,000 and 1.3 s for the worst case of 4,000. Storing a page on a node with a
-  neighbour takes three to four times as long. Freenet stops a contract after 5 s. Not measured
-  on a slow computer. Building the cryptography for speed gains a fifth, and for 64 bits it is
-  twice as slow.
-- A fresh review found nothing that can be forged, and no copies that go in a circle, in 12,000
-  random rounds for each contract. What it found and could be fixed is fixed. The rest is
-  listed under sessions 7, 11 and 17.
-- To check that the tests notice, `~/freechan-webui-work/mutate/run.py` removes one safety check
-  at a time.
+- A fresh review of the second half found a build failure and six faults worth fixing. All are
+  fixed. The worst: previews of 38 bytes that unfold into gigabytes, without a click.
+- Tested on Freenet 1.0.0 with two nodes: 44 browser tests in Chromium. In Firefox a script posted
+  a video, and the user looked around and posted a picture. Not tested: the real network, Safari,
+  and whether a click on a `freenet:` link outside of the browser opens the file.
+- Learned about Freenet 1.0.0, all tested: a change to a box that does not exist gives an error
+  within milliseconds. Making a box that exists merges the two. A refused change gives a clear
+  error. Changes sent quickly one after the other all arrive, so the old warning about 100 ms no
+  longer holds. But the library stops when many are sent without reading the answers.
+- Chromium cannot make AVIF pictures, and an encoder of our own took 2 to 7 s for one, so previews
+  are WebP and members convert their files themselves.
+- Browsers refuse sound until the first click on the page. Then a video under the mouse is silent.
+- The webUI keeps opened files until the tab closes. 100 files of 4 MB took 450 MB of memory
+  (measured), so this can stay.
+- Measured before the archive existed: a node takes about 0.33 ms for each note that it checks, so
+  1.3 s for the worst case of 4,000. Freenet stops a contract after 5 s. Not measured on a slow
+  computer.
+- `tools/src/lib.rs` makes votes, bans, hidden posts, closings and the list of tags. The admin tool
+  can use it. `~/freechan-webui-work/mutate/run.py` removes one safety check at a time, to see
+  whether the tests notice. It has not been run on the new code.
+- Left alone: a picture of 4 MB can also unfold into a huge one. It loads only when someone points
+  at it. A banned member who starts a thread is told that it worked, though no list shows it
+  (session 12). A file for each post costs one box, and its preview another.
 
 ## What session 6 did
 
@@ -98,15 +102,17 @@ others are listed under sessions 7 and 9.
 - Measured in Chromium on a private network: the webUI is 0.25 MB packed. A page opens in 0.3
   to 0.4 s once the node has the board. A first visit with a round trip of 0.4 s and 1% loss
   took 7.4 s, and 9.8 s until the first image.
-- Not tested: Firefox, the real network, and how long a quoted post from another thread takes
+- Not tested: the real network, and how long a quoted post from another thread takes
   on a slow connection. If fetching those causes trouble, show only posts of the same thread
   (the user's fallback).
 - `AGENTS.md` says how to run the browser tests. The threads made for them are listed at the top of
   `tools/src/bin/test-board.rs`. To prove a new browser test, run it on the old page too.
 - Two nodes must not share a port. The script refuses a port that is taken.
 - `~/freechan-webui-work` (outside this repository) holds the tools: `. env.sh` sets the
-  paths to `wasm-bindgen`, to copies of the node and `fdev`, and to the browser. A test
-  board may still run in its folder `net11`; stop it with `tools/test-board.sh stop`.
+  paths to `wasm-bindgen` and the browser, `bin1` has Freenet 1.0.0 and its `fdev`, `t.sh` runs all
+  Rust tests at once, and `full.sh` makes a fresh board and runs all browser tests. A test board may
+  still run in its folder `net13`; stop it with `tools/test-board.sh stop`. Its folder `build` has
+  over 20 GB, and the disk is nearly full.
 - A page inside Freenet's wrapper: links need `data-freenet-no-intercept`, or a click closes the
   connection. The wrapper owns the address bar, and is told of each change. When it refuses a
   connection it says only "error". The library's own handler for that fails in a browser, so
@@ -182,60 +188,13 @@ The numbers changed on 25 December. Older notes may use the old ones.
 
 Before the trial:
 
-7. **Attachments, and posting.** The contracts of this session are done; see above. The webUI:
-   threads, replies, images and tags.
-   - **Discuss attachments with the user first.** Today a post holds one picture, an AVIF file of
-     at most 4 MB, and the contract is the one from before, with better comments. Open: other
-     kinds of files, such as video or moving pictures, several in one post, a limit on size, a
-     small version for slow connections, and hidden data such as a place in a photo. Posts hold
-     the address of their picture, so this must be settled before the launch. The old tests
-     missed 20 of 49 breaks in this contract.
-   - **Custom names** (the user's wish of 26 December). A member may choose a name, shown as
-     `ofansifkapital (qaanguuthroth-c1597a)`. The generated name stays, as the default and as the
-     proof. Everything that a program does goes by the key; the custom name is only decoration.
-     Claude's plan, not designed in detail or tested, so go through it with the user:
-     - The custom name is an optional field of the signed post (`Head`). Then nobody can forge
-       it, every note carries it, and no other box must be read to show it. A new name counts
-       from the next post on. This changes the format of posts, so do it in this session, along
-       with attachments. The contract limits its length and refuses invisible characters.
-     - Custom names need not be unique, so two members cannot fight over one, as they could in
-       the old names contract. The admin will ask members not to take a name that is in use. The
-       webUI can warn of two members with one name only if both are among the posts that it has
-       read.
-     - Decided: the generated name always shows, small and grey.
-     - The generated name is random enough. In 400,000 names with four characters none were alike.
-       With six, the chance that any two of 10,000 members share a name is 1 in 2 million, and
-       copying one on purpose takes thousands of years of one processor (both calculated).
-     - The characters after the dash cannot protect a chosen name by themselves, because the rest is
-       copied for free. That is why the whole generated name must show.
-     - Decided: a box under the mouse on a name shows the generated name, and since when the member
-       has the key. The issuer signs that date in the credential, so a new false member cannot
-       hide being new. Session 12 must keep that date, or something like it, when keys are
-       stamped blind. `webui/src/hover.rs` already shows such boxes for posts.
-     - Then change "Nobody chooses a name" in `docs/what-freechan-is.md`.
-   - **Ask the user how older threads should be found.** The front page and the tag pages list
-     only the threads among the 2,000 newest notes. An older thread is still there, but only
-     whoever has its link finds it. For the same reason the front page counts too few posts in
-     a long thread whose oldest notes have gone. Moving a board (10) needs a list of all threads
-     too.
-     Claude suggested an archive with one page for each month, which lists the threads started in
-     that month. The user has not answered yet. Nothing of it is designed or tested.
-   - When a thread leaves out a post that was sent (banned, closed, full, or over the limit for
-     one member), it gives no error. The shared code must read the thread again and say why.
-   - From the comments of the old admin tool, not tested: changes to one box sent within 100 ms
-     of each other are dropped without a word, and a refused change may give no clear answer, so
-     read the box again to be sure.
-   - Send a reply to the front page and the tag pages together with the note of its thread, in one
-     delivery, or a reply to an old thread is lost (tested; `docs/design.md`, "Sending a post").
-   - Make the tags links to their pages.
-   - The webUI keeps every thread and picture that was opened until the tab closes. Measure
-     whether that matters.
+7. **Attachments, and posting.** Done; see above. Two ideas are left, both only possible before the
+   launch:
    - A note takes about 830 bytes (measured), partly because keys and signatures are written as
      lists of numbers, and names of fields are repeated. Packing them tighter would make a first
-     visit faster. It changes the format, so do it before the launch or not at all.
-   - The user's idea: could tag pages and profiles be one kind of contract? They now share the
-     notes and the steps. Fewer kinds means less to move, but kinds that share rules also move
-     together.
+     visit faster.
+   - The user's idea: could tag pages and profiles be one kind of contract? They share the notes and
+     the steps. Fewer kinds means less to move, but kinds that share rules also move together.
 8. **An always-on node**, so that the board stays up when the members' computers are off.
    Update Freenet on our VPS, and decide whether it is that node. The node's own ports
    stay closed to the web. Details are in the private notes. The user works on the
@@ -284,8 +243,9 @@ Before the launch:
       members can reload by hand the first time.
     - New rules must accept the old contents. What they no longer allow, they must skip,
       not refuse, or the whole thread stays behind.
-    - The image contract must never change: posts hold the address of their image, and are
+    - The contract for files must never change: posts hold the address of their file, and are
       signed.
+    - The archive lists all threads of a board, month by month, so it can say what to carry.
 11. **Voting**, added to the trial board as our first real move. Search again for
     sofiechan's math, then get as close as we can, and offer the user alternatives.
     Hermes found parts of it but no full formula. The score is worked out by the client,
@@ -304,9 +264,11 @@ Before the launch:
     box, so a stolen one could stamp keys until the board moves to new addresses.
     Losing a key loses years of reputation, so keeping a safe copy must be easy. Bans:
     a ban works only in the boxes that it was delivered to. A signed ban names no box, so it
-    is valid in all of them, and since session 7 every box but the images can hold it. What is
+    is valid in all of them, and since session 7 every box but the files can hold it. What is
     left of the plan, agreed with the user: every client takes the bans from the front page and
     delivers them to a box that lacks them.
+    The webUI shows since when a member has their key, from the date in the credential. Keep that
+    date, or something like it, when keys are stamped blind: it exposes a new false member.
 13. **The read-only website**, for readers without Freenet. A small program writes each
     thread as plain HTML and CSS, without JavaScript, so it also works in Tor Browser at
     its strictest setting. It runs on our VPS; see session 8.
@@ -351,7 +313,18 @@ On 26 December:
 
 - The list of rude words is good as it is.
 - Six characters follow the word in a generated name, not four.
-- Members may choose a custom name, shown together with the generated one; see session 7.
+- A generated name has a dot in it: `qaanguuthroth.c1597a`. A chosen name has 1 to 24 characters,
+  only `a` to `z` and `_`, in any place. It need not be unique, and each post keeps the name that
+  it was written with. The generated name always shows next to it.
+- One file for each post: AVIF, still or moving, or WebM with AV1 and Opus, at most 4 MB. Members
+  convert their files themselves, and see to hidden data such as places. Only clients check this.
+- We use the contract of freenet-git for files, unchanged, because it names nobody and gives direct
+  links. The link stands above every attachment.
+- Previews never move. A picture or video plays in full size only under the mouse or after a click.
+  A post without a good preview shows the link instead.
+- The archive has a page for each month, and its link stands at the top, next to "Import ID". No
+  thread fades away. A banned member's thread stays there if somebody else replied.
+- The button that makes an opened file small says "contract".
 - Against a flood with false dates, the admin watches the board and bans the keys. So the admin
   tool (9) must make it easy to see posts with dates in the future, to ban their members, and
   to send the notes that were pushed out to the front page again.
