@@ -88,10 +88,11 @@ Our history before 25 December 2026 is private. Never bring its commits in here;
 ## The code
 
 - `contracts/`: the programs that run on Freenet, in Rust. One holds a thread, one the
-  front page and tag pages, one a member's profile, one an image.
+  front page, a tag page or a month of the archive, and one a member's profile. The one for
+  files is not ours, and is in `client/`.
 - `common/`: what the contracts share.
 - `client/`: what every client does in the same way: find the boxes of a board, read them,
-  and work out what to show. It also has a small command line, to try it without a browser.
+  work out what to show, and send posts. It also has a small command line, to try it without a browser.
 - `webui/`: the new webUI, with Dioxus. It only shows things and takes input.
 - `tools/`: the programs that make keys and run a board, each written when a session needs
   it. `tools/test-board.sh` sets up a test board on a private network on this computer.
@@ -129,7 +130,8 @@ tools/test-board.sh start $BOARD 90
 cd webui/tests && npm install && npx playwright install chromium && npx playwright test
 ```
 
-After a change to the webUI, `tools/test-board.sh page $BOARD` publishes it again.
+After a change to the webUI, `tools/test-board.sh page $BOARD` publishes it again. The tests of
+writing add to the board, so before another full run, start a new one.
 
 If `cargo make` is not installed, `Makefile.toml` holds the plain commands. Run long
 builds with `nice -n 19`. On a small computer, such as a Raspberry Pi, also set

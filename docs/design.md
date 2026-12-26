@@ -1,6 +1,6 @@
 # How freechan works
 
-What the contracts do today, and why. Read in the source on 25 December 2026, unless it
+What the contracts do today, and why. Read in the source on 26 December 2026, unless it
 says otherwise. Whoever changes the code changes this document in the same branch. What
 we plan to change is in `HANDOFF.md`.
 
@@ -14,11 +14,11 @@ either gives a new box.
 | Box | One for each | Contents |
 | --- | --- | --- |
 | `freechan-thread-shard` | thread | first post, replies, votes on them, notes of posts elsewhere that quote them, bans, hidden posts, whether it is closed |
-| `freechan-index` | board, and tag | a note of each post, bans, and hidden posts; on the front page also the tags of the board |
+| `freechan-index` | board, tag, and month of the archive | a note of each post, in the archive only of the first posts; bans, and hidden posts; on the front page also the tags of the board |
 | `freechan-user-shard` | member | notes of their own posts, votes about them, bans, and hidden posts |
-| `freechan-media-contract` | image | the image |
+| `client/file-contract.wasm`, not ours | file, and preview | the file |
 
-The front page and the tag pages share one program. A setting tells them apart.
+The front page, the tag pages and the archive share one program. A setting tells them apart.
 
 Any computer on Freenet may hold a copy of a box. The rules run on each of them and refuse
 what is not allowed. A client can lie, so a check that only a client makes protects nobody.
@@ -28,7 +28,7 @@ what is not allowed. A client can lie, so a check that only a client makes prote
 All signatures are Ed25519.
 
 1. The **admin key** signs a certificate for the **issuer key**. The admin's public key and
-   this certificate are in the settings of every box except the image.
+   this certificate are in the settings of every box except the files.
 2. The issuer key signs each member's public key. That is their **credential**.
 3. The **member key** signs posts and votes. Each carries the credential, so every box can
    check the whole chain by itself, every time.
@@ -41,8 +41,8 @@ A **SkeletonKey** is the member key with its credential, as a text. "Export ID" 
 
 ## Names
 
-A member's name is worked out from their public key, so no box holds it: a word, then six
-characters, as in `qaanguuthroth-c1597a`. There are several million words, some more common
+Every member has a name that is worked out from their public key, so no box holds it: a word,
+then six characters, as in `qaanguuthroth.c1597a`. There are several million words, some more common
 than others, so two members can get the same one, and the six characters tell them apart.
 
 Both come out of a slow hash (Argon2id, 1 MiB, two passes; 1 to 2 ms in a browser). To find
@@ -50,12 +50,17 @@ a key with a given word, one processor needs from a quarter of an hour to severa
 the six characters too, it needs hundreds to thousands of years (calculated). **Any change to
 `client/src/name.rs` renames everyone.**
 
+A member can also choose a name, of 1 to 24 characters, only `a` to `z` and `_`. It is part of
+each signed post, so nobody can forge it, and a new name counts from the next post on. Two
+members may choose the same one. So a client must always show the other name with it, as in
+`some_name (qaanguuthroth.c1597a)`. The credential also says since when the member has the key.
+
 ## Posts and notes
 
 A **note** is a signed post without its text. The author does not sign the text itself, but a
-hash of it, together with its first 200 bytes and everything else: the thread, date, title,
-tags, image, and the posts that it quotes. So the signature also proves the note, and nobody
-can make a false one. The front page, tag pages and profiles hold notes. A thread holds the
+hash of it, together with its first 200 bytes and everything else: the chosen name, thread,
+date, title, tags, attachment, and the posts that it quotes. So the signature also proves the note, and nobody
+can make a false one. The front page, tag pages, archive and profiles hold notes. A thread holds the
 notes of posts elsewhere that quote its own.
 
 A post's ID is the BLAKE3 hash of the bytes its author signed. In a reply, these include the
@@ -71,7 +76,7 @@ Copies of a box change separately and then merge. Once two copies have met, they
 the same, and meeting again must change nothing. The way to get there is to decide
 everything by fixed rules that look only at the records, never at which came first.
 
-Every box but the image takes every change in three steps, whether it is a single record, a
+Every box but the files takes every change in three steps, whether it is a single record, a
 whole copy or a new box. `common/src/v2/contents.rs` holds the steps, and each contract its own
 rules:
 
@@ -126,31 +131,67 @@ whether its post is there.
 | Title | 256 bytes |
 | Tags | 1 to 8, of up to 32 bytes: `a` to `z`, digits and `-`. Only a first post has any |
 | Posts that one post quotes | 10 |
-| Image | 4 MiB |
-| Front page, and each tag page | the 2,000 newest notes, at most 200 of them by one member, and the first posts of their threads |
+| Chosen name | 24 characters |
+| Attached file | 4 MiB. Only clients check this |
+| Preview | 100 KiB. Only clients check this |
+| Front page, each tag page, and each month of the archive | the 2,000 newest notes, at most 200 of them by one member, and the first posts of their threads |
 | Notes in a profile | 500 threads and 500 replies |
+
+## The archive
+
+The front page and the tag pages hold only the newest notes, so an old thread falls off them,
+though it still exists. The archive keeps it findable: each month, in UTC, has a box with the
+first posts that carry a date in that month. A client knows the months from the date of the
+issuer's certificate. The archive obeys bans and limits as the front page does, so a thread of
+a banned member is not in it.
 
 ## Sending a post
 
-1. The image, if there is one, in its own box.
-2. The post, to its thread. For a new thread, first make the box.
-3. **Read the thread again, and wait until the post is there.** Otherwise a refused post
-   leaves notes that lead nowhere.
-4. Make the boxes of the author's profile and of the tag pages, if they do not exist yet.
-5. Then its note to the front page, to the author's profile, to each tag page, and to each
-   other thread that it quotes. On the front page and on tag pages, **send a reply together
-   with the note of its thread, in one delivery**: a small copy of the box that holds both.
-   Sent one after the other, both are lost if the thread is too old to be listed.
+`client/src/send.rs` does this, for every client:
 
-Freenet cannot change several boxes as one step. A client keeps what it has not sent yet
-and tries again. That is safe, because sending the same record twice changes nothing.
+1. The preview and the file, if there are any, each in its own box.
+2. The post, to its thread. For a reply, look first whether the thread is there. For a new
+   thread, make the box.
+3. **Read the thread again.** A box does not say that it left a post out, and a refused post
+   must not leave notes that lead nowhere. What is in the thread shows why: the member is banned
+   or has too many replies, or the thread is closed or full.
+4. Then its note to the front page, to the page of each tag that the admin made, for a new
+   thread to its month of the archive, to the author's profile, and to each other thread that it
+   quotes. In lists, **send a reply together with the note of its thread, in one delivery**: a
+   small copy of the box that holds both. Sent one after the other, both are lost if the thread is
+   too old to be listed.
 
-## Images
+A box is changed first, and only made if that fails, because then nobody has it yet. Send one
+change at a time: an error does not say which change it is about.
 
-An image box holds one packed file, `image.avif`. The contract checks its size and hash,
-and does not look inside. The post holds a second hash, of the image itself. **A client
-must check it before showing the image.** A post names its image by address and is signed,
-so the image contract must never change.
+Freenet cannot change several boxes as one step. When something fails, the same signed post is
+sent again to all of them. That is safe, because sending the same record twice changes nothing.
+
+## Attachments
+
+A post can have one file: an AVIF image, still or moving, or a WebM video with AV1 and Opus.
+
+- **The contract** is the one that freenet-git (<https://github.com/freenet/freenet-git>, version
+  0.1.28, LGPL-3.0) made for its packs, unchanged. We keep our own copy, because another version
+  would change the addresses. It checks only that the contents fit the hash in its settings, so a
+  file can never change, and anyone may put any file in one.
+- **The link.** The file is packed in the way of a Freenet website, so the node also serves it
+  alone, at `/v1/contract/web/<address>/image.avif`. Written without a node, that is
+  `freenet:<address>/image.avif`. The name is always `image.avif` or `video.webm`, and says
+  nothing about freechan or the member.
+- **In the post** are the address, name and hash of the file, and of a preview.
+- **The preview** is a small WebP picture that does not move, about 400 by 300 dots, in a box of
+  its own. The sender's browser makes it: of a video, at one second. WebP, because no browser that
+  we tried can make AVIF.
+- **A client checks everything itself**, since the contract cannot: the hash, the size, and the
+  kind, worked out from the bytes. It loads the preview at once, and the file only when the
+  reader looks at it. Without a good preview, or when the file is not what the post says, it shows
+  the link, and loads nothing. Someone can still post a preview that lies about its file. The
+  admin can hide such a post.
+- Hidden data in a file, such as the place in a photo, stays in it. Members see to that
+  themselves.
+
+A post names its file by address and is signed, so the contract for files must never change.
 
 ## Why it is built this way
 
