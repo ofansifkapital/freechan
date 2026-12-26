@@ -69,6 +69,11 @@ impl SkeletonKeyCredential {
         bytes.try_into().ok()
     }
 
+    /// Since when the member has this key, in seconds. The issuer signed this.
+    pub fn since(&self) -> Option<i64> {
+        since(&self.body)
+    }
+
     fn verify(&self, issuer: &VerifyingKey, member: &[u8; 32]) -> Result<(), String> {
         issuer
             .verify_strict(
@@ -90,6 +95,11 @@ impl IssuerCert {
         bytes.try_into().ok()
     }
 
+    /// Since when the issuer has this certificate, in seconds.
+    pub fn since(&self) -> Option<i64> {
+        since(&self.body)
+    }
+
     /// Checks that the admin certified the issuer, and returns the key of the issuer.
     fn verify(&self, admin: &VerifyingKey) -> Result<VerifyingKey, String> {
         admin
@@ -101,6 +111,11 @@ impl IssuerCert {
         let issuer = self.issuer_bytes().ok_or("issuer certificate has no key")?;
         VerifyingKey::from_bytes(&issuer).map_err(|e| format!("bad issuer key: {e}"))
     }
+}
+
+fn since(body: &str) -> Option<i64> {
+    let since = body.lines().find_map(|l| l.strip_prefix("Timestamp: "))?;
+    since.trim().parse().ok()
 }
 
 /// Refuses spaces around the signature: nobody signed them, so anyone could add megabytes.

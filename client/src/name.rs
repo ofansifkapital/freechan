@@ -9,7 +9,7 @@ use std::{cell::RefCell, collections::HashMap};
 const MEMORY_KIB: u32 = 1024;
 const PASSES: u32 = 2;
 
-/// `zhengalnahr-7f3a90`: steppe and abyss, then six characters that tell apart two members
+/// `zhengalnahr.7f3a90`: steppe and abyss, then six characters that tell apart two members
 /// whose names are the same. It remembers the names it has worked out.
 pub fn name(member: &Id) -> String {
     thread_local!(static KNOWN: RefCell<HashMap<Id, String>> = Default::default());
@@ -32,7 +32,7 @@ fn work_out(member: &Id) -> String {
             .expect("allowed lengths");
         let word = word(&hash);
         if !UNWANTED.iter().any(|unwanted| word.contains(unwanted)) {
-            return format!("{word}-{}", hex(&hash[24..]));
+            return format!("{word}.{}", hex(&hash[24..]));
         }
         input = hash.to_vec();
     }

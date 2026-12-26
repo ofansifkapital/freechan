@@ -3,7 +3,8 @@
 
 use crate::{Board, Id};
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
-use ed25519_dalek::SigningKey;
+use ed25519_dalek::{Signer, SigningKey};
+use freechan_common::v2::{PostV2, SigningBodyV2};
 use freechan_common::{authorities, SkeletonKeyCredential};
 
 const START: &str = "-----BEGIN SKELETONKEY-----";
@@ -22,6 +23,19 @@ pub struct Member {
 impl Member {
     pub fn id(&self) -> Id {
         self.key.verifying_key().to_bytes()
+    }
+
+    /// Signs a post in the name of this member.
+    pub fn write(&self, body: SigningBodyV2) -> PostV2 {
+        let body = SigningBodyV2 {
+            author: self.id(),
+            ..body
+        };
+        PostV2 {
+            signature: self.key.sign(&body.signing_bytes()),
+            credential: self.credential.clone(),
+            body,
+        }
     }
 
     /// Reads a SkeletonKey, and checks that this board admits it. The errors are for the

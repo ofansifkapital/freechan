@@ -12,8 +12,8 @@ use wasm_bindgen::{closure::Closure, JsCast, JsValue};
 pub fn follow(shown: Shown, reader: Coroutine<Want>, hover: Hover) -> Signal<Option<Route>> {
     let mut route = use_signal(current);
     let mut arrived = use_signal(|| true);
-    // The page of the front page that was left, and the place on it.
-    let mut left = use_signal(|| (1, 0.0));
+    // The list that was left, and the place on it.
+    let mut left = use_signal(|| (None, 0.0));
 
     use_hook(|| {
         // The browser would move the page before the new one is there.
@@ -25,8 +25,11 @@ pub fn follow(shown: Shown, reader: Coroutine<Want>, hover: Hover) -> Signal<Opt
             reader.send(Want::Page(route));
         }
         listen("hashchange", move |_| {
-            if let Some(Route::Front { page }) = &*route.peek() {
-                left.set((*page, window().scroll_y().unwrap_or_default()));
+            if let Some(Route::List { .. }) = &*route.peek() {
+                left.set((
+                    route.peek().clone(),
+                    window().scroll_y().unwrap_or_default(),
+                ));
             }
             tell_wrapper();
             let next = current();
@@ -61,9 +64,11 @@ pub fn follow(shown: Shown, reader: Coroutine<Want>, hover: Hover) -> Signal<Opt
     // Once the page is there, go to the right place on it.
     use_effect(move || {
         let (post, down) = match &*route.read() {
-            Some(Route::Front { page }) if matches!(&*shown.front.read(), Lookup::Found(_)) => {
-                let (left, place) = *left.peek();
-                (None, if left == *page { place } else { 0.0 })
+            Some(Route::List { list, .. })
+                if matches!(shown.lists.read().get(list), Some(Lookup::Found(_))) =>
+            {
+                let (left, place) = &*left.peek();
+                (None, if *left == *route.read() { *place } else { 0.0 })
             }
             Some(Route::Thread { thread, post })
                 if matches!(shown.threads.read().get(thread), Some(Lookup::Found(_))) =>

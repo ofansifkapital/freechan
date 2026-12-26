@@ -12,7 +12,8 @@ pub use contents::{difference, filed, is_valid, summary, updated, Contents, Mode
 pub use envelope::{DeltaEnvelope, DeltaPayload, ENVELOPE_VERSION};
 pub use keep::{keep, keep_first, pack, replace, replaces, retain, retain_one, Wanted};
 pub use post::{
-    valid_tag, Head, MediaCommitments, Note, PostRef, PostV2, SigningBodyV2, MAX_POST_REFS,
-    MAX_POST_TEXT, MAX_TAGS_V2, MAX_TAG_LEN, MAX_TITLE_V2, POST_DOMAIN,
+    valid_file_name, valid_nickname, valid_tag, Attachment, File, Head, Note, PostRef, PostV2,
+    SigningBodyV2, MAX_FILE_NAME, MAX_NICKNAME, MAX_POST_REFS, MAX_POST_TEXT, MAX_TAGS_V2,
+    MAX_TAG_LEN, MAX_TITLE_V2, POST_DOMAIN,
 };
 pub use vote::{VoteRecord, VoteTarget, VOTE_DOMAIN};

@@ -58,7 +58,8 @@ pub fn text(content: &str, timestamp: i64) -> SigningBodyV2 {
         content: content.into(),
         title: None,
         tags: vec![],
-        media: None,
+        nickname: None,
+        attachment: None,
         post_refs: vec![],
     }
 }
@@ -69,7 +70,7 @@ pub fn first_post(by: &Member, content: &str, timestamp: i64, tags: &[&str]) -> 
         tags: tags.iter().map(|t| t.to_string()).collect(),
         ..text(content, timestamp)
     };
-    crate::write(by, body)
+    by.write(body)
 }
 
 pub fn reply(by: &Member, thread: Id, content: &str, timestamp: i64) -> PostV2 {
@@ -77,7 +78,7 @@ pub fn reply(by: &Member, thread: Id, content: &str, timestamp: i64) -> PostV2 {
         thread_id: Some(thread),
         ..text(content, timestamp)
     };
-    crate::write(by, body)
+    by.write(body)
 }
 
 /// A box with these settings.

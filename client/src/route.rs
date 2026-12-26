@@ -1,20 +1,27 @@
 //! The links inside a board. They name a thread or post by its ID, never by the address of
 //! a box, so that they survive a move to other boxes.
 
-use crate::Id;
-use freechan_common::v2::PostRef;
+use crate::{Id, List, Month};
+use freechan_common::v2::{valid_tag, PostRef};
 use std::fmt::{self, Display, Write};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Route {
-    /// Counts from 1.
-    Front { page: usize },
+    /// The pages count from 1.
+    List { list: List, page: usize },
+    /// The form for a new thread.
+    New,
     /// `post` is the start of a post's ID, long enough that nobody can make another post
     /// with the same one.
     Thread { thread: Id, post: Option<[u8; 8]> },
 }
 
 impl Route {
+    pub const FRONT: Self = Self::List {
+        list: List::Front,
+        page: 1,
+    };
+
     pub fn to_post(post: &PostRef) -> Self {
         Self::Thread {
             thread: post.thread_id,
@@ -24,12 +31,18 @@ impl Route {
 
     pub fn parse(link: &str) -> Option<Self> {
         let path = link.trim_start_matches('#').trim_matches('/');
-        match path.split('/').collect::<Vec<_>>()[..] {
-            [""] => Some(Self::Front { page: 1 }),
-            ["page", page] => {
-                let page = page.parse().ok().filter(|p| *p > 0)?;
-                Some(Self::Front { page })
-            }
+        let parts: Vec<_> = path.split('/').collect();
+        let (parts, page) = match &parts[..] {
+            [rest @ .., "page", page] => (rest, page.parse().ok().filter(|p| *p > 0)?),
+            all => (all, 1),
+        };
+        let list = |list| Some(Self::List { list, page });
+        match parts {
+            [] | [""] => list(List::Front),
+            ["t", tag] if valid_tag(tag) => list(List::Tag(tag.to_string())),
+            ["archive", month] => list(List::Archive(Month::read(month)?)),
+            _ if page > 1 => None,
+            ["new"] => Some(Self::New),
             ["p", thread] => Some(Self::Thread {
                 thread: from_hex(thread)?,
                 post: None,
@@ -46,8 +59,18 @@ impl Route {
 impl Display for Route {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
-            Self::Front { page: 1 } => f.write_str("#/"),
-            Self::Front { page } => write!(f, "#/page/{page}"),
+            Self::List { list, page } => {
+                match list {
+                    List::Front => f.write_str("#/")?,
+                    List::Tag(tag) => write!(f, "#/t/{tag}/")?,
+                    List::Archive(month) => write!(f, "#/archive/{month}/")?,
+                }
+                if *page > 1 {
+                    write!(f, "page/{page}")?;
+                }
+                Ok(())
+            }
+            Self::New => f.write_str("#/new"),
             Self::Thread { thread, post: None } => write!(f, "#/p/{}", hex(thread)),
             Self::Thread {
                 thread,

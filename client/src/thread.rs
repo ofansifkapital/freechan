@@ -1,7 +1,7 @@
 //! What the page of a thread shows.
 
-use crate::{read_text, Id, TextLine};
-use freechan_common::v2::{MediaCommitments, PostRef, PostV2};
+use crate::{read_text, Author, Id, TextLine};
+use freechan_common::v2::{Attachment, PostRef, PostV2};
 use freechan_thread_shard::ThreadShardState;
 use std::collections::BTreeMap;
 
@@ -25,7 +25,7 @@ impl ThreadPage {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Post {
     pub at: PostRef,
-    pub author: [u8; 32],
+    pub author: Author,
     pub posted: i64,
     pub body: Body,
     /// The posts that quote this one, the oldest first.
@@ -36,7 +36,7 @@ pub struct Post {
 pub enum Body {
     Shown {
         text: Vec<TextLine>,
-        image: Option<MediaCommitments>,
+        attachment: Option<Attachment>,
     },
     /// With the reason that the admin gave.
     Hidden(String),
@@ -80,13 +80,17 @@ pub fn thread_page(thread_id: Id, thread: &ThreadShardState) -> Option<ThreadPag
                 let known = [&post.body.post_refs[..], &here].concat();
                 Body::Shown {
                     text: read_text(&post.body.content, &known),
-                    image: post.body.media,
+                    attachment: post.body.attachment.clone(),
                 }
             }
         };
         Post {
             at: at(id),
-            author: post.body.author,
+            author: Author {
+                id: post.body.author,
+                nickname: post.body.nickname.clone(),
+                since: post.credential.since(),
+            },
             posted: post.body.timestamp,
             body,
             quoted_by: quoted_by.into_iter().map(|(_, source)| source).collect(),

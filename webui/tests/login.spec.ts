@@ -1,28 +1,24 @@
-import type { FrameLocator } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import { expect, folder, test } from "./board";
+import { box, button, expect, folder, key, login, test } from "./board";
 
 const file = `${folder}/member.key`;
-const key = readFileSync(file, "utf8");
 const secret = /Seed: (.*)/.exec(key)![1];
-const name = /^[a-z]+-[0-9a-f]{6}$/;
+const name = /^[a-z]+\.[0-9a-f]{6}$/;
 
-const button = (app: FrameLocator, name: string) => app.getByRole("button", { name, exact: true });
-const box = (app: FrameLocator) => app.getByRole("textbox", { name: "SkeletonKey" });
-
-async function login(app: FrameLocator, text = key) {
-  await button(app, "Import ID").click();
-  await box(app).fill(text);
-  await button(app, "Import").click();
-}
 
 test("every post has the name of its author", async ({ app }) => {
   await app.getByRole("link", { name: "Reading thread: long novels" }).first().click();
-  const authors = app.locator("article.post .author");
+  const authors = app.locator("article.post .by");
   await expect(authors).toHaveCount(8);
   const names = await authors.allTextContents();
   for (const each of names) expect(each).toMatch(name);
   expect(new Set(names).size).toBe(8);
+  await expect(authors.first()).toHaveAttribute("title", /, has this key since \d{4}-\d\d-\d\d$/);
+});
+
+test("a chosen name never hides the name that comes from the key", async ({ app }) => {
+  await app.locator("h2 a").first().click();
+  await expect(app.locator("article.post .by").first()).toHaveText(/^first_member \([a-z]+\.[0-9a-f]{6}\)$/);
 });
 
 test("a member logs in, saves the same key again, and logs out", async ({ page, app }) => {
@@ -42,7 +38,7 @@ test("a member logs in, saves the same key again, and logs out", async ({ page, 
   const title = "What did you repair this winter?";
   await app.getByRole("link", { name: title }).first().click();
   await expect(app.locator("h1")).toHaveText(title);
-  await expect(app.locator("article.post .author").first()).toHaveText(mine!);
+  await expect(app.locator("article.post .own").first()).toHaveText(` (${mine})`);
 
   await button(app, "Export ID").click();
   await expect(box(app)).toHaveValue(key);

@@ -1,15 +1,17 @@
 //! Shows a board in the browser. What to show is worked out in the client.
 
-mod front;
+mod attachment;
+mod compose;
 mod hover;
-mod image;
+mod list;
 mod login;
 mod place;
+mod preview;
 mod reader;
 mod thread;
 
 use dioxus::prelude::*;
-use freechan_client::{Board, Route};
+use freechan_client::{known, Board, List, Route};
 use reader::{Lookup, Shown};
 
 fn main() {
@@ -45,6 +47,10 @@ fn App() -> Element {
 fn Page(board: Board) -> Element {
     let (name, motto) = (board.name.clone(), board.motto.clone());
     let shown = Shown::new();
+    use_context_provider(|| shown);
+    compose::Session::provide();
+    let wrong = use_signal(Default::default);
+    use_context_provider(|| attachment::Wrong(wrong));
     let reader = {
         let board = board.clone();
         use_coroutine(move |wanted| reader::follow(board.clone(), wanted, shown))
@@ -53,20 +59,32 @@ fn Page(board: Board) -> Element {
     let route = place::follow(shown, reader, hover);
 
     let page = match &*route.read() {
-        Some(Route::Front { page }) => match &*shown.front.read() {
-            Lookup::Reading => {
-                rsx! { Heading { text: name.clone() } Note { text: "Loading threads ..." } }
-            }
-            Lookup::Missing => {
+        Some(Route::List { list, page }) => match shown.lists.read().get(list) {
+            Some(Lookup::Missing) if *list == List::Front => {
                 rsx! { Heading { text: name.clone() } Note { text: "Freenet cannot find this board." } }
             }
-            Lookup::Found(front) => rsx! {
-                front::Front { name: name.clone(), front: front.clone(), page: *page }
+            None | Some(Lookup::Reading) => rsx! {
+                list::Title { board: name.clone(), list: list.clone() }
+                Note { text: "Loading threads ..." }
+            },
+            Some(found) => rsx! {
+                list::Threads {
+                    board: board.clone(),
+                    list: list.clone(),
+                    found: match found {
+                        Lookup::Found(found) => Some(found.clone()),
+                        _ => None,
+                    },
+                    page: *page,
+                }
             },
         },
+        Some(Route::New) => {
+            rsx! { Heading { text: "New thread" } compose::Compose { board: board.clone() } }
+        }
         Some(Route::Thread { thread, post }) => match shown.threads.read().get(thread) {
             Some(Lookup::Found(found)) => rsx! {
-                thread::Thread { page: found.clone(), wanted: *post }
+                thread::Thread { board: board.clone(), thread: *thread, page: found.clone(), wanted: *post }
             },
             Some(Lookup::Missing) => rsx! { Heading { text: "Thread not found" }
                 Note { text: "It may not have reached your node yet, or the link is wrong." }
@@ -77,13 +95,18 @@ fn Page(board: Board) -> Element {
     };
     rsx! {
         header {
-            Go { to: Route::Front { page: 1 },
+            Go { to: Route::FRONT,
                 img { src: "logo.png", alt: "{name}, front page" }
             }
             if *shown.lost.read() {
                 p { role: "status", "No connection to Freenet. Trying again ..." }
             }
-            login::Login { board }
+            nav { class: "top",
+                if let Some(month) = board.months(now()).first() {
+                    Go { to: Route::List { list: List::Archive(*month), page: 1 }, "Archive" }
+                }
+                login::Login { board }
+            }
         }
         main {
             {page}
@@ -138,13 +161,16 @@ fn Web(address: String, children: Element) -> Element {
     }
 }
 
-/// `/ general / craft /`
+/// `/ general / craft /`, with a link to the page of each. Shows only the tags of the board.
 #[component]
 fn Tags(tags: Vec<String>) -> Element {
+    let shown = use_context::<Shown>();
     rsx! {
         "/"
-        for tag in tags {
-            " {tag} /"
+        for tag in known(&tags, &shown.tags()) {
+            " "
+            Go { to: Route::List { list: List::Tag(tag.clone()), page: 1 }, "{tag}" }
+            " /"
         }
     }
 }

@@ -24,6 +24,18 @@ pub fn read_text(text: &str, known: &[PostRef]) -> Vec<TextLine> {
     text.lines().map(|line| read_line(line, known)).collect()
 }
 
+/// The posts that a text quotes, each once.
+pub fn quoted(text: &str, known: &[PostRef]) -> Vec<PostRef> {
+    let mut quoted = Vec::new();
+    for piece in read_text(text, known).into_iter().flat_map(|l| l.pieces) {
+        match piece {
+            Piece::Post(_, post) if !quoted.contains(&post) => quoted.push(post),
+            _ => {}
+        }
+    }
+    quoted
+}
+
 fn read_line(line: &str, known: &[PostRef]) -> TextLine {
     let mut pieces = Vec::new();
     let mut plain = String::new();

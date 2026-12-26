@@ -4,7 +4,7 @@ Agreed between the user and Claude on 25 December 2026. If another document in t
 repository disagrees with this one, this one is right.
 
 freechan is software for running an imageboard: threads that start with a post, often
-with an image, followed by replies, tags and votes. People use it in their browser,
+with an image or a video, followed by replies, tags and votes. People use it in their browser,
 through a part we call the webUI. It is modelled on sofiechan, so it should feel like a
 magazine, not like a cheap forum.
 
@@ -33,7 +33,8 @@ talks to a running Freenet and signs with a member's key.
 
 A board is a masked ball. What counts is whether an idea is good, not who said it.
 
-- A member's name comes from their key. Nobody chooses a name.
+- Every member has a name that comes from their key. They can choose another one, but the first
+  always stands next to it, so nobody can pass for someone else.
 - Everything done with one key is visibly by the same member, including votes: each is
   stored with the voter's key, even where the webUI does not show it.
 - Members may say who they are. That cannot be undone for that key. A new key gives a new

@@ -60,6 +60,9 @@ publish() {
         --remove-producers-section --out-dir "$page" --out-name webui \
         "$built/wasm32-unknown-unknown/webui/freechan-webui.wasm"
     cp webui/style.css logo.png "$page/"
+    for name in index:index thread_shard:thread user_shard:profile; do
+        cp "$wasm/freechan_${name%:*}.wasm" "$page/${name#*:}.wasm"
+    done
     python3 -I -c 'import sys; page, board = (open(f).read() for f in sys.argv[1:]); print(
         page.replace("BOARD", board.replace("<", "\\u003c")), end="")' \
         webui/index.html "$folder/board.json" > "$page/index.html"
@@ -72,7 +75,7 @@ case "$command" in
 start)
     if [ -e "$folder/A.pid" ]; then echo "already running" >&2; exit 1; fi
     cargo build -q --release --target wasm32-unknown-unknown \
-        -p freechan-index -p freechan-thread-shard -p freechan-media-contract
+        -p freechan-index -p freechan-thread-shard -p freechan-user-shard
     cargo build -q --target "$linux" -p freechan-tools
     node A 7571 31371 --is-gateway \
         --public-network-address 127.0.0.1 --public-network-port 31371

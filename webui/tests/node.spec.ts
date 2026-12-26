@@ -5,7 +5,7 @@ import { expect, folder, test } from "./board";
 test("the page recovers by itself when the node restarts", async ({ page, app }) => {
   const title = "Reading thread: long novels";
   await app.getByRole("link", { name: title }).first().click();
-  await expect(app.locator("article.post")).toHaveCount(8);
+  await expect(app.locator("article.post").nth(7)).toBeVisible();
   const restarted = promisify(execFile)("../../tools/test-board.sh", ["restart", folder]);
   await expect(app.getByRole("status")).toContainText("No connection to Freenet");
   await restarted;

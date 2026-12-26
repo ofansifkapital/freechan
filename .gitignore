@@ -19,3 +19,4 @@ web/model_code_hash*.txt
 logs/
 webui/tests/node_modules/
 webui/tests/test-results/
+!client/file-contract.wasm

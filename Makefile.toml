@@ -12,7 +12,7 @@ description = "Build the contracts"
 command = "cargo"
 args = ["build", "--release", "--target", "wasm32-unknown-unknown",
         "-p", "freechan-thread-shard", "-p", "freechan-index",
-        "-p", "freechan-user-shard", "-p", "freechan-media-contract"]
+        "-p", "freechan-user-shard"]
 
 [tasks.clippy]
 description = "Look for common mistakes"

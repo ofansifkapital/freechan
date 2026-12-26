@@ -12,10 +12,13 @@ pub const MAX_TAGS_V2: usize = 8;
 /// In bytes.
 pub const MAX_TAG_LEN: usize = 32;
 pub const MAX_POST_REFS: usize = 10;
+pub const MAX_NICKNAME: usize = 24;
+/// In bytes.
+pub const MAX_FILE_NAME: usize = 64;
 /// How much of the text a note holds, in bytes.
 const MAX_START: usize = 200;
 
-pub const POST_DOMAIN: &[u8] = b"freechan:post:v4:";
+pub const POST_DOMAIN: &[u8] = b"freechan:post:v5:";
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct PostRef {
@@ -23,12 +26,21 @@ pub struct PostRef {
     pub thread_id: [u8; 32],
 }
 
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MediaCommitments {
-    /// Address of the image.
-    pub media_key: [u8; 32],
-    /// Hash of the image itself. Clients check it before showing the image.
-    pub image_hash: [u8; 32],
+/// A file in a box of its own.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct File {
+    pub address: [u8; 32],
+    /// Its name in the box, which is the end of the link to it.
+    pub name: String,
+    /// Hash of the file itself. Clients check it before showing the file.
+    pub hash: [u8; 32],
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Attachment {
+    pub file: File,
+    /// A small picture of it. Without one, clients show only the link.
+    pub preview: Option<File>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -37,11 +49,13 @@ pub struct SigningBodyV2 {
     /// post has none, because its own ID becomes the ID of the thread.
     pub thread_id: Option<[u8; 32]>,
     pub author: [u8; 32],
+    /// Chosen by the author, and not unique.
+    pub nickname: Option<String>,
     pub timestamp: i64,
     pub content: String,
     pub title: Option<String>,
     pub tags: Vec<String>,
-    pub media: Option<MediaCommitments>,
+    pub attachment: Option<Attachment>,
     pub post_refs: Vec<PostRef>,
 }
 
@@ -51,10 +65,12 @@ pub struct SigningBodyV2 {
 pub struct Head {
     pub thread_id: Option<[u8; 32]>,
     pub author: [u8; 32],
+    /// Chosen by the author, and not unique.
+    pub nickname: Option<String>,
     pub timestamp: i64,
     pub title: Option<String>,
     pub tags: Vec<String>,
-    pub media: Option<MediaCommitments>,
+    pub attachment: Option<Attachment>,
     pub post_refs: Vec<PostRef>,
     /// The start of the text.
     pub start: String,
@@ -69,6 +85,8 @@ impl Head {
         b.push(self.thread_id.is_some() as u8);
         b.extend_from_slice(self.thread_id.as_ref().map_or(&[], |id| &id[..]));
         b.extend_from_slice(&self.author);
+        b.push(self.nickname.is_some() as u8);
+        push_text(&mut b, self.nickname.as_deref().unwrap_or_default());
         b.extend_from_slice(&self.timestamp.to_le_bytes());
         b.push(self.title.is_some() as u8);
         push_text(&mut b, self.title.as_deref().unwrap_or_default());
@@ -76,10 +94,12 @@ impl Head {
         for tag in &self.tags {
             push_text(&mut b, tag);
         }
-        b.push(self.media.is_some() as u8);
-        if let Some(m) = self.media {
-            b.extend_from_slice(&m.media_key);
-            b.extend_from_slice(&m.image_hash);
+        let files = self.files();
+        b.push(files.len() as u8);
+        for file in files {
+            b.extend_from_slice(&file.address);
+            push_text(&mut b, &file.name);
+            b.extend_from_slice(&file.hash);
         }
         b.push(self.post_refs.len() as u8);
         for r in &self.post_refs {
@@ -89,6 +109,13 @@ impl Head {
         push_text(&mut b, &self.start);
         b.extend_from_slice(&self.text_hash);
         b
+    }
+
+    /// The attachment, then its preview.
+    fn files(&self) -> Vec<&File> {
+        let attachment = self.attachment.as_ref();
+        let files = attachment.map(|a| [Some(&a.file), a.preview.as_ref()]);
+        files.into_iter().flatten().flatten().collect()
     }
 
     fn check(&self) -> Result<(), String> {
@@ -107,6 +134,12 @@ impl Head {
         if !self.tags.iter().all(|t| valid_tag(t)) {
             return Err("a tag is not allowed".into());
         }
+        if !self.nickname.as_ref().is_none_or(|n| valid_nickname(n)) {
+            return Err("the nickname is not allowed".into());
+        }
+        if !self.files().iter().all(|file| valid_file_name(&file.name)) {
+            return Err("the name of a file is not allowed".into());
+        }
         if self.post_refs.len() > MAX_POST_REFS {
             return Err(format!("quotes more than {MAX_POST_REFS} posts"));
         }
@@ -123,6 +156,19 @@ pub fn valid_tag(tag: &str) -> bool {
     (1..=MAX_TAG_LEN).contains(&tag.len()) && tag.bytes().all(allowed)
 }
 
+/// Small letters without accents, and `_`. So it can never look like a name that is worked out
+/// from a key, which has a dot and digits.
+pub fn valid_nickname(name: &str) -> bool {
+    let allowed = |b: u8| b.is_ascii_lowercase() || b == b'_';
+    (1..=MAX_NICKNAME).contains(&name.len()) && name.bytes().all(allowed)
+}
+
+/// Safe at the end of a link: it cannot lead out of the box of the file.
+pub fn valid_file_name(name: &str) -> bool {
+    let allowed = |b: u8| b.is_ascii_alphanumeric() || b"._-".contains(&b);
+    (1..=MAX_FILE_NAME).contains(&name.len()) && name.bytes().all(allowed) && !name.starts_with('.')
+}
+
 /// At the end of a start that is not the whole text.
 const MORE: &str = " ...";
 
@@ -133,10 +179,11 @@ impl SigningBodyV2 {
         Head {
             thread_id: self.thread_id,
             author: self.author,
+            nickname: self.nickname.clone(),
             timestamp: self.timestamp,
             title: self.title.clone(),
             tags: self.tags.clone(),
-            media: self.media,
+            attachment: self.attachment.clone(),
             post_refs: self.post_refs.clone(),
             start: format!("{start}{more}"),
             text_hash: *blake3::hash(self.content.as_bytes()).as_bytes(),
@@ -240,11 +287,12 @@ mod tests {
             SigningBodyV2 {
                 thread_id: None,
                 author: [0; 32],
+                nickname: None,
                 timestamp: 0,
                 content: "x".repeat(MAX_POST_TEXT),
                 title: Some("x".repeat(title)),
                 tags: vec!["x".repeat(tag_len); tags],
-                media: None,
+                attachment: None,
                 post_refs: vec![reference; refs],
             }
             .head()
@@ -268,6 +316,51 @@ mod tests {
             bad.tags = vec![tag.into()];
             assert!(!valid(bad), "{tag}");
         }
+        for (nickname, allowed) in [
+            ("a", true),
+            ("______", true),
+            (&"z".repeat(24), true),
+            (&"z".repeat(25), false),
+            ("", false),
+            ("Big", false),
+            ("area51", false),
+            ("two words", false),
+            ("cthuulkhan.c1597a", false),
+            ("o\u{11f}uz", false),
+        ] {
+            let mut named = head(1, 1, 1, 0);
+            named.nickname = Some(nickname.into());
+            assert_eq!(valid(named), allowed, "{nickname}");
+        }
+        for (name, allowed) in [
+            ("image.avif", true),
+            ("My_file-2.webm", true),
+            (&"x".repeat(64), true),
+            (&"x".repeat(65), false),
+            ("", false),
+            ("..", false),
+            (".hidden", false),
+            ("a/b", false),
+            ("a?b", false),
+            ("a%2fb", false),
+        ] {
+            let file = |name: &str| File {
+                address: [1; 32],
+                name: name.into(),
+                hash: [2; 32],
+            };
+            let mut with = head(1, 1, 1, 0);
+            with.attachment = Some(Attachment {
+                file: file(name),
+                preview: None,
+            });
+            assert_eq!(valid(with.clone()), allowed, "{name}");
+            with.attachment = Some(Attachment {
+                file: file("a"),
+                preview: Some(file(name)),
+            });
+            assert_eq!(valid(with), allowed, "preview {name}");
+        }
         let mut long = head(1, 1, 1, 0);
         long.start.push('x');
         assert!(!valid(long));
@@ -288,11 +381,12 @@ mod tests {
         let mut body = SigningBodyV2 {
             thread_id: Some([1; 32]),
             author: [0; 32],
+            nickname: None,
             timestamp: 0,
             content: "\u{e7}".repeat(100),
             title: None,
             tags: vec![],
-            media: None,
+            attachment: None,
             post_refs: vec![],
         };
         assert_eq!(body.head().start, body.content);
