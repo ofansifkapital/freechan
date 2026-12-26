@@ -389,16 +389,91 @@ fn the_archive_holds_the_threads_started_in_its_period() {
     for (what, date) in [("before", 99), ("after", 200), ("far", i64::MAX)] {
         p.refuses(&s, what, note(&start(&bob(), what, date)));
     }
-    p.refuses(&s, "reply", note(&answer(&bob(), &first, "reply", 150)));
     let tags = Tags(tag_list(&admin(), 1, &["books"]));
     p.refuses(&s, "tags", tags);
     p.refuses(&s, "stranger", note(&start(&stranger(), "never paid", 150)));
 
-    // A thread stays without replies, unless the admin hides it or bans its author.
+    // A thread stays by itself, unless the admin hides it or bans its author.
     assert_eq!(p.send(&s, hidden(&first)).notes.len(), 1);
     assert_eq!(p.send(&s, banned(&bob(), 1)).notes.len(), 1);
     let more = p.send(&empty, note(&start(&carol(), "other copy", 150)));
     assert_eq!(p.exchange(&s, &more).notes.len(), 3);
+}
+
+#[test]
+fn the_archive_keeps_a_thread_of_a_banned_member_if_others_replied() {
+    let p = page(Page::Archive(100, 200));
+    let first = start(&alice(), "first", 100);
+    let replies = |by: &[Member]| -> Vec<Note> {
+        let reply = |(i, by)| answer(by, &first, "reply", 9_000 + i as i64);
+        by.iter().enumerate().map(reply).collect()
+    };
+    let with = |by: &[Member]| {
+        let s = p.send(&IndexState::default(), note(&first));
+        p.send_all(&s, replies(by).iter().map(note))
+    };
+    let gone = |s: &IndexState| p.send(s, banned(&alice(), 1)).notes.is_empty();
+    assert!(gone(&with(&[])));
+    assert!(gone(&with(&[alice()])), "their own reply does not count");
+    let s = with(&[bob()]);
+    assert!(!gone(&s));
+    assert!(gone(&p.send(&s, banned(&bob(), 1))));
+    assert!(gone(&p.send(&s, hidden(&replies(&[bob()])[0]))));
+
+    // A few replies are enough, each by somebody else, the oldest first.
+    let many = [
+        bob(),
+        bob(),
+        alice(),
+        carol(),
+        member(20),
+        member(21),
+        member(22),
+    ];
+    let s = with(&many);
+    let expected = replies(&many);
+    let kept: Vec<&Note> = s.notes.values().filter(|n| !n.is_op()).collect();
+    assert_eq!(kept.len(), REPLIES_IN_ARCHIVE);
+    for i in [0, 3, 4] {
+        assert!(kept.contains(&&expected[i]), "{i}");
+    }
+    // Too late for this thread: the box had let it go. It comes back with its first post.
+    let empty = p.send(&with(&[]), banned(&alice(), 1));
+    let reply = &expected[0];
+    assert!(p.send(&empty, note(reply)).notes.is_empty());
+    let both = [&first, reply].map(|n| (n.post_id(), n.clone()));
+    let both = IndexState {
+        notes: both.into(),
+        ..Default::default()
+    };
+    assert_eq!(p.merge(&empty, &both).notes.len(), 2);
+}
+
+#[test]
+fn replies_push_no_thread_out_of_the_archive() {
+    let p = page(Page::Archive(0, 200));
+    let mut s = IndexState::default();
+    for i in 0..10 {
+        fill(&mut s, &member(20 + i), THREADS_IN_ARCHIVE_PER_MEMBER, 100);
+    }
+    assert_eq!(s.notes.len(), THREADS_IN_ARCHIVE);
+    let some: Vec<Note> = s.notes.values().take(20).cloned().collect();
+    let more = p.send_all(
+        &s,
+        some.iter().map(|n| note(&answer(&bob(), n, "new", 150))),
+    );
+    assert_eq!(more.notes.len(), THREADS_IN_ARCHIVE + 20);
+    // A newer thread takes the place of one.
+    let s = p.send(&more, note(&start(&carol(), "new", 101)));
+    let threads = s.notes.values().filter(|n| n.is_op()).count();
+    assert_eq!(threads, THREADS_IN_ARCHIVE);
+    // One member has only their own part.
+    let s = p.send(&s, note(&start(&member(20), "one more", 101)));
+    let theirs = s
+        .notes
+        .values()
+        .filter(|n| n.head.author == member(20).id());
+    assert!(theirs.count() <= THREADS_IN_ARCHIVE_PER_MEMBER);
 }
 
 // ─── Copies ──────────────────────────────────────────────────────────
@@ -478,4 +553,8 @@ fn copies_of_the_front_page_agree_2() {
 #[test]
 fn copies_of_a_tag_page_agree() {
     copies_agree_however_they_meet(craft(), 3);
+}
+#[test]
+fn copies_of_the_archive_agree() {
+    copies_agree_however_they_meet(page(Page::Archive(0, 1_000)), 4);
 }

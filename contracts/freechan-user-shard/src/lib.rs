@@ -74,7 +74,7 @@ impl Contents for UserShardState {
         self.moderation.add(new.moderation);
     }
 
-    fn settle(&mut self) {
+    fn settle(&mut self, _: &Self::Settings) {
         let known = &self.moderation;
         self.notes.retain(|id, n| {
             !known.is_hidden(id) && (n.is_op() || !known.is_banned(&n.head.author))

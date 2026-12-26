@@ -31,7 +31,7 @@ pub trait Contents: Clone + Default + PartialEq + Serialize + DeserializeOwned {
 
     /// Removes what is not allowed. It never looks at the date of a ban, because the date of a
     /// post comes from its author, who can lie.
-    fn settle(&mut self);
+    fn settle(&mut self, settings: &Self::Settings);
 }
 
 pub fn filed(right: bool) -> Result<(), String> {
@@ -54,9 +54,10 @@ fn contents<C: Contents>(bytes: &[u8]) -> Result<C, String> {
 
 pub fn is_valid<C: Contents>(settings: &[u8], state: &[u8]) -> Result<(), String> {
     let held: C = contents(state)?;
-    held.check(&read(settings)?)?;
+    let settings = read(settings)?;
+    held.check(&settings)?;
     let mut settled = held.clone();
-    settled.settle();
+    settled.settle(&settings);
     if settled != held {
         return Err("holds records that are not allowed".into());
     }
@@ -88,7 +89,7 @@ pub fn updated<'a, C: Contents>(
         new.check(&settings)?;
         held.add(new);
     }
-    held.settle();
+    held.settle(&settings);
     Ok(pack(&held))
 }
 
