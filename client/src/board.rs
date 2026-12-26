@@ -1,8 +1,10 @@
 //! What a client must know about a board to find its boxes.
 
+use crate::List;
 use freechan_common::{v2::pack, IssuerCert};
-use freechan_index::IndexParams;
+use freechan_index::{IndexParams, Page};
 use freechan_thread_shard::ThreadShardParams;
+use freechan_user_shard::UserShardParams;
 use freenet_stdlib::prelude::{ContractKey, Parameters};
 use serde::{Deserialize, Serialize};
 
@@ -17,10 +19,12 @@ pub struct Board {
     pub tag: String,
     pub admin: [u8; 32],
     pub issuer: IssuerCert,
-    /// Hash of the program of the front page and the tag pages, in base58.
+    /// Hash of the program of the front page, the tag pages and the archive, in base58.
     pub index_code: String,
     /// Hash of the program of the threads, in base58.
     pub thread_code: String,
+    /// Hash of the program of the profiles, in base58.
+    pub profile_code: String,
 }
 
 impl Board {
@@ -29,12 +33,12 @@ impl Board {
             .map_err(|e| format!("cannot read the settings of the board: {e}"))
     }
 
-    pub fn index_params(&self, tag: Option<&str>) -> IndexParams {
+    pub fn index_params(&self, page: Page) -> IndexParams {
         IndexParams {
             admin_pubkey: self.admin,
             genesis_issuer_cert: self.issuer.clone(),
             board_tag: self.tag.clone(),
-            tag: tag.map(Into::into),
+            page,
         }
     }
 
@@ -47,8 +51,21 @@ impl Board {
         }
     }
 
-    pub fn front_page(&self) -> ContractKey {
-        address(&self.index_code, &self.index_params(None))
+    pub fn profile_params(&self, member: Id) -> UserShardParams {
+        UserShardParams {
+            admin_pubkey: self.admin,
+            genesis_issuer_cert: self.issuer.clone(),
+            board_tag: self.tag.clone(),
+            member,
+        }
+    }
+
+    pub fn list(&self, list: &List) -> ContractKey {
+        address(&self.index_code, &self.index_params(list.page()))
+    }
+
+    pub fn profile(&self, member: Id) -> ContractKey {
+        address(&self.profile_code, &self.profile_params(member))
     }
 
     pub fn thread(&self, id: Id) -> ContractKey {

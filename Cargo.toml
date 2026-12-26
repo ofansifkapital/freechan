@@ -1,7 +1,6 @@
 [workspace]
 members = [
     "common",
-    "contracts/freechan-media-contract",
     "contracts/freechan-thread-shard",
     "contracts/freechan-index",
     "contracts/freechan-user-shard",

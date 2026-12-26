@@ -3,22 +3,26 @@
 use freechan_client::Member;
 use freechan_common::v2::*;
 use freechan_index::*;
-use freechan_tools::{ban, hide, tag_list, testing::*, write};
+use freechan_tools::{ban, hide, tag_list, testing::*};
 use DeltaPayload::{Ban, Tags, Tombstone};
 
-type Page = TestBox<IndexParams>;
+type Box = TestBox<IndexParams>;
 
-fn page(tag: Option<&str>) -> Page {
+fn page(page: Page) -> Box {
     TestBox(IndexParams {
         admin_pubkey: freechan_tools::public(&admin()),
         genesis_issuer_cert: cert(),
         board_tag: "test".into(),
-        tag: tag.map(Into::into),
+        page,
     })
 }
 
-fn front() -> Page {
-    page(None)
+fn front() -> Box {
+    page(Page::Front)
+}
+
+fn craft() -> Box {
+    page(Page::Tag("craft".into()))
 }
 
 fn alice() -> Member {
@@ -39,6 +43,14 @@ fn answer(by: &Member, thread: &Note, text: &str, timestamp: i64) -> Note {
     reply(by, thread.post_id(), text, timestamp).note()
 }
 
+fn file(name: &str) -> File {
+    File {
+        address: [1; 32],
+        name: name.into(),
+        hash: [2; 32],
+    }
+}
+
 fn note(note: &Note) -> DeltaPayload {
     DeltaPayload::Note(note.clone())
 }
@@ -52,7 +64,7 @@ fn hidden(note: &Note) -> DeltaPayload {
 }
 
 /// A thread by Alice with a reply by Bob, and an empty one by Carol.
-fn board(p: &Page) -> (IndexState, [Note; 3]) {
+fn board(p: &Box) -> (IndexState, [Note; 3]) {
     let thread = start(&alice(), "first", 100);
     let reply = answer(&bob(), &thread, "reply", 101);
     let other = start(&carol(), "other", 102);
@@ -66,7 +78,7 @@ fn board(p: &Page) -> (IndexState, [Note; 3]) {
 
 #[test]
 fn honest_records_are_accepted() {
-    for p in [front(), page(Some("craft"))] {
+    for p in [front(), craft()] {
         let (s, [thread, reply, _]) = board(&p);
         let mut records = vec![
             note(&start(&bob(), &"x".repeat(MAX_POST_TEXT), 1)),
@@ -74,7 +86,7 @@ fn honest_records_are_accepted() {
             banned(&member(20), 1),
             hidden(&reply),
         ];
-        if p.0.tag.is_none() {
+        if p.0.page == Page::Front {
             records.push(Tags(tag_list(&admin(), 1, &["books", "craft"])));
         }
         for payload in records {
@@ -88,7 +100,7 @@ fn honest_records_are_accepted() {
 
 #[test]
 fn forged_records_are_refused() {
-    for p in [front(), page(Some("craft"))] {
+    for p in [front(), craft()] {
         let (s, [thread, reply, _]) = board(&p);
         let (alice, bob) = (alice(), bob());
 
@@ -100,15 +112,16 @@ fn forged_records_are_refused() {
 
         // Every part of a note is signed.
         type Change<'a> = (&'a str, &'a dyn Fn(&mut Head));
-        let changes: [Change; 8] = [
+        let changes: [Change; 9] = [
             ("author", &|h| h.author = bob.id()),
+            ("nickname", &|h| h.nickname = Some("changed".into())),
             ("date", &|h| h.timestamp += 1),
             ("title", &|h| h.title = Some("changed".into())),
             ("tags", &|h| h.tags.truncate(1)),
-            ("image", &|h| {
-                h.media = Some(MediaCommitments {
-                    media_key: [1; 32],
-                    image_hash: [2; 32],
+            ("attachment", &|h| {
+                h.attachment = Some(Attachment {
+                    file: file("image.avif"),
+                    preview: None,
                 })
             }),
             ("quotes", &|h| {
@@ -160,7 +173,7 @@ fn a_note_keeps_to_the_limits_of_a_post() {
             title: title.map(Into::into),
             ..first_post(&by, "text", 1, tags).body
         };
-        note(&write(&by, body).note())
+        note(&by.write(body).note())
     };
     assert!(p.send(&s, with(&["books"], Some("title"))) != s);
     let many: Vec<_> = (0..=MAX_TAGS_V2).map(|i| format!("tag{i}")).collect();
@@ -190,7 +203,7 @@ fn records_filed_in_the_wrong_place_are_refused() {
     bad.notes.insert([9; 32], thread);
     p.refuses_copy(&s, "note", &bad);
 
-    let craft = page(Some("craft"));
+    let craft = craft();
     let (s, _) = board(&craft);
     let elsewhere = first_post(&bob(), "no craft", 1, &["books"]).note();
     craft.refuses(&s, "thread with other tags", note(&elsewhere));
@@ -231,7 +244,7 @@ fn a_reply_needs_its_thread() {
 
 #[test]
 fn a_ban_removes_the_notes_of_a_member() {
-    for p in [front(), page(Some("craft"))] {
+    for p in [front(), craft()] {
         let (s, [thread, reply, other]) = board(&p);
         let after = p.send(&s, banned(&bob(), 9));
         assert!(!after.notes.contains_key(&reply.post_id()));
@@ -364,6 +377,30 @@ fn a_reply_to_a_forgotten_thread_needs_the_note_of_the_thread_with_it() {
         .all(|n| after.notes.contains_key(&n.post_id())));
 }
 
+// ─── The archive ─────────────────────────────────────────────────────
+
+#[test]
+fn the_archive_holds_the_threads_started_in_its_period() {
+    let p = page(Page::Archive(100, 200));
+    let empty = IndexState::default();
+    let first = start(&alice(), "first", 100);
+    let s = p.send_all(&empty, [&first, &start(&bob(), "last", 199)].map(note));
+    assert_eq!(s.notes.len(), 2);
+    for (what, date) in [("before", 99), ("after", 200), ("far", i64::MAX)] {
+        p.refuses(&s, what, note(&start(&bob(), what, date)));
+    }
+    p.refuses(&s, "reply", note(&answer(&bob(), &first, "reply", 150)));
+    let tags = Tags(tag_list(&admin(), 1, &["books"]));
+    p.refuses(&s, "tags", tags);
+    p.refuses(&s, "stranger", note(&start(&stranger(), "never paid", 150)));
+
+    // A thread stays without replies, unless the admin hides it or bans its author.
+    assert_eq!(p.send(&s, hidden(&first)).notes.len(), 1);
+    assert_eq!(p.send(&s, banned(&bob(), 1)).notes.len(), 1);
+    let more = p.send(&empty, note(&start(&carol(), "other copy", 150)));
+    assert_eq!(p.exchange(&s, &more).notes.len(), 3);
+}
+
 // ─── Copies ──────────────────────────────────────────────────────────
 
 #[test]
@@ -403,8 +440,7 @@ fn copies_agree_when_a_member_has_two_credentials() {
     p.exchange(&a, &b);
 }
 
-fn copies_agree_however_they_meet(tag: Option<&str>, seed: u64) {
-    let p = page(tag);
+fn copies_agree_however_they_meet(p: Box, seed: u64) {
     let (base, [thread, reply, other]) = board(&p);
     let members = [alice(), bob(), carol()];
     let mut events = vec![];
@@ -422,7 +458,7 @@ fn copies_agree_however_they_meet(tag: Option<&str>, seed: u64) {
     }
     for ts in [1, 2] {
         events.push(banned(&members[ts as usize], ts));
-        if tag.is_none() {
+        if p.0.page == Page::Front {
             let tags = [["books", "a"], ["craft", "b"]][ts as usize - 1];
             events.push(Tags(tag_list(&admin(), ts, &tags)));
         }
@@ -433,13 +469,13 @@ fn copies_agree_however_they_meet(tag: Option<&str>, seed: u64) {
 
 #[test]
 fn copies_of_the_front_page_agree_1() {
-    copies_agree_however_they_meet(None, 1);
+    copies_agree_however_they_meet(front(), 1);
 }
 #[test]
 fn copies_of_the_front_page_agree_2() {
-    copies_agree_however_they_meet(None, 2);
+    copies_agree_however_they_meet(front(), 2);
 }
 #[test]
 fn copies_of_a_tag_page_agree() {
-    copies_agree_however_they_meet(Some("craft"), 3);
+    copies_agree_however_they_meet(craft(), 3);
 }

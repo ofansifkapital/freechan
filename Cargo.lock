@@ -512,6 +512,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "crc"
+version = "3.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5eb8a2a1cd12ab0d987a5d5e825195d372001a4094a0376319d5a0ad71c1ba0d"
+dependencies = [
+ "crc-catalog",
+]
+
+[[package]]
+name = "crc-catalog"
+version = "2.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "217698eaf96b4a3f0bc4f3662aaa55bdf913cd54d7204591faa790070c6d0853"
+
+[[package]]
 name = "crunchy"
 version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1296,10 +1311,14 @@ dependencies = [
  "freechan-index",
  "freechan-thread-shard",
  "freechan-tools",
+ "freechan-user-shard",
  "freenet-stdlib",
  "futures",
+ "lzma-rs",
  "serde",
  "serde_json",
+ "tar",
+ "time",
  "tokio",
  "tokio-tungstenite",
  "web-sys",
@@ -1329,17 +1348,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "freechan-media-contract"
-version = "0.1.0"
-dependencies = [
- "blake3",
- "byteorder",
- "freenet-stdlib",
- "tar",
- "xz2",
-]
-
-[[package]]
 name = "freechan-thread-shard"
 version = "0.1.0"
 dependencies = [
@@ -1356,19 +1364,17 @@ name = "freechan-tools"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
- "blake3",
  "ed25519-dalek",
  "freechan-client",
  "freechan-common",
  "freechan-index",
  "freechan-thread-shard",
+ "freechan-user-shard",
  "freenet-stdlib",
  "rand_core 0.6.4",
  "serde",
  "serde_json",
- "tar",
  "tokio",
- "xz2",
 ]
 
 [[package]]
@@ -1387,12 +1393,9 @@ name = "freechan-webui"
 version = "0.1.0"
 dependencies = [
  "blake3",
- "bs58",
  "dioxus",
  "freechan-client",
  "freechan-common",
- "freechan-index",
- "freechan-thread-shard",
  "futures",
  "gloo-timers",
  "js-sys",
@@ -2144,14 +2147,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
-name = "lzma-sys"
-version = "0.1.20"
+name = "lzma-rs"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5fda04ab3764e6cde78b9974eec4f779acaba7c4e84b36eca3cf77c581b85d27"
+checksum = "297e814c836ae64db86b36cf2a557ba54368d03f6afcd7d947c266692f71115e"
 dependencies = [
- "cc",
- "libc",
- "pkg-config",
+ "byteorder",
+ "crc",
 ]
 
 [[package]]
@@ -2408,12 +2410,6 @@ dependencies = [
  "der",
  "spki",
 ]
-
-[[package]]
-name = "pkg-config"
-version = "0.3.34"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "potential_utf"
@@ -3213,7 +3209,6 @@ checksum = "3f6221d9a6003c78398e3b239969f352578258df48c8eb051caadae0015bc840"
 dependencies = [
  "filetime",
  "libc",
- "xattr",
 ]
 
 [[package]]
@@ -4044,29 +4039,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
-name = "xattr"
-version = "1.6.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "32e45ad4206f6d2479085147f02bc2ef834ac85886624a23575ae137c8aa8156"
-dependencies = [
- "libc",
- "rustix",
-]
-
-[[package]]
 name = "xxhash-rust"
 version = "0.8.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "40de123dbb523ebcc00d61ec01840ad192578afc378d859f3429caa38308fad5"
-
-[[package]]
-name = "xz2"
-version = "0.1.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "388c44dc09d76f1536602ead6d325eb532f5c122f17782bd57fb47baeeb767e2"
-dependencies = [
- "lzma-sys",
-]
 
 [[package]]
 name = "yoke"

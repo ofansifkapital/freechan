@@ -1,8 +1,8 @@
 //! Fills a test board, with new throwaway keys, and writes its settings and the SkeletonKey
 //! of one member to files.
 //!
-//! Every third thread has a picture, and a thread has 0 to 24 replies. Some threads are
-//! special, for the browser tests:
+//! Every third thread has a picture, and a thread has 0 to 24 replies. The first member has a
+//! nickname. Some threads are special, for the browser tests:
 //!
 //! - 1: each third reply quotes the one before it. The first reply is hidden, and the second
 //!   quotes it.
@@ -11,19 +11,34 @@
 //! - 4: its first reply quotes thread 6, which has a picture, and a post that never was; its
 //!   second is long, and its third quotes the second.
 //! - 8: every reply is 16,000 empty lines.
+//! - 9: it has a video. 12: its picture moves.
+//! - 15: it has only a link to a file that a board does not show. 18: the same file, but its
+//!   post has a preview. 21: its preview is not the one that the post promises.
 
 use ed25519_dalek::SigningKey;
-use freechan_client::{short, Board, Member, Node};
+use freechan_client::{send_file, short, Board, List, Member, Month, Node};
 use freechan_common::v2::*;
-use freechan_index::IndexContract;
+use freechan_index::{IndexContract, Page};
 use freechan_thread_shard::ThreadShard;
 use freechan_tools::*;
-use freenet_stdlib::prelude::ContractCode;
+use freechan_user_shard::UserShardContract;
+use freenet_stdlib::prelude::*;
+use std::sync::Arc;
 
-const PICTURES: [&[u8]; 3] = [
-    include_bytes!("../../pictures/1.avif"),
-    include_bytes!("../../pictures/2.avif"),
-    include_bytes!("../../pictures/3.avif"),
+const FILES: [(&str, &[u8]); 7] = [
+    ("image.avif", include_bytes!("../../pictures/1.avif")),
+    ("image.avif", include_bytes!("../../pictures/2.avif")),
+    ("image.avif", include_bytes!("../../pictures/3.avif")),
+    ("video.webm", include_bytes!("../../pictures/video.webm")),
+    ("image.avif", include_bytes!("../../pictures/moving.avif")),
+    (
+        "forbidden.webm",
+        include_bytes!("../../pictures/forbidden.webm"),
+    ),
+    (
+        "preview.webp",
+        include_bytes!("../../pictures/preview.webp"),
+    ),
 ];
 const TAGS: [&str; 5] = ["general", "books", "craft", "music", "empty"];
 const TEXTS: [&str; 8] = [
@@ -49,7 +64,8 @@ const TITLES: [&str; 6] = [
 struct Made {
     params: Vec<u8>,
     state: Vec<u8>,
-    /// For the front page.
+    first: Note,
+    /// For the lists.
     notes: Vec<DeltaPayload>,
 }
 
@@ -58,20 +74,22 @@ fn thread(
     now: i64,
     admin: &SigningKey,
     members: &[Member],
-    images: &[MediaCommitments],
+    files: &[File],
     board: &Board,
 ) -> Made {
-    let first = first_post(t, now, members, images);
+    let first = first_post(t, now, members, files);
     let mut body = first.body.clone();
     let started = body.timestamp;
     let id = first.post_id();
-    let mut notes = vec![DeltaPayload::Note(first.note())];
+    let note = first.note();
+    let mut notes = vec![DeltaPayload::Note(note.clone())];
     let mut posts = vec![DeltaPayload::Post(first)];
     let mut replies = vec![];
-    (body.thread_id, body.title, body.media) = (Some(id), None, None);
+    (body.thread_id, body.title, body.attachment) = (Some(id), None, None);
     body.tags.clear();
     for r in 0..t * 7 % 25 {
         let author = &members[(t + r + 1) % members.len()];
+        body.nickname = nickname(author, members);
         body.timestamp = started + 120 * (r as i64 + 1);
         body.content = TEXTS[(t + r + 3) % TEXTS.len()].into();
         body.post_refs.clear();
@@ -89,7 +107,7 @@ fn thread(
                 body.content = format!(">>{}\n> a quote\nAn answer.", short(&replies[r - 1]));
             }
             (4, 0) => {
-                let thread_id = first_post(6, now, members, images).post_id();
+                let thread_id = first_post(6, now, members, files).post_id();
                 let quote = |post_id| PostRef { post_id, thread_id };
                 body.post_refs = vec![quote(thread_id), quote([0; 32])];
                 body.content = format!(">>{} and >>00000000", short(&thread_id));
@@ -98,7 +116,7 @@ fn thread(
             (4, 1) => body.content = "A long post.\n".repeat(60),
             _ => {}
         }
-        let reply = write(author, body.clone());
+        let reply = author.write(body.clone());
         replies.push(reply.post_id());
         notes.push(DeltaPayload::Note(reply.note()));
         posts.push(DeltaPayload::Post(reply));
@@ -116,26 +134,53 @@ fn thread(
     Made {
         params: pack(&params),
         state,
+        first: note,
         notes,
     }
 }
 
-fn first_post(t: usize, now: i64, members: &[Member], images: &[MediaCommitments]) -> PostV2 {
+fn nickname(member: &Member, members: &[Member]) -> Option<String> {
+    (member.id() == members[0].id()).then(|| "first_member".into())
+}
+
+fn attachment(t: usize, files: &[File]) -> Option<Attachment> {
+    let file = match t {
+        9 => 3,
+        12 => 4,
+        15 | 18 => 5,
+        _ if t.is_multiple_of(3) => t / 3 % 3,
+        _ => return None,
+    };
+    let (mut file, mut preview) = (files[file].clone(), files[6].clone());
+    match t {
+        3 => file.hash = [0; 32],
+        21 => preview.hash = [0; 32],
+        _ => {}
+    }
+    Some(Attachment {
+        file,
+        preview: (t != 15).then_some(preview),
+    })
+}
+
+fn first_post(t: usize, now: i64, members: &[Member], files: &[File]) -> PostV2 {
     let tags = TAGS[..4].iter().skip(t % 4).take(1 + t % 3);
-    let mut body = SigningBodyV2 {
+    let author = &members[t % members.len()];
+    author.write(SigningBodyV2 {
         thread_id: None,
-        author: [0; 32],
+        author: author.id(),
+        nickname: nickname(author, members),
         timestamp: now - 3600 * (t as i64 * 7 + 1),
         content: TEXTS[t % TEXTS.len()].into(),
         title: Some(TITLES[t % TITLES.len()].into()),
         tags: tags.map(|t| t.to_string()).collect(),
-        media: t.is_multiple_of(3).then(|| images[t / 3 % images.len()]),
+        attachment: attachment(t, files),
         post_refs: vec![],
-    };
-    if let Some(media) = body.media.as_mut().filter(|_| t == 3) {
-        media.image_hash = [0; 32];
-    }
-    write(&members[t % members.len()], body)
+    })
+}
+
+fn contract(code: &[u8], settings: Vec<u8>) -> WrappedContract {
+    WrappedContract::new(Arc::new(ContractCode::from(code.to_vec())), settings.into())
 }
 
 #[tokio::main]
@@ -146,7 +191,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let code = |name: &str| std::fs::read(format!("{contracts}/{name}.wasm"));
     let (index_code, thread_code) = (code("freechan_index")?, code("freechan_thread_shard")?);
-    let image_code = code("freechan_media_contract")?;
+    let profile_code = code("freechan_user_shard")?;
     let threads: usize = threads.parse()?;
     let now = std::time::UNIX_EPOCH.elapsed()?.as_secs() as i64;
 
@@ -163,22 +208,31 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         motto: "a motto for tests".into(),
         tag: "test".into(),
         admin: public(&admin),
-        issuer: certify(&admin, &issuer, now),
+        // The board is as old as its oldest thread.
+        issuer: certify(&admin, &issuer, now - 3600 * 7 * threads as i64),
         index_code: ContractCode::from(&index_code[..]).hash_str(),
         thread_code: ContractCode::from(&thread_code[..]).hash_str(),
+        profile_code: ContractCode::from(&profile_code[..]).hash_str(),
     };
 
     let mut node = Node::connect(&format!("http://{host}")).await?;
-    let mut images = Vec::new();
-    for picture in PICTURES {
-        let (params, state) = pack_image(picture)?;
-        let image = contract(&image_code, params);
-        images.push(commitments(picture, image.key()));
-        put(&mut node, image, state).await?;
+    let mut files = Vec::new();
+    for (name, file) in FILES {
+        files.push(send_file(&mut node, file, name).await?);
     }
 
-    let mut index = vec![DeltaPayload::Tags(tag_list(&admin, now, &TAGS))];
-    let make = |t| thread(t, now, &admin, &members, &images, &board);
+    let mut lists = vec![(
+        List::Front,
+        vec![DeltaPayload::Tags(tag_list(&admin, now, &TAGS))],
+    )];
+    lists.extend(TAGS.map(|tag| (List::Tag(tag.into()), vec![])));
+    lists.extend(
+        board
+            .months(now)
+            .into_iter()
+            .map(|month| (List::Archive(month), vec![])),
+    );
+    let make = |t| thread(t, now, &admin, &members, &files, &board);
     let workers = std::thread::available_parallelism()?.get();
     let made: Vec<_> = std::thread::scope(|scope| {
         let part = |w| scope.spawn(move || (w..threads).step_by(workers).map(make).collect());
@@ -188,15 +242,36 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .map(|p| p.join().expect("a thread could not be made"));
         done.flat_map(|part: Vec<Made>| part).collect()
     });
+    let mut profile = vec![];
     for thread in made {
-        index.extend(thread.notes);
-        let box_ = contract(&thread_code, thread.params);
-        put(&mut node, box_, thread.state).await?;
+        let first = &thread.first.head;
+        for (list, notes) in &mut lists {
+            match list {
+                List::Tag(tag) if !first.tags.contains(tag) => {}
+                List::Archive(month) if Month::of(first.timestamp) != Some(*month) => {}
+                List::Archive(_) => notes.push(DeltaPayload::Note(thread.first.clone())),
+                _ => notes.extend(thread.notes.clone()),
+            }
+        }
+        profile.extend(thread.notes.into_iter().filter(
+            |change| matches!(change, DeltaPayload::Note(n) if n.head.author == members[0].id()),
+        ));
+        node.put(contract(&thread_code, thread.params), thread.state)
+            .await?;
     }
-    let params = board.index_params(None);
-    let state = apply::<IndexContract>(&params, index)?;
-    println!("front page: {} bytes", state.len());
-    put(&mut node, contract(&index_code, pack(&params)), state).await?;
+    for (list, notes) in lists.into_iter().filter(|(_, notes)| !notes.is_empty()) {
+        let params = board.index_params(list.page());
+        let state = apply::<IndexContract>(&params, notes)?;
+        if params.page == Page::Front {
+            println!("front page: {} bytes", state.len());
+        }
+        node.put(contract(&index_code, pack(&params)), state)
+            .await?;
+    }
+    let params = board.profile_params(members[0].id());
+    let state = apply::<UserShardContract>(&params, profile)?;
+    node.put(contract(&profile_code, pack(&params)), state)
+        .await?;
     std::fs::write(file, serde_json::to_string(&board)?)?;
     std::fs::write(keys, members[0].export())?;
     Ok(())

@@ -4,7 +4,7 @@ use ed25519_dalek::Signer;
 use freechan_client::Member;
 use freechan_common::v2::*;
 use freechan_thread_shard::*;
-use freechan_tools::{ban, close, hide, testing::*, vote, write};
+use freechan_tools::{ban, close, hide, testing::*, vote};
 use freenet_stdlib::prelude::*;
 use DeltaPayload::{Ban, CloseThread, Post, Tombstone, Vote};
 
@@ -47,7 +47,7 @@ fn quote_all(by: &Member, source: &str, targets: &[&PostV2], timestamp: i64) -> 
         post_refs: targets.iter().map(post_ref).collect(),
         ..text(source, timestamp)
     };
-    write(by, body).note()
+    by.write(body).note()
 }
 
 fn quote(by: &Member, source: &str, target: &PostV2, timestamp: i64) -> DeltaPayload {
@@ -155,7 +155,7 @@ fn forged_records_are_refused() {
         title: Some("title".into()),
         ..text("text", 1)
     };
-    p.refuses(&s, "reply with a title", Post(write(&bob, x)));
+    p.refuses(&s, "reply with a title", Post(bob.write(x)));
 
     // Padded, where nobody signed.
     let mut x = post(&bob, "honest", 1);
@@ -224,7 +224,7 @@ fn records_filed_in_the_wrong_place_are_refused() {
         ("quoting post of this thread", &|s| {
             let mut body = post(&bob(), "x", 1).body;
             body.post_refs = quote_all(&bob(), "x", &[&reply], 1).head.post_refs;
-            let note = write(&bob(), body).note();
+            let note = bob().write(body).note();
             s.quotes.insert(note.post_id(), note);
         }),
         ("ban", &|s| {

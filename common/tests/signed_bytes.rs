@@ -25,13 +25,22 @@ fn post() {
     let full = SigningBodyV2 {
         thread_id: None,
         author: [1; 32],
+        nickname: Some("nickname".into()),
         timestamp: 2,
         content: "content".into(),
         title: Some("title".into()),
         tags: vec!["a".into(), "b".into()],
-        media: Some(MediaCommitments {
-            media_key: [3; 32],
-            image_hash: [4; 32],
+        attachment: Some(Attachment {
+            file: File {
+                address: [3; 32],
+                name: "video.webm".into(),
+                hash: [4; 32],
+            },
+            preview: Some(File {
+                address: [8; 32],
+                name: "preview.webp".into(),
+                hash: [9; 32],
+            }),
         }),
         post_refs: vec![PostRef {
             post_id: [5; 32],
@@ -42,7 +51,8 @@ fn post() {
         thread_id: Some([7; 32]),
         title: None,
         tags: vec![],
-        media: None,
+        nickname: None,
+        attachment: None,
         post_refs: vec![],
         ..full.clone()
     };
@@ -52,7 +62,7 @@ fn post() {
     };
     assert_eq!(
         [full, plain, long].map(|p| hash(p.signing_bytes())),
-        ["c9ab10cbc11727c3", "831b321b0561a084", "fc6d74b25fc8f21e"]
+        ["36c48dbc27b54cde", "46382c5be75a2bfa", "ba4ef16dd85d0594"]
     );
 }
 

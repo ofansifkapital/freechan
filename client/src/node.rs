@@ -4,7 +4,7 @@ use freenet_stdlib::client_api::{
     ClientError, ClientRequest, ContractError, ContractRequest, ContractResponse, ErrorKind,
     HostResponse, RequestError, WebApi,
 };
-use freenet_stdlib::prelude::ContractInstanceId;
+use freenet_stdlib::prelude::*;
 use serde::de::DeserializeOwned;
 
 type Answer = Result<HostResponse, ClientError>;
@@ -58,15 +58,11 @@ impl Node {
         Ok(Self { api, answers })
     }
 
-    pub async fn send(&mut self, request: ContractRequest<'static>) -> Result<(), String> {
+    async fn send(&mut self, request: ContractRequest<'static>) -> Result<(), String> {
         self.api
             .send(ClientRequest::ContractOp(request))
             .await
             .map_err(|e| e.to_string())
-    }
-
-    pub async fn receive(&mut self) -> Result<HostResponse, String> {
-        self.next().await.map_err(|e| e.to_string())
     }
 
     async fn next(&mut self) -> Answer {
@@ -79,6 +75,44 @@ impl Node {
             self.answers.next().await.unwrap_or_else(closed)
         };
         answer
+    }
+
+    /// Makes a box. If Freenet has it already, this adds the contents to it.
+    pub async fn put(&mut self, new: WrappedContract, contents: Vec<u8>) -> Result<(), String> {
+        let address = *new.key();
+        self.send(ContractRequest::Put {
+            contract: ContractContainer::from(ContractWasmAPIVersion::V1(new)),
+            state: WrappedState::new(contents),
+            related_contracts: RelatedContracts::default(),
+            subscribe: false,
+            blocking_subscribe: false,
+        })
+        .await?;
+        self.done(&address).await
+    }
+
+    /// Adds these contents to a box that Freenet has.
+    pub async fn update(&mut self, address: ContractKey, contents: Vec<u8>) -> Result<(), String> {
+        self.send(ContractRequest::Update {
+            key: address,
+            data: UpdateData::Delta(contents.into()),
+        })
+        .await?;
+        self.done(&address).await
+    }
+
+    /// Waits for the answer to a change. An error does not say which change it is about, so send
+    /// one at a time.
+    async fn done(&mut self, address: &ContractKey) -> Result<(), String> {
+        loop {
+            match self.next().await.map_err(|e| e.to_string())? {
+                HostResponse::ContractResponse(
+                    ContractResponse::PutResponse { key }
+                    | ContractResponse::UpdateResponse { key, .. },
+                ) if key == *address => return Ok(()),
+                _ => {}
+            }
+        }
     }
 
     /// Asks for the contents of a box.

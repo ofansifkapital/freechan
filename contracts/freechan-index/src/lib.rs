@@ -1,6 +1,8 @@
-//! The front page of a board, or the page of one tag. The settings say which.
+//! The front page of a board, the page of one tag, or a page of the archive. The settings say
+//! which.
 //!
 //! It holds the newest notes, and the note of the first post of each thread that they are in.
+//! The archive has a page for each period, with only the first posts from that period.
 
 use freechan_common::{authorities, contract_of, v2::*, IssuerCert};
 use freenet_stdlib::prelude::*;
@@ -21,8 +23,15 @@ pub struct IndexParams {
     pub admin_pubkey: [u8; 32],
     pub genesis_issuer_cert: IssuerCert,
     pub board_tag: String,
-    /// `None` for the front page.
-    pub tag: Option<String>,
+    pub page: Page,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Page {
+    Front,
+    Tag(String),
+    /// Threads started at or after the first time and before the second, in seconds.
+    Archive(i64, i64),
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -60,13 +69,17 @@ impl Contents for IndexState {
         let (admin, issuer) = authorities(&settings.admin_pubkey, &settings.genesis_issuer_cert)?;
         for (id, note) in &self.notes {
             filed(note.post_id() == *id)?;
-            if let Some(tag) = &settings.tag {
-                filed(!note.is_op() || note.head.tags.contains(tag))?;
-            }
+            filed(match &settings.page {
+                Page::Front => true,
+                Page::Tag(tag) => !note.is_op() || note.head.tags.contains(tag),
+                Page::Archive(from, until) => {
+                    note.is_op() && (*from..*until).contains(&note.head.timestamp)
+                }
+            })?;
             note.verify(&issuer)?;
         }
         if let Some(tags) = &self.tags {
-            filed(settings.tag.is_none())?;
+            filed(settings.page == Page::Front)?;
             tags.verify(&admin)?;
         }
         self.moderation.check(&admin)

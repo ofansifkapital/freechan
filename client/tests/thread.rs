@@ -33,7 +33,8 @@ fn post(text: &str, timestamp: i64, title: Option<&str>, post_refs: &[PostRef]) 
             content: text.into(),
             title: title.map(Into::into),
             tags: vec![],
-            media: None,
+            nickname: None,
+            attachment: None,
             post_refs: post_refs.to_vec(),
         },
         signature: nobody(),
@@ -117,11 +118,20 @@ fn a_closed_thread_says_so() {
     assert!(thread_page([1; 32], &thread).unwrap().closed);
 }
 
+fn list(list: List, page: usize) -> Route {
+    Route::List { list, page }
+}
+
 #[test]
 fn links_lead_back_to_the_same_place() {
     for route in [
-        Route::Front { page: 1 },
-        Route::Front { page: 12 },
+        Route::FRONT,
+        list(List::Front, 12),
+        list(List::Tag("two-words".into()), 1),
+        list(List::Tag("page".into()), 3),
+        list(List::Archive(Month::read("2026-12").unwrap()), 1),
+        list(List::Archive(Month::read("2026-12").unwrap()), 2),
+        Route::New,
         Route::Thread {
             thread: [0xab; 32],
             post: None,
@@ -130,7 +140,7 @@ fn links_lead_back_to_the_same_place() {
     ] {
         assert_eq!(Route::parse(&route.to_string()), Some(route));
     }
-    assert_eq!(Route::parse(""), Some(Route::Front { page: 1 }));
+    assert_eq!(Route::parse(""), Some(Route::FRONT));
     let link = Route::to_post(&at(1, 0xcd)).to_string();
     assert_eq!(link, format!("#/p/{}/cdcdcdcdcdcdcdcd", "01".repeat(32)));
 }
@@ -147,6 +157,11 @@ fn a_broken_link_leads_nowhere() {
         &format!("#/p/{id}/1a2b3c4d1a2b3c4d/more"),
         &format!("#/p/+{}", &id[1..]),
         &format!("#/p/ş{}", &id[2..]),
+        "#/t/Two words",
+        "#/t/",
+        "#/archive/2026-13",
+        "#/new/page/2",
+        &format!("#/p/{id}/page/2"),
     ] {
         assert_eq!(Route::parse(link), None, "{link}");
     }

@@ -209,7 +209,7 @@ macro_rules! contract_of {
     };
 }
 
-/// What the admin did about members and posts. Every kind of box but the images holds this.
+/// What the admin did about members and posts. Every kind of box but the files holds this.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Moderation {
     pub bans: BTreeMap<[u8; 32], BanRecord>,

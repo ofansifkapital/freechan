@@ -1,0 +1,205 @@
+//! Files that belong to posts. Each is in a box of its own, whose address is worked out from
+//! what is in it, so nobody can replace it.
+
+use freechan_common::v2::{valid_file_name, File};
+use freenet_stdlib::prelude::*;
+use std::sync::Arc;
+
+/// In bytes. The contract allows more, so every client must check it.
+pub const MAX_FILE: usize = 4 * 1024 * 1024;
+/// In bytes. Previews load without a click.
+pub const MAX_PREVIEW: usize = 100 * 1024;
+
+/// From `freenet-git` 0.1.28, `contracts/pack-contract.wasm`, unchanged. It holds any contents
+/// with the hash that its settings name. Another build of it would give every file a new address.
+const CONTRACT: &[u8] = include_bytes!("../file-contract.wasm");
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Kind {
+    Image,
+    Video,
+}
+
+impl Kind {
+    /// The name that a file gets, so that its own name stays private.
+    pub fn file_name(self) -> &'static str {
+        match self {
+            Self::Image => "image.avif",
+            Self::Video => "video.webm",
+        }
+    }
+
+    pub fn mime(self) -> &'static str {
+        match self {
+            Self::Image => "image/avif",
+            Self::Video => "video/webm",
+        }
+    }
+}
+
+/// Whether a file of this many bytes is small enough.
+pub fn fits(size: usize) -> Result<(), String> {
+    if size <= MAX_FILE {
+        return Ok(());
+    }
+    let mb = |bytes| bytes as f64 / (1024.0 * 1024.0);
+    Err(format!(
+        "This file has {:.2} MB. The limit is {} MB.",
+        mb(size),
+        mb(MAX_FILE)
+    ))
+}
+
+/// A small WebP picture that does not move.
+pub fn is_preview(file: &[u8]) -> bool {
+    const MOVES: u8 = 2;
+    let part = |from, to| file.get(from..to).unwrap_or_default();
+    file.len() <= MAX_PREVIEW
+        && part(0, 4) == b"RIFF"
+        && part(8, 12) == b"WEBP"
+        && match part(12, 16) {
+            b"VP8 " | b"VP8L" => true,
+            b"VP8X" => file.get(20).is_some_and(|flags| flags & MOVES == 0),
+            _ => false,
+        }
+}
+
+/// What a file is, if a board shows it. The errors are for the member to read.
+pub fn kind(file: &[u8]) -> Result<Kind, String> {
+    fits(file.len())?;
+    if is_avif(file) {
+        return Ok(Kind::Image);
+    }
+    let codecs = codecs(file).ok_or("This is neither an AVIF image nor a WebM video.")?;
+    let other = codecs.iter().find(|c| *c != "V_AV1" && *c != "A_OPUS");
+    if let Some(other) = other {
+        return Err(format!(
+            "This video uses {other}. Only AV1 for the picture and Opus for the sound are allowed."
+        ));
+    }
+    let video = codecs.iter().any(|c| c == "V_AV1");
+    video
+        .then_some(Kind::Video)
+        .ok_or("There is no picture in this WebM file.".into())
+}
+
+/// Still or moving. The file starts with a list of what it can be read as.
+fn is_avif(file: &[u8]) -> bool {
+    let Some((head, rest)) = file.split_at_checked(16) else {
+        return false;
+    };
+    let size = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
+    let others = &rest[..rest.len().min(size.saturating_sub(16))];
+    let mut brands = [&head[8..12]].into_iter().chain(others.chunks_exact(4));
+    &head[4..8] == b"ftyp" && brands.any(|brand| brand == b"avif" || brand == b"avis")
+}
+
+/// The codecs of the tracks of a WebM file, such as `V_AV1`. `None` if it is something else.
+fn codecs(file: &[u8]) -> Option<Vec<String>> {
+    const HEADER: u32 = 0x1A45_DFA3;
+    const DOC_TYPE: u32 = 0x4282;
+    const SEGMENT: u32 = 0x1853_8067;
+    const TRACKS: u32 = 0x1654_AE6B;
+    const TRACK: u32 = 0xAE;
+    const CODEC: u32 = 0x86;
+    let find = |part, id| elements(part).find(|e| e.0 == id).map(|e| e.1);
+    if find(find(file, HEADER)?, DOC_TYPE)? != b"webm" {
+        return None;
+    }
+    let tracks = elements(find(find(file, SEGMENT)?, TRACKS)?).filter(|e| e.0 == TRACK);
+    let codecs = tracks.filter_map(|(_, track)| find(track, CODEC));
+    let text = |codec| String::from_utf8_lossy(codec).trim_end_matches('\0').into();
+    Some(codecs.map(text).collect())
+}
+
+/// A WebM file is made of elements, each with an ID, a size and contents.
+fn elements(mut part: &[u8]) -> impl Iterator<Item = (u32, &[u8])> {
+    std::iter::from_fn(move || {
+        let length = part.first()?.leading_zeros() as usize + 1;
+        let id = part.get(..length).filter(|_| length <= 4)?;
+        let id = id.iter().fold(0, |id, byte| id << 8 | u32::from(*byte));
+        let rest = &part[length..];
+        let length = rest.first()?.leading_zeros() as usize + 1;
+        let size = rest.get(..length).filter(|_| length <= 8)?;
+        let marked = size
+            .iter()
+            .fold(0, |size, byte| size << 8 | u64::from(*byte));
+        let unknown = (1u64 << (7 * length)) - 1;
+        let size = marked & unknown;
+        let rest = &rest[length..];
+        // A stream may not know its size, and then goes on to the end.
+        let end = if size == unknown {
+            rest.len()
+        } else {
+            rest.len().min(usize::try_from(size).ok()?)
+        };
+        let contents;
+        (contents, part) = rest.split_at(end);
+        Some((id, contents))
+    })
+}
+
+/// A file, ready to send: its box, the contents of the box, and what a post says about it. It
+/// has the form of a Freenet website, so that a node also serves it to a browser at its link.
+pub fn pack_file(file: &[u8], name: &str) -> Result<(WrappedContract, Vec<u8>, File), String> {
+    let failed = |e: std::io::Error| format!("cannot pack the file: {e}");
+    let mut header = tar::Header::new_ustar();
+    header.set_size(file.len() as u64);
+    header.set_mode(0o644);
+    let mut tar = tar::Builder::new(Vec::new());
+    tar.append_data(&mut header, name, file).map_err(failed)?;
+    let tar = tar.into_inner().map_err(failed)?;
+    // A node only takes this format. It makes nothing smaller here, because the files already are.
+    let mut packed = Vec::new();
+    lzma_rs::xz_compress(&mut &tar[..], &mut packed).map_err(failed)?;
+    let mut contents = 1u64.to_be_bytes().to_vec();
+    contents.push(b'0');
+    contents.extend((packed.len() as u64).to_be_bytes());
+    contents.extend(packed);
+
+    let settings = blake3::hash(&contents).as_bytes().to_vec();
+    let new = contract(CONTRACT, settings);
+    let file = File {
+        address: **new.key().id(),
+        name: name.into(),
+        hash: *blake3::hash(file).as_bytes(),
+    };
+    Ok((new, contents, file))
+}
+
+pub(crate) fn contract(code: &[u8], settings: Vec<u8>) -> WrappedContract {
+    WrappedContract::new(
+        Arc::new(ContractCode::from(code.to_vec())),
+        Parameters::from(settings),
+    )
+}
+
+/// Where a node serves a file.
+pub fn path(address: &[u8; 32], name: &str) -> String {
+    format!(
+        "/v1/contract/web/{}/{name}",
+        ContractInstanceId::new(*address)
+    )
+}
+
+/// A link to a file for other people: it opens on their own node.
+pub fn link(file: &File) -> String {
+    format!(
+        "freenet:{}/{}",
+        ContractInstanceId::new(file.address),
+        file.name
+    )
+}
+
+/// The address and the name from a link to a file: `freenet:...`, or as in the address bar.
+pub fn read_link(link: &str) -> Option<([u8; 32], &str)> {
+    let link = link.trim();
+    let rest = match link.strip_prefix("freenet:") {
+        Some(rest) => rest.trim_start_matches("//"),
+        None => link.strip_prefix("http")?.split_once("/contract/web/")?.1,
+    };
+    let (text, name) = rest.split_once('/')?;
+    let address = ContractInstanceId::from_base58(text).ok()?;
+    // Reading does not notice when an address is too short.
+    (address.to_string() == text && valid_file_name(name)).then_some((*address, name))
+}

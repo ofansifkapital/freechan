@@ -18,6 +18,7 @@ fn board(admin: u8) -> Board {
         issuer: certify(&key(admin), &key(admin + 1), 0),
         index_code: String::new(),
         thread_code: String::new(),
+        profile_code: String::new(),
     }
 }
 
@@ -34,18 +35,18 @@ fn names_are_easy_to_read_and_differ_and_never_change() {
         .map(|n| name(&std::array::from_fn(|i| n.to_le_bytes()[i % 2])))
         .collect();
     for name in &names {
-        let (word, tail) = name.split_once('-').unwrap();
+        let (word, tail) = name.split_once('.').unwrap();
         assert!((6..=20).contains(&word.len()), "{name}");
         assert!(word.bytes().all(|b| b.is_ascii_lowercase()), "{name}");
         assert_eq!(tail.len(), 6, "{name}");
         assert!(!word.contains("sik") && !word.contains("anal"), "{name}");
     }
-    let words: BTreeSet<_> = names.iter().map(|n| n.split('-').next()).collect();
+    let words: BTreeSet<_> = names.iter().map(|n| n.split('.').next()).collect();
     assert!(words.len() > 1995, "only {} different words", words.len());
     assert_eq!(names.iter().collect::<BTreeSet<_>>().len(), names.len());
     // If this fails, some members get another name.
     let hash = blake3::hash(names.concat().as_bytes());
-    assert_eq!(hash.to_hex()[..16], *"da32fa67f478b9a3");
+    assert_eq!(hash.to_hex()[..16], *"eb4e32404b85744c");
 }
 
 #[test]

@@ -1,9 +1,9 @@
-//! Tests of what the front page shows.
+//! Tests of what the lists of threads show.
 
-use freechan_client::{ago, front_page, posts, FrontPage};
+use freechan_client::*;
 use freechan_common::v2::{Contents, DeltaPayload, Note};
-use freechan_index::IndexState;
-use freechan_tools::{tag_list, testing::*};
+use freechan_index::{IndexState, Page};
+use freechan_tools::{certify, public, tag_list, testing::*};
 
 fn thread(name: &str, timestamp: i64, tags: &[&str]) -> Note {
     first_post(&member(10), name, timestamp, tags).note()
@@ -14,16 +14,16 @@ fn answer(thread: &Note, text: &str, timestamp: i64) -> Note {
 }
 
 /// The page of a board with these notes and tags.
-fn page(notes: &[&Note], tags: &[&str], now: i64) -> FrontPage {
+fn page(notes: &[&Note], tags: &[&str], now: i64) -> Listing {
     let mut index = IndexState::default();
     let notes = notes.iter().map(|n| DeltaPayload::Note((*n).clone()));
     for change in notes.chain([DeltaPayload::Tags(tag_list(&admin(), 1, tags))]) {
         index.add(IndexState::from_change(change).unwrap());
     }
-    front_page(&index, now)
+    listing(&index, now)
 }
 
-fn order(page: &FrontPage) -> Vec<&str> {
+fn order(page: &Listing) -> Vec<&str> {
     page.threads.iter().map(|t| &t.excerpt[..]).collect()
 }
 
@@ -60,7 +60,10 @@ fn only_the_tags_of_the_admin_count_and_the_largest_comes_first() {
     let tags: Vec<_> = page.tags.iter().map(|(t, n)| (&t[..], *n)).collect();
     let expected = [("many", 2), ("also-few", 1), ("few", 1), ("empty", 0)];
     assert_eq!(tags, expected);
-    assert_eq!(page.threads.last().unwrap().tags, ["few"]);
+    assert_eq!(
+        known(&page.threads.last().unwrap().tags, &page.tags),
+        ["few"]
+    );
 }
 
 /// Dates come from the authors, who can lie.
@@ -96,4 +99,57 @@ fn ages_and_counts_are_short() {
     ] {
         assert_eq!(ago(1000, 1000 + past), text);
     }
+}
+
+#[test]
+fn each_thread_is_in_the_archive_of_its_month_in_utc() {
+    let month = |time| Month::of(time).unwrap();
+    // 1 January 2027, 00:00.
+    let new_year = 1_798_761_600;
+    assert_eq!(month(new_year - 1).to_string(), "2026-12");
+    assert_eq!(month(new_year).to_string(), "2027-01");
+    assert_eq!(
+        List::Archive(month(new_year - 1)).page(),
+        Page::Archive(new_year - 31 * 86400, new_year)
+    );
+    assert_eq!(day(new_year - 1).as_deref(), Some("2026-12-31"));
+    assert_eq!(day(i64::MAX), None);
+    // A leap year.
+    let february = List::Archive(Month::read("2028-02").unwrap()).page();
+    let Page::Archive(from, until) = february else {
+        panic!("not the archive");
+    };
+    assert_eq!(until - from, 29 * 86400);
+    for wrong in [
+        "", "2026", "2026-13", "2026-00", "2026-1", "+2026-01", "99999-01", "1969-12",
+    ] {
+        assert_eq!(Month::read(wrong), None, "{wrong}");
+    }
+    // Dates come from the authors, who can lie.
+    assert_eq!(
+        [Month::of(i64::MIN), Month::of(i64::MAX), Month::of(-1)],
+        [None; 3]
+    );
+}
+
+#[test]
+fn the_archive_starts_with_the_board() {
+    let board = |start| Board {
+        name: String::new(),
+        motto: String::new(),
+        tag: "test".into(),
+        admin: public(&admin()),
+        issuer: certify(&admin(), &issuer(), start),
+        index_code: String::new(),
+        thread_code: String::new(),
+        profile_code: String::new(),
+    };
+    let months = |start, now| -> Vec<String> {
+        let months = board(start).months(now);
+        months.iter().map(ToString::to_string).collect()
+    };
+    let new_year = 1_798_761_600;
+    let expected = ["2027-01", "2026-12", "2026-11"];
+    assert_eq!(months(new_year - 32 * 86400, new_year), expected);
+    assert_eq!(months(new_year, new_year), ["2027-01"]);
 }
