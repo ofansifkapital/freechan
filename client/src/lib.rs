@@ -15,6 +15,7 @@ mod thread;
 pub use board::{Board, Id};
 pub use file::{
     fits, is_preview, kind, link, pack_file, path, read_link, Kind, MAX_FILE, MAX_PREVIEW,
+    MAX_PREVIEW_SIDE,
 };
 pub use list::{ago, day, known, listing, posts, Author, Line, List, Listing, Month, Row};
 pub use member::Member;

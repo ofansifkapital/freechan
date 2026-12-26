@@ -53,12 +53,45 @@ fn a_preview_is_small_and_does_not_move() {
     let mut large = still.clone();
     large.resize(MAX_PREVIEW + 1, 0);
     assert!(!is_preview(&large));
-    let extended = |flags| [b"RIFF\0\0\0\0WEBPVP8X\x0a\0\0\0", &[flags][..]].concat();
-    // Transparent, and then moving.
-    assert!(is_preview(&extended(0x10)));
-    assert!(!is_preview(&extended(0x12)));
     for other in [&picture("moving.avif")[..], &still[..12], b""] {
         assert!(!is_preview(other));
+    }
+}
+
+/// A few bytes can stand for a picture that fills the memory of the reader.
+#[test]
+fn a_preview_does_not_unfold_into_a_huge_picture() {
+    let webp = |rest: &[u8]| [b"RIFF\0\0\0\0WEBP", rest].concat();
+    let lossy = |width: u16, height: u16| {
+        let size = [width.to_le_bytes(), height.to_le_bytes()].concat();
+        webp(&[b"VP8 \0\0\0\0\0\0\0\x9d\x01\x2a", &size[..]].concat())
+    };
+    let lossless = |width: u32, height: u32| {
+        let size = (width - 1) | (height - 1) << 14;
+        webp(&[b"VP8L\0\0\0\0\x2f", &size.to_le_bytes()[..]].concat())
+    };
+    let extended = |flags: u8, width: u32, height: u32| {
+        let size = [width - 1, height - 1].map(|n| n.to_le_bytes());
+        let flags = [flags, 0, 0, 0];
+        webp(&[b"VP8X\x0a\0\0\0", &flags[..], &size[0][..3], &size[1][..3]].concat())
+    };
+    for (width, height, good) in [
+        (400, 300, true),
+        (MAX_PREVIEW_SIDE, MAX_PREVIEW_SIDE, true),
+        (MAX_PREVIEW_SIDE + 1, 1, false),
+        (1, MAX_PREVIEW_SIDE + 1, false),
+        (16_383, 16_383, false),
+    ] {
+        let size = format!("{width} x {height}");
+        assert_eq!(
+            is_preview(&lossy(width as u16, height as u16)),
+            good,
+            "{size}"
+        );
+        assert_eq!(is_preview(&lossless(width, height)), good, "{size}");
+        // Transparent, and then moving.
+        assert_eq!(is_preview(&extended(0x10, width, height)), good, "{size}");
+        assert!(!is_preview(&extended(0x12, width, height)));
     }
 }
 

@@ -9,6 +9,8 @@ use std::sync::Arc;
 pub const MAX_FILE: usize = 4 * 1024 * 1024;
 /// In bytes. Previews load without a click.
 pub const MAX_PREVIEW: usize = 100 * 1024;
+/// In dots.
+pub const MAX_PREVIEW_SIDE: u32 = 800;
 
 /// From `freenet-git` 0.1.28, `contracts/pack-contract.wasm`, unchanged. It holds any contents
 /// with the hash that its settings name. Another build of it would give every file a new address.
@@ -50,18 +52,32 @@ pub fn fits(size: usize) -> Result<(), String> {
     ))
 }
 
-/// A small WebP picture that does not move.
+/// A small WebP picture that does not move. A few bytes can unfold into a picture that fills the
+/// memory, so its sides count too.
 pub fn is_preview(file: &[u8]) -> bool {
     const MOVES: u8 = 2;
     let part = |from, to| file.get(from..to).unwrap_or_default();
+    let number = |from, to| {
+        let bytes = part(from, to).iter().rev();
+        bytes.fold(0, |sum, byte| sum << 8 | u32::from(*byte))
+    };
+    let (width, height) = match part(12, 16) {
+        b"VP8 " if part(23, 26) == b"\x9d\x01\x2a" => {
+            (number(26, 28) & 0x3fff, number(28, 30) & 0x3fff)
+        }
+        b"VP8L" if part(20, 21) == b"\x2f" => {
+            let sides = number(21, 25);
+            ((sides & 0x3fff) + 1, (sides >> 14 & 0x3fff) + 1)
+        }
+        b"VP8X" if number(20, 21) as u8 & MOVES == 0 => (number(24, 27) + 1, number(27, 30) + 1),
+        _ => return false,
+    };
+    let sides = 1..=MAX_PREVIEW_SIDE;
     file.len() <= MAX_PREVIEW
         && part(0, 4) == b"RIFF"
         && part(8, 12) == b"WEBP"
-        && match part(12, 16) {
-            b"VP8 " | b"VP8L" => true,
-            b"VP8X" => file.get(20).is_some_and(|flags| flags & MOVES == 0),
-            _ => false,
-        }
+        && sides.contains(&width)
+        && sides.contains(&height)
 }
 
 /// What a file is, if a board shows it. The errors are for the member to read.
