@@ -1,7 +1,7 @@
 # Handoff
 
-Written on commit: a7fca33
-Date: 25 December 2026
+Written on commit: a167bd0
+Date: 26 December 2026
 Branch: claude/front-page-checks
 
 Sessions 1 to 6 are done, and the part of session 7 that needed no decisions: the contracts.
@@ -79,8 +79,8 @@ review found six faults; all are fixed.
   "four characters of the key", so tell them.
 - Measured: a name takes 1 to 2 ms in Chromium. A thread with 500 different authors would
   take about a second.
-- `UNWANTED` in `client/src/name.rs` lists rude words that names must not contain. **The user
-  should look at it, before the trial starts.** After that, any change renames members.
+- `UNWANTED` in `client/src/name.rs` lists rude words that names must not contain. The user has
+  approved it. After the trial starts, any change renames members.
 - The key stays only in the memory of the tab. A test checks that it is in nothing that is sent.
 - For later: when a dialog closes, the keyboard starts again at the top of the page. A key
   copied from an email with `> ` before each line is refused with a misleading reason.
@@ -323,6 +323,13 @@ If time runs out, 15, 16 and 17 can follow the launch, but only once 10 works.
 
 ## Decided by the user
 
+On 26 December:
+
+- The list of rude words is good as it is.
+- Against a flood with false dates, the admin watches the board and bans the keys. So the admin
+  tool (9) must make it easy to see posts with dates in the future, to ban their members, and
+  to send the notes that were pushed out to the front page again.
+
 In session 6:
 
 - Every member has a name, because names make the board human. It is worked out from the key,
@@ -421,6 +428,5 @@ Before that:
 
 ## Questions for the user
 
-- Is anything missing in the list of rude words, in a language that you know?
 - Session 12: between the launch and session 19, does the old shop sell keys, or do you
   hand them out?
