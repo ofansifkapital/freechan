@@ -1,0 +1,47 @@
+#!/bin/sh
+# Builds what goes to other computers. The same source gives the same files in any folder and
+# under any account, and they do not name either.
+#
+#   build.sh contracts <folder>    the contracts, as index.wasm, thread.wasm and profile.wasm
+#   build.sh page <board>          the webUI of the board in this folder, as page.tar.xz there
+#   build.sh tools <folder>        annals for a Raspberry Pi and a server, admin, and keys
+#
+# contracts/built holds the contracts that boards use. Another file there gives every box a new
+# address. CARGO_TARGET_DIR works as usual. "page" needs wasm-bindgen.
+set -eu
+command="${1:-}"; [ $# = 2 ] || { sed -n 's/^#   //p' "$0"; exit 1; }
+mkdir -p "$2"; folder="$(cd "$2" && pwd)"
+cd "$(dirname "$0")/.."
+built="${CARGO_TARGET_DIR:-target}"
+wasm=wasm32-unknown-unknown; pi=aarch64-unknown-linux-musl; server=x86_64-unknown-linux-musl
+# A program holds the names of its source files, to say where it failed.
+export RUSTFLAGS="--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$PWD=/freechan"
+
+case "$command" in
+contracts)
+    cargo build -q --release --target $wasm \
+        -p freechan-index -p freechan-thread-shard -p freechan-user-shard
+    for name in index:index thread_shard:thread user_shard:profile; do
+        cp "$built/$wasm/release/freechan_${name%:*}.wasm" "$folder/${name#*:}.wasm"
+    done ;;
+page)
+    page="$folder/page"; rm -rf "$page"; mkdir "$page"
+    cargo build -q --profile webui --target $wasm -p freechan-webui
+    wasm-bindgen --target web --no-typescript --remove-name-section \
+        --remove-producers-section --out-dir "$page" --out-name webui \
+        "$built/$wasm/webui/freechan-webui.wasm"
+    cp webui/style.css logo.png "$folder"/contracts/*.wasm "$page/"
+    python3 -I -c 'import sys; page, board = (open(f).read() for f in sys.argv[1:]); print(
+        page.replace("BOARD", board.replace("<", "\\u003c")), end="")' \
+        webui/index.html "$folder/board.json" > "$page/index.html"
+    tar --format=ustar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 \
+        --mode=u=rwX,go=rX -C "$page" -cf - . | xz -9 > "$folder/page.tar.xz" ;;
+tools)
+    export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
+    export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
+    cargo build -q --release -p freechan-tools --bin annals --target $pi --target $server
+    cargo build -q --release -p freechan-tools --bin admin --bin keys --target $server
+    cp "$built/$pi/release/annals" "$folder/annals-pi"
+    for name in annals admin keys; do cp "$built/$server/release/$name" "$folder/"; done ;;
+*) sed -n 's/^#   //p' "$0"; exit 1 ;;
+esac
