@@ -36,6 +36,15 @@ All signatures are Ed25519.
 The admin key also signs tags, bans, hidden posts and closed threads. Because the
 certificate is in the settings, replacing the issuer key gives every box a new address.
 
+A fourth key signs the webUI. It is in no box of ours, but whoever has it can replace the page that
+everyone opens. The webUI is in the contract for websites that comes with Freenet, unchanged
+(`tools/website-contract.wasm`).
+
+These keys, except those of the members, stay on a computer that is never online. `keys` makes them
+there and signs; `admin` runs online, writes requests and sends the signed ones. A request carries the
+signed posts that it is about, so `keys` checks for itself whom and what it hits
+(`tools/src/request.rs`). `docs/launch.md` says how to use both.
+
 A **SkeletonKey** is the member key with its credential, as a text. "Export ID" gives it, and
 "Import ID" takes it. The webUI keeps it in the memory of the tab and nowhere else.
 
@@ -101,7 +110,8 @@ post was written before or after a ban or a closing:
 - A ban is permanent, and removes everything that the member did, except the first posts of
   their threads, because the threads hang on them. The front page and the tag pages list such a
   thread only while others have replies in it. A ban names no box, so the same record is valid
-  in all of them. Today someone has to deliver it to each box.
+  in all of them. `admin` delivers it to each box that exists; in a thread that starts later, the
+  member can still write.
 - Closing a thread names the replies that stay. Votes go on.
 - A full thread keeps the replies with the oldest dates. With false dates, someone can push
   out newer replies for good. The limit for each member keeps that to 100 a key.

@@ -1,0 +1,97 @@
+# Starting a board, and running it
+
+Two computers take part. The **offline** one has the keys and never goes online. The **online** one
+has a Freenet node. On Qubes these are two qubes, and `qvm-copy` carries files between them. What
+arrives is in `~/QubesIncoming/<name of the other qube>/`.
+
+- `keys` runs offline. It makes the keys, and signs requests.
+- `admin` runs online. It never sees a key. It writes requests, and sends what comes back.
+
+Each prints how to use it when started without anything.
+
+## The keys
+
+`keys new` makes a folder with these. Nobody can replace them, so keep a copy that is also offline.
+
+| File | What someone with it can do |
+| --- | --- |
+| `admin.key` | set tags, hide, ban and close; name another issuer for a new board |
+| `issuer.key` | make any number of SkeletonKeys |
+| `page.key` | replace the webUI for everyone, also with one that steals SkeletonKeys |
+| `members/` | post as these members. Delete each file once you have handed it out |
+| `public.json` | nothing. This one goes to the online computer |
+
+## Starting a board
+
+Nothing before step 5 reaches Freenet, so until then every mistake can be undone.
+
+1. **Online, build.** In a clone of `master` without changes:
+
+   ```
+   tools/build.sh contracts contracts/built
+   git status --short
+   tools/build.sh tools ~/freechan-programs
+   ```
+
+   `git status` must print nothing. If it names a contract, this computer builds another file, and
+   every box would get another address. Stop and find out why.
+2. **Offline, make the keys.** Copy `~/freechan-programs/keys` there, and then:
+
+   ```
+   ./keys new ~/board-keys
+   ```
+
+   Keep a copy of the folder. Copy only `~/board-keys/public.json` to the online computer.
+3. **Online, write the settings.** The name and the motto can change later. The short name is part of
+   every address, so it cannot.
+
+   ```
+   ~/freechan-programs/admin start ~/board 127.0.0.1:7509 <public.json> contracts/built \
+       "<name>" "<motto>" <short name>
+   ```
+
+4. **Online, build the webUI**: `tools/build.sh page ~/board`.
+5. **Send the tags.** This makes the front page. How a request travels is described below.
+
+   ```
+   ~/freechan-programs/admin tags ~/board <tag> <tag> ...
+   ```
+
+6. **Send the webUI**, in the same way: `~/freechan-programs/admin page ~/board`. When it is sent,
+   its address is printed, and is also in `~/board/address`.
+7. **Look at it** through another node, on another computer.
+8. **Start `annals`** on the server that is always on. `tools/annals.service` says how. It needs
+   `~/freechan-programs/annals` and `~/board/board.json`.
+9. **Offline, make SkeletonKeys**: `./keys members ~/board-keys 10`. Hand them out, together with the
+   address.
+
+## A request
+
+Everything that the admin does goes the same way:
+
+1. Online, `admin` shows what will happen and writes a file, such as `~/board/ban.request`.
+2. Copy it to the offline computer, and run `./keys sign ~/board-keys <file>`. It shows the request
+   again. It checks that the posts in it are genuine, so the online computer cannot show you one post
+   and have you sign for another. Type `yes`, and copy the `.signed` file back.
+3. Online, `admin send ~/board <file>` sends it to every box that needs it, and checks each. If one
+   fails, send the same file again: that is always safe.
+
+The offline computer cannot judge a webUI. It only shows its fingerprint, which must be the one that
+`admin page` showed.
+
+```
+admin tags  ~/board <all tags>            the whole list, not only the new ones
+admin hide  ~/board <link> "<reason>"     everyone can read the reason
+admin ban   ~/board <link> "<reason>"     the author of this post
+admin close ~/board <link>
+admin page  ~/board                       after tools/build.sh page ~/board
+```
+
+A `<link>` is what the webUI shows in the address bar for a post or a thread. Put it in quotes.
+
+- **A ban reaches the boxes that exist today.** In a thread that starts later, the member can still
+  write, though no list shows it. Send the same signed file again after a while.
+- It does not reach a thread whose first post is hidden, unless the member wrote there: no list names
+  it any more.
+- **Closing** keeps the replies that the online computer sees at that moment. One that is still on its
+  way is lost.
