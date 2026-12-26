@@ -162,7 +162,7 @@ impl Node {
         .await
     }
 
-    /// The next box that arrives. `None` if Freenet cannot find it.
+    /// The next box that arrives. `None` if Freenet cannot find it, or if it is empty.
     pub async fn answer(&mut self) -> Result<(ContractInstanceId, Option<Vec<u8>>), String> {
         loop {
             let answer = match self.next().await {
@@ -178,12 +178,12 @@ impl Node {
             };
             match answer {
                 ContractResponse::GetResponse { key, state, .. } => {
-                    return Ok((*key.id(), Some(state.to_vec())))
+                    return Ok((*key.id(), held(state.to_vec())))
                 }
                 ContractResponse::UpdateNotification {
                     key,
                     update: UpdateData::State(state),
-                } => return Ok((*key.id(), Some(state.into_bytes()))),
+                } => return Ok((*key.id(), held(state.into_bytes()))),
                 ContractResponse::NotFound { instance_id } => return Ok((instance_id, None)),
                 _ => {}
             }
@@ -235,6 +235,11 @@ impl Node {
         let take = |address| found.remove(address).flatten();
         Ok(addresses.iter().map(take).collect())
     }
+}
+
+/// Anyone can make a box without contents. That is no more than a box that does not exist.
+fn held(contents: Vec<u8>) -> Option<Vec<u8>> {
+    (!contents.is_empty()).then_some(contents)
 }
 
 async fn in_time<T>(work: impl Future<Output = Result<T, String>>) -> Result<T, String> {

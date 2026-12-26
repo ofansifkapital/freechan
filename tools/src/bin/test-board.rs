@@ -20,7 +20,7 @@ use ed25519_dalek::SigningKey;
 use freechan_client::{contract, send_file, short, Board, List, Member, Month, Node};
 use freechan_common::v2::*;
 use freechan_index::{IndexContract, Page};
-use freechan_thread_shard::ThreadShard;
+use freechan_thread_shard::{ThreadShard, ThreadShardState};
 use freechan_tools::{keys::Keys, *};
 use freechan_user_shard::UserShardContract;
 use std::path::Path;
@@ -253,6 +253,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         node.put(contract(&thread_code, thread.params), thread.state)
             .await?;
     }
+    // Anyone can make a box without contents. It must not stop a client that comes across it.
+    let empty = pack(&board.thread_params([0x11; 32]));
+    node.put(contract(&thread_code, empty), vec![]).await?;
+    let held: Option<ThreadShardState> = node.read(board.thread([0x11; 32]).id()).await?;
+    assert_eq!(held, None);
     for (list, notes) in lists.into_iter().filter(|(_, notes)| !notes.is_empty()) {
         let params = board.index_params(list.page());
         let state = apply::<IndexContract>(&params, notes)?;
