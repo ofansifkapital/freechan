@@ -1,12 +1,12 @@
 # Handoff
 
-Written on commit: 417b59c
+Written on commit: b9a6389
 Date: 26 December 2026
-Branch: claude/front-page-checks
+Branch: claude/custom-names
 
 Sessions 1 to 6 are done, and the part of session 7 that needed no decisions: the contracts.
-**Next: the rest of session 7, attachments and posting.** This branch builds on `claude/names`,
-so merge that one first, or only this one.
+**Next: the rest of session 7, attachments and posting.** Everything
+before it is merged.
 
 ## What we are doing
 
@@ -74,9 +74,8 @@ Every name now comes from the member's key, and the names contract is gone. In t
 The code is in `client/src/name.rs`, `client/src/member.rs` and `webui/src/login.rs`. A fresh
 review found six faults; all are fixed.
 
-- The four characters after the word come from the slow hash of the key, not from the key
-  itself. Finding a key with the same name is then 65,536 times harder. The user asked for
-  "four characters of the key", so tell them.
+- The characters after the word come from the slow hash of the key, not from the key itself, so
+  that copying a name stays slow. Since 26 December they are six, not four.
 - Measured: a name takes 1 to 2 ms in Chromium. A thread with 500 different authors would
   take about a second.
 - `UNWANTED` in `client/src/name.rs` lists rude words that names must not contain. The user has
@@ -191,6 +190,29 @@ Before the trial:
      small version for slow connections, and hidden data such as a place in a photo. Posts hold
      the address of their picture, so this must be settled before the launch. The old tests
      missed 20 of 49 breaks in this contract.
+   - **Custom names** (the user's wish of 26 December). A member may choose a name, shown as
+     `ofansifkapital (qaanguuthroth-c1597a)`. The generated name stays, as the default and as the
+     proof. Everything that a program does goes by the key; the custom name is only decoration.
+     Claude's plan, not designed in detail or tested, so go through it with the user:
+     - The custom name is an optional field of the signed post (`Head`). Then nobody can forge
+       it, every note carries it, and no other box must be read to show it. A new name counts
+       from the next post on. This changes the format of posts, so do it in this session, along
+       with attachments. The contract limits its length and refuses invisible characters.
+     - Custom names need not be unique, so two members cannot fight over one, as they could in
+       the old names contract. The admin will ask members not to take a name that is in use. The
+       webUI can warn of two members with one name only if both are among the posts that it has
+       read.
+     - Decided: the generated name always shows, small and grey.
+     - The generated name is random enough. In 400,000 names with four characters none were alike.
+       With six, the chance that any two of 10,000 members share a name is 1 in 2 million, and
+       copying one on purpose takes thousands of years of one processor (both calculated).
+     - The characters after the dash cannot protect a chosen name by themselves, because the rest is
+       copied for free. That is why the whole generated name must show.
+     - Decided: a box under the mouse on a name shows the generated name, and since when the member
+       has the key. The issuer signs that date in the credential, so a new false member cannot
+       hide being new. Session 12 must keep that date, or something like it, when keys are
+       stamped blind. `webui/src/hover.rs` already shows such boxes for posts.
+     - Then change "Nobody chooses a name" in `docs/what-freechan-is.md`.
    - **Ask the user how older threads should be found.** The front page and the tag pages list
      only the threads among the 2,000 newest notes. An older thread is still there, but only
      whoever has its link finds it. For the same reason the front page counts too few posts in
@@ -328,6 +350,8 @@ If time runs out, 15, 16 and 17 can follow the launch, but only once 10 works.
 On 26 December:
 
 - The list of rude words is good as it is.
+- Six characters follow the word in a generated name, not four.
+- Members may choose a custom name, shown together with the generated one; see session 7.
 - Against a flood with false dates, the admin watches the board and bans the keys. So the admin
   tool (9) must make it easy to see posts with dates in the future, to ban their members, and
   to send the notes that were pushed out to the front page again.
@@ -416,7 +440,7 @@ In session 1:
 Before that:
 
 - The faults in sessions 5, 6, 7 and 9 get fixed, one at a time.
-- No custom names.
+- No custom names. (Changed on 26 December.)
 - The admin of a board controls who gets an identity. No dependence on Ghost Keys,
   which only Freenet issues.
 - The public repository starts with a new history. The old one stays on the user's server.

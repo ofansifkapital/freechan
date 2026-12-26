@@ -5,7 +5,7 @@ import { expect, folder, test } from "./board";
 const file = `${folder}/member.key`;
 const key = readFileSync(file, "utf8");
 const secret = /Seed: (.*)/.exec(key)![1];
-const name = /^[a-z]+-[0-9a-f]{4}$/;
+const name = /^[a-z]+-[0-9a-f]{6}$/;
 
 const button = (app: FrameLocator, name: string) => app.getByRole("button", { name, exact: true });
 const box = (app: FrameLocator) => app.getByRole("textbox", { name: "SkeletonKey" });
