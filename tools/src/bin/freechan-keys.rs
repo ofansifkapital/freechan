@@ -7,9 +7,9 @@ use freechan_tools::{end, keys::Keys, now, request::Request};
 use std::{fs, io::Write, path::Path, process::ExitCode};
 
 const USAGE: &str = "usage:
-  keys new <folder>                   make the keys of a new board, in a new folder
-  keys members <folder> <number>      make SkeletonKeys, to hand out
-  keys sign <folder> <request>        show a request, ask, and sign it";
+  freechan-keys new <folder>                   make the keys of a new board, in a new folder
+  freechan-keys members <folder> <number>      make SkeletonKeys, to hand out
+  freechan-keys sign <folder> <request>        show a request, ask, and sign it";
 
 fn main() -> ExitCode {
     end(run())

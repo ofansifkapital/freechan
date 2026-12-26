@@ -4,7 +4,7 @@
 #
 #   build.sh contracts <folder>    the contracts, as index.wasm, thread.wasm and profile.wasm
 #   build.sh page <board>          the webUI of the board in this folder, as page.tar.xz there
-#   build.sh tools <folder>        annals for a Raspberry Pi and a server, admin, and keys
+#   build.sh tools <folder>        freechan-annals (also for a Raspberry Pi), -admin and -keys
 #
 # contracts/built holds the contracts that boards use. Another file there gives every box a new
 # address. CARGO_TARGET_DIR works as usual. "page" needs wasm-bindgen.
@@ -40,9 +40,10 @@ page)
 tools)
     export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
     export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
-    cargo build -q --release -p freechan-tools --bin annals --target $pi --target $server
-    cargo build -q --release -p freechan-tools --bin admin --bin keys --target $server
-    cp "$built/$pi/release/annals" "$folder/annals-pi"
-    for name in annals admin keys; do cp "$built/$server/release/$name" "$folder/"; done ;;
+    cargo build -q --release -p freechan-tools --bin freechan-annals --target $pi --target $server
+    cargo build -q --release -p freechan-tools --bin freechan-admin --bin freechan-keys \
+        --target $server
+    cp "$built/$pi/release/freechan-annals" "$folder/freechan-annals-pi"
+    for name in annals admin keys; do cp "$built/$server/release/freechan-$name" "$folder/"; done ;;
 *) sed -n 's/^#   //p' "$0"; exit 1 ;;
 esac

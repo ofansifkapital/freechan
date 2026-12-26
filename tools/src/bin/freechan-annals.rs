@@ -260,7 +260,7 @@ async fn follow(server: &str, board: &Board) -> Result<Infallible, String> {
 async fn main() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [host, board] = &args[..] else {
-        return Err("usage: annals <host:port of the node> <board.json>".into());
+        return Err("usage: freechan-annals <host:port of the node> <board.json>".into());
     };
     let board = std::fs::read_to_string(board).map_err(|e| format!("{board}: {e}"))?;
     let board = Board::from_json(&board)?;

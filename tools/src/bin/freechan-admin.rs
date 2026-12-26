@@ -20,15 +20,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::{fs, path::Path, path::PathBuf, process::ExitCode};
 
 const USAGE: &str = "usage:
-  admin start <folder> <node> <public.json> <contracts> <name> <motto> <short name>
+  freechan-admin start <folder> <node> <public.json> <contracts> <name> <motto> <short name>
       writes the settings of a new board. <node> is like 127.0.0.1:7509, and <contracts> is the
       folder with the built contracts
-  admin tags <folder> <tag>...               all tags of the board, not only the new ones
-  admin hide <folder> <link> <reason>        hides a post
-  admin ban <folder> <link> <reason>         bans the author of a post
-  admin close <folder> <link>                closes a thread, and keeps the replies it has now
-  admin page <folder>                        a new webUI, from page.tar.xz in the folder
-  admin send <folder> <signed request>...    can be repeated";
+  freechan-admin tags <folder> <tag>...               all tags of the board, not only the new ones
+  freechan-admin hide <folder> <link> <reason>        hides a post
+  freechan-admin ban <folder> <link> <reason>         bans the author of a post
+  freechan-admin close <folder> <link>                closes a thread, and keeps the replies it has now
+  freechan-admin page <folder>                        a new webUI, from page.tar.xz in the folder
+  freechan-admin send <folder> <signed request>...    can be repeated";
 
 /// From `freenet-core`, `crates/fdev/resources/website_contract.wasm`, unchanged. Another build of
 /// it would give the webUI a new address.

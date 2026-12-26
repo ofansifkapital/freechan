@@ -7,8 +7,8 @@
 #   test-board.sh stop <folder>
 #
 # The board is made on node A (port 7571). Read it on node B (port 7572): then it has
-# travelled. Its keys are in <folder>/keys, so `admin` and `keys` work on it too. It needs
-# wasm-bindgen, and freenet, which FREENET can name. CARGO_TARGET_DIR works as usual.
+# travelled. Its keys are in <folder>/keys, so `freechan-admin` and `freechan-keys` work on it too.
+# It needs wasm-bindgen, and freenet, which FREENET can name. CARGO_TARGET_DIR works as usual.
 set -eu
 command="$1"; mkdir -p "$2"; folder="$(cd "$2" && pwd)"; threads="${3:-30}"
 cd "$(dirname "$0")/.."
@@ -56,9 +56,9 @@ stop() {
 publish() {
     tools/build.sh page "$folder"
     rm -rf "$folder/requests"
-    "$programs/admin" page "$folder" > /dev/null
-    echo yes | "$programs/keys" sign "$folder/keys" "$folder"/requests/page-*.request > /dev/null
-    "$programs/admin" send "$folder" "$folder"/requests/page-*.signed > /dev/null
+    "$programs/freechan-admin" page "$folder" > /dev/null
+    echo yes | "$programs/freechan-keys" sign "$folder/keys" "$folder"/requests/page-*.request > /dev/null
+    "$programs/freechan-admin" send "$folder" "$folder"/requests/page-*.signed > /dev/null
     echo "http://127.0.0.1:7572/v1/contract/web/$(cat "$folder/address")/"
 }
 
@@ -71,7 +71,7 @@ start)
         --public-network-address 127.0.0.1 --public-network-port 31371
     node_b
     "$programs/test-board" keys "$folder" "$threads"
-    "$programs/admin" start "$folder" 127.0.0.1:7571 "$folder/keys/public.json" \
+    "$programs/freechan-admin" start "$folder" 127.0.0.1:7571 "$folder/keys/public.json" \
         "$folder/built" freechan "a motto for tests" test > /dev/null
     "$programs/test-board" fill "$folder" "$threads"
     publish ;;
