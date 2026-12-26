@@ -1,5 +1,4 @@
-//! Fills a test board, with new throwaway keys, and writes its settings and the SkeletonKey
-//! of one member to files.
+//! Makes throwaway keys for a test board, and fills it. `tools/test-board.sh` runs this.
 //!
 //! Every third thread has a picture, and a thread has 0 to 24 replies. The first member has a
 //! nickname. Some threads are special, for the browser tests:
@@ -22,10 +21,10 @@ use freechan_client::{send_file, short, Board, List, Member, Month, Node};
 use freechan_common::v2::*;
 use freechan_index::{IndexContract, Page};
 use freechan_thread_shard::ThreadShard;
-use freechan_tools::*;
+use freechan_tools::{keys::Keys, *};
 use freechan_user_shard::UserShardContract;
 use freenet_stdlib::prelude::*;
-use std::sync::Arc;
+use std::{path::Path, sync::Arc};
 
 const FILES: [(&str, &[u8]); 7] = [
     ("image.avif", include_bytes!("../../pictures/1.avif")),
@@ -190,36 +189,30 @@ fn contract(code: &[u8], settings: Vec<u8>) -> WrappedContract {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [host, contracts, threads, file, keys] = &args[..] else {
-        return Err("usage: test-board <host:port> <folder of the built contracts> <number of threads> <board.json> <file for a member's key>".into());
+    let [step, folder, threads] = &args[..] else {
+        return Err("usage: test-board keys|fill <folder of the board> <number of threads>".into());
     };
-    let code = |name: &str| std::fs::read(format!("{contracts}/{name}.wasm"));
-    let (index_code, thread_code) = (code("freechan_index")?, code("freechan_thread_shard")?);
-    let profile_code = code("freechan_user_shard")?;
+    let folder = Path::new(folder);
     let threads: usize = threads.parse()?;
-    let now = std::time::UNIX_EPOCH.elapsed()?.as_secs() as i64;
-
-    let (admin, issuer) = (new_key(), new_key());
-    let members: Vec<Member> = (0..10)
-        .map(|_| {
-            let key = new_key();
-            let credential = admit(&issuer, &key, now);
-            Member { key, credential }
-        })
-        .collect();
-    let board = Board {
-        name: "freechan".into(),
-        motto: "a motto for tests".into(),
-        tag: "test".into(),
-        admin: public(&admin),
+    let now = now();
+    if step == "keys" {
         // The board is as old as its oldest thread.
-        issuer: certify(&admin, &issuer, now - 3600 * 7 * threads as i64),
-        index_code: ContractCode::from(&index_code[..]).hash_str(),
-        thread_code: ContractCode::from(&thread_code[..]).hash_str(),
-        profile_code: ContractCode::from(&profile_code[..]).hash_str(),
-    };
+        Keys::make(&folder.join("keys"), now - 3600 * 7 * threads as i64)?;
+        return Ok(());
+    }
 
-    let mut node = Node::connect(&format!("http://{host}")).await?;
+    let code = |name: &str| std::fs::read(folder.join("contracts").join(name));
+    let (index_code, thread_code) = (code("index.wasm")?, code("thread.wasm")?);
+    let profile_code = code("profile.wasm")?;
+    let keys = Keys::read(&folder.join("keys"))?;
+    let members: Vec<Member> = (0..10)
+        .map(|_| keys.admit(now).map(|(_, member)| member))
+        .collect::<Result<_, _>>()?;
+    let admin = keys.admin;
+    let board = Board::from_json(&std::fs::read_to_string(folder.join("board.json"))?)?;
+
+    let node = std::fs::read_to_string(folder.join("node"))?;
+    let mut node = Node::connect(&format!("http://{node}")).await?;
     let mut files = Vec::new();
     for (name, file) in FILES {
         files.push(send_file(&mut node, file, name).await?);
@@ -278,7 +271,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let state = apply::<UserShardContract>(&params, profile)?;
     node.put(contract(&profile_code, pack(&params)), state)
         .await?;
-    std::fs::write(file, serde_json::to_string(&board)?)?;
-    std::fs::write(keys, members[0].export())?;
+    std::fs::write(folder.join("member.key"), members[0].export())?;
     Ok(())
 }

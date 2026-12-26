@@ -1,5 +1,7 @@
 //! Making keys and signed records.
 
+pub mod keys;
+pub mod request;
 pub mod testing;
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
@@ -8,6 +10,24 @@ use freechan_client::{Id, Member};
 use freechan_common::{v2::*, IssuerCert, SkeletonKeyCredential};
 use freenet_stdlib::prelude::*;
 use serde::Serialize;
+use std::process::ExitCode;
+
+/// Ends a program, and says what went wrong.
+pub fn end(result: Result<(), String>) -> ExitCode {
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(why) => {
+            eprintln!("{why}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// In seconds.
+pub fn now() -> i64 {
+    let past = std::time::UNIX_EPOCH.elapsed();
+    past.expect("a clock after 1970").as_secs() as i64
+}
 
 pub fn new_key() -> SigningKey {
     SigningKey::generate(&mut rand_core::OsRng)
