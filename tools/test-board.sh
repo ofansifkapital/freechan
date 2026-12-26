@@ -55,9 +55,10 @@ stop() {
 
 publish() {
     tools/build.sh page "$folder"
+    rm -rf "$folder/requests"
     "$programs/admin" page "$folder" > /dev/null
-    echo yes | "$programs/keys" sign "$folder/keys" "$folder/page.request" > /dev/null
-    "$programs/admin" send "$folder" "$folder/page.signed" > /dev/null
+    echo yes | "$programs/keys" sign "$folder/keys" "$folder"/requests/page-*.request > /dev/null
+    "$programs/admin" send "$folder" "$folder"/requests/page-*.signed > /dev/null
     echo "http://127.0.0.1:7572/v1/contract/web/$(cat "$folder/address")/"
 }
 

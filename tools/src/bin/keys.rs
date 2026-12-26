@@ -1,7 +1,7 @@
 //! Holds the keys of a board. Run it on a computer that is never online. It only reads and writes
 //! files.
 
-use freechan_client::{name, read};
+use freechan_client::{day, name, read};
 use freechan_common::v2::pack;
 use freechan_tools::{end, keys::Keys, now, request::Request};
 use std::{fs, io::Write, path::Path, process::ExitCode};
@@ -23,6 +23,10 @@ fn run() -> Result<(), String> {
             Keys::make(Path::new(folder), now())?;
             println!("made {folder}. Keep a copy of it that is also offline: nobody can replace these keys.");
             println!("Only {folder}/public.json may leave this computer.");
+            let today = day(now()).unwrap_or_default();
+            println!(
+                "The board begins today, {today}. If that is wrong, set the clock and start again."
+            );
         }
         ["members", folder, number] => {
             let keys = Keys::read(Path::new(folder))?;

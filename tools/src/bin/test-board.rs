@@ -17,14 +17,13 @@
 //!   has 3 MB.
 
 use ed25519_dalek::SigningKey;
-use freechan_client::{send_file, short, Board, List, Member, Month, Node};
+use freechan_client::{contract, send_file, short, Board, List, Member, Month, Node};
 use freechan_common::v2::*;
 use freechan_index::{IndexContract, Page};
 use freechan_thread_shard::ThreadShard;
 use freechan_tools::{keys::Keys, *};
 use freechan_user_shard::UserShardContract;
-use freenet_stdlib::prelude::*;
-use std::{path::Path, sync::Arc};
+use std::path::Path;
 
 const FILES: [(&str, &[u8]); 7] = [
     ("image.avif", include_bytes!("../../pictures/1.avif")),
@@ -180,10 +179,6 @@ fn first_post(t: usize, now: i64, members: &[Member], files: &[File]) -> PostV2 
         attachment: attachment(t, files),
         post_refs: vec![],
     })
-}
-
-fn contract(code: &[u8], settings: Vec<u8>) -> WrappedContract {
-    WrappedContract::new(Arc::new(ContractCode::from(code.to_vec())), settings.into())
 }
 
 #[tokio::main]

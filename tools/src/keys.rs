@@ -5,7 +5,8 @@ use ed25519_dalek::SigningKey;
 use freechan_client::{from_hex, hex, name, Id, Member};
 use freechan_common::IssuerCert;
 use serde::{Deserialize, Serialize};
-use std::{fs, io::Write, os::unix::fs::*, path::Path, path::PathBuf};
+use std::io::{ErrorKind, Write};
+use std::{fs, os::unix::fs::*, path::Path, path::PathBuf};
 
 /// What everyone may know.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -93,6 +94,20 @@ impl Keys {
             && all.page == public(&keys.page);
         fits.then_some(keys)
             .ok_or_else(|| failed(folder, "the keys and public.json do not belong together"))
+    }
+
+    /// For the next webUI. Freenet keeps the one with the highest version, so this never goes back,
+    /// even when the clock does.
+    pub fn next_version(&self, now: i64) -> Result<u32, String> {
+        let file = self.folder.join("page.version");
+        let last = match fs::read_to_string(&file) {
+            Ok(last) => last.trim().parse().map_err(|e| failed(&file, e))?,
+            Err(e) if e.kind() == ErrorKind::NotFound => 0i64,
+            Err(e) => return Err(failed(&file, e)),
+        };
+        let next = u32::try_from(now.max(last + 1)).map_err(|_| "the clock is wrong")?;
+        fs::write(&file, next.to_string()).map_err(|e| failed(&file, e))?;
+        Ok(next)
     }
 
     /// Makes a SkeletonKey, and writes it to a file with the name of the member.

@@ -1,7 +1,9 @@
 //! Runs a board, without its keys. It writes requests for the computer that has them, and sends
 //! what comes back.
 
-use freechan_client::{deliver, lists_with, read, Board, Id, List, Node, Route};
+use freechan_client::{
+    day, deliver, from_hex, hex, lists_with, read, Board, Id, List, Node, Route,
+};
 use freechan_common::v2::*;
 use freechan_index::IndexState;
 use freechan_thread_shard::ThreadShardState;
@@ -26,7 +28,7 @@ const USAGE: &str = "usage:
   admin ban <folder> <link> <reason>         bans the author of a post
   admin close <folder> <link>                closes a thread, and keeps the replies it has now
   admin page <folder>                        a new webUI, from page.tar.xz in the folder
-  admin send <folder> <signed request>       can be repeated";
+  admin send <folder> <signed request>...    can be repeated";
 
 /// From `freenet-core`, `crates/fdev/resources/website_contract.wasm`, unchanged. Another build of
 /// it would give the webUI a new address.
@@ -90,7 +92,10 @@ impl Folder {
         let admin = self.board.admin;
         let request = Request { admin, action };
         request.check(&self.public)?;
-        let file = self.path.join(format!("{name}.request"));
+        // Each has a name of its own, so that nobody sends an old one by mistake.
+        let folder = self.path.join("requests");
+        fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+        let file = folder.join(format!("{name}-{}.request", now()));
         write(&file, pack(&request))?;
         println!("{}", request.describe());
         println!("Nothing has changed yet. Take this to the computer with the keys:");
@@ -102,80 +107,111 @@ impl Folder {
         node.read(self.board.list(&List::Front).id()).await
     }
 
-    /// The thread and the post that a link leads to.
-    async fn find(&self, node: &mut Node, link: &str) -> Result<(ThreadShardState, Note), String> {
-        let link = link.split_once('#').map_or(link, |(_, link)| link);
-        let Some(Route::Thread { thread, post }) = Route::parse(link) else {
-            return Err("this is not the link of a post".into());
-        };
-        let held: Option<ThreadShardState> = node.read(self.board.thread(thread).id()).await?;
-        let held = held.ok_or("Freenet cannot find this thread")?;
-        let start = post.map_or(thread.to_vec(), |post| post.to_vec());
-        let mut posts = held.op.iter().chain(held.replies.values());
-        let post = posts.find(|p| p.post_id().starts_with(&start));
-        let note = post.ok_or("this post is not in its thread")?.note();
-        Ok((held, note))
+    async fn thread(&self, node: &mut Node, id: Id) -> Result<Option<ThreadShardState>, String> {
+        node.read(self.board.thread(id).id()).await
     }
 
-    /// Every list of the board that Freenet has, and every thread that the lists or this member's
-    /// profile name.
-    async fn everything(&self, node: &mut Node, member: Id) -> Result<Everything, String> {
+    /// Every list of the board. One that Freenet cannot find is empty here.
+    async fn lists(&self, node: &mut Node) -> Result<Vec<(List, IndexState)>, String> {
         let front = self.front(node).await?;
         let front = front.ok_or("Freenet cannot find the front page")?;
-        let tags = tags_of(&front).into_iter().map(List::Tag);
+        let tags = front.tags.iter().flat_map(|list| &list.tags);
+        let tags = tags.cloned().map(List::Tag);
         let months = self.board.months(now()).into_iter().map(List::Archive);
         let others: Vec<List> = tags.chain(months).collect();
         let addresses: Vec<_> = others.iter().map(|l| *self.board.list(l).id()).collect();
         let found = node.read_all::<IndexState>(&addresses).await?;
+        let found = found.into_iter().map(Option::unwrap_or_default);
         let mut lists = vec![(List::Front, front)];
-        lists.extend(
-            others
-                .into_iter()
-                .zip(found)
-                .map(|(list, held)| (list, held.unwrap_or_default())),
-        );
-
-        let profile = self.board.profile(member);
-        let profile: Option<UserShardState> = node.read(profile.id()).await?;
-        let notes = lists.iter().flat_map(|(_, held)| held.notes.values());
-        let notes = notes.chain(profile.iter().flat_map(|p| p.notes.values()));
-        let ids: BTreeSet<Id> = notes.map(Note::thread_id).collect();
-        let addresses: Vec<_> = ids.iter().map(|id| *self.board.thread(*id).id()).collect();
-        let found = node.read_all(&addresses).await?;
-        let (mut threads, mut missing) = (vec![], vec![]);
-        for (id, held) in ids.into_iter().zip(found) {
-            match held {
-                Some(held) => threads.push((id, held)),
-                None => missing.push(id),
-            }
-        }
-        Ok(Everything {
-            lists,
-            threads,
-            missing,
-        })
+        lists.extend(others.into_iter().zip(found));
+        Ok(lists)
     }
 
-    /// What a ban deletes, worked out with the rules of the contracts.
-    fn lost(&self, all: &Everything, member: Id) -> Vec<Note> {
+    /// The post that a link leads to, and its thread. Anyone can put a note in the lists without
+    /// sending the post, and then there is only the note.
+    async fn find(
+        &self,
+        node: &mut Node,
+        link: &str,
+    ) -> Result<(Option<ThreadShardState>, Note), String> {
+        let link = link.split_once('#').map_or(link, |(_, link)| link);
+        let Some(Route::Thread { thread, post }) = Route::parse(link) else {
+            return Err("this is not the link of a post".into());
+        };
+        let start = post.map_or(thread.to_vec(), |post| post.to_vec());
+        let right = |n: &Note| n.thread_id() == thread && n.post_id().starts_with(&start);
+        let held = self.thread(node, thread).await?;
+        let posts = held
+            .iter()
+            .flat_map(|h| h.op.iter().chain(h.replies.values()));
+        if let Some(note) = posts.map(PostV2::note).find(right) {
+            return Ok((held, note));
+        }
+        let lists = self.lists(node).await?;
+        let mut notes = lists.iter().flat_map(|(_, held)| held.notes.values());
+        let note = notes
+            .find(|n| right(n))
+            .ok_or("Freenet cannot find this post")?;
+        Ok((held, note.clone()))
+    }
+
+    /// Every list, and every thread that they, this member's profile or an earlier ban name.
+    async fn everything(&self, node: &mut Node, member: Id) -> Result<Everything, String> {
+        let lists = self.lists(node).await?;
+        for (list, _) in lists.iter().filter(|(_, held)| held.notes.is_empty()) {
+            println!("empty, or not found: {}", link(list));
+        }
+        let profile: Option<UserShardState> = node.read(self.board.profile(member).id()).await?;
+        if profile.is_none() {
+            println!("not found: the profile of this member");
+        }
+        let notes = lists.iter().flat_map(|(_, held)| held.notes.values());
+        let notes = notes.chain(profile.iter().flat_map(|p| p.notes.values()));
+        let mut ids: BTreeSet<Id> = notes.map(Note::thread_id).collect();
+        // A ban removes notes, and with them the only trace of a thread that it did not reach.
+        let file = self.path.join("threads");
+        if file.exists() {
+            ids.extend(text(&file)?.lines().filter_map(from_hex::<32>));
+        }
+        let all: String = ids.iter().map(|id| hex(id) + "\n").collect();
+        write(&file, all)?;
+
+        let addresses: Vec<_> = ids.iter().map(|id| *self.board.thread(*id).id()).collect();
+        let found = node.read_all(&addresses).await?;
+        let mut threads = vec![];
+        for (thread, held) in ids.into_iter().zip(found) {
+            match held {
+                Some(held) => threads.push((thread, held)),
+                None => println!("not found: {}", Route::Thread { thread, post: None }),
+            }
+        }
+        Ok(Everything { lists, threads })
+    }
+
+    /// The replies that a ban deletes, and the first posts of the threads that leave a list. The
+    /// rules of the contracts say which.
+    fn lost(&self, all: &Everything, member: Id) -> (Vec<Note>, Vec<Note>) {
         // Only for this. It is not signed with the key of the admin.
         let ban = DeltaPayload::Ban(ban(&new_key(), member, 0, ""));
-        let mut lost: BTreeMap<Id, Note> = BTreeMap::new();
+        let mut gone: BTreeMap<Id, Note> = BTreeMap::new();
         for (list, held) in &all.lists {
             let after = settled(held, &ban, &self.board.index_params(list.page()));
-            let gone = held.notes.iter();
-            let gone = gone.filter(|(id, _)| !after.notes.contains_key(*id));
-            lost.extend(gone.map(|(id, note)| (*id, note.clone())));
+            let left = held.notes.iter();
+            let left = left.filter(|(id, _)| !after.notes.contains_key(*id));
+            gone.extend(left.map(|(id, note)| (*id, note.clone())));
         }
         for (id, held) in &all.threads {
             let after = settled(held, &ban, &self.board.thread_params(*id));
-            let gone = held.replies.iter();
-            let gone = gone.filter(|(id, _)| !after.replies.contains_key(*id));
-            lost.extend(gone.map(|(id, post)| (*id, post.note())));
+            let left = held.replies.iter();
+            let left = left.filter(|(id, _)| !after.replies.contains_key(*id));
+            gone.extend(left.map(|(id, post)| (*id, post.note())));
         }
-        let mut lost: Vec<Note> = lost.into_values().collect();
-        lost.sort_by_key(|n| n.head.timestamp);
-        lost
+        let mut gone: Vec<Note> = gone.into_values().collect();
+        gone.sort_by_key(|n| n.head.timestamp);
+        let (unlisted, mut replies): (Vec<_>, Vec<_>) = gone.into_iter().partition(Note::is_op);
+        // Replies by others only leave the list with their thread.
+        replies.retain(|n| n.head.author == member);
+        (replies, unlisted)
     }
 
     /// Adds a change to a list, and checks that it is there.
@@ -186,15 +222,11 @@ impl Folder {
         change: &DeltaPayload,
         done: impl Fn(&IndexState) -> bool,
     ) -> Result<(), String> {
-        let name = Route::List {
-            list: list.clone(),
-            page: 1,
-        };
         let (address, settings) = (self.board.list(list), self.board.index_params(list.page()));
         let code = async |program| self.code(program);
         let contents = IndexState::from_change(change.clone())?;
         let sent = deliver(node, &code, "index", address, &settings, &contents).await;
-        self.confirm(node, &name.to_string(), sent, address.id(), done)
+        self.confirm(node, &link(list).to_string(), sent, address.id(), done)
             .await
     }
 
@@ -243,10 +275,27 @@ impl Folder {
         sent.map_err(failed)?;
         let held = node.read::<T>(address).await.map_err(failed)?;
         if !held.is_some_and(|held| done(&held)) {
-            return Err(failed("the change did not arrive".into()));
+            return Err(failed(
+                "the change did not arrive, or a newer one counts".into(),
+            ));
         }
         println!("done: {name}");
         Ok(())
+    }
+
+    /// Sends a signed request, and keeps bans and hidden posts in the folder `sent`, for boxes that
+    /// are new or come back.
+    async fn send_file(&self, file: &Path) -> Result<(), String> {
+        let contents = bytes(file)?;
+        let signed: Signed = read(&contents).map_err(|_| "this is not a signed request")?;
+        println!("{}", signed.describe());
+        if let Signed::Ban(_) | Signed::Hide(..) = signed {
+            let folder = self.path.join("sent");
+            fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+            let copy = folder.join(file.file_name().ok_or("this is not a file")?);
+            write(&copy, contents)?;
+        }
+        self.send(signed).await
     }
 
     async fn send(&self, signed: Signed) -> Result<(), String> {
@@ -264,22 +313,31 @@ impl Folder {
             Signed::Hide(post, record) => {
                 let id = record.post_id;
                 let change = DeltaPayload::Tombstone(record);
-                let thread = post.thread_id();
-                let held: Option<ThreadShardState> =
-                    node.read(self.board.thread(thread).id()).await?;
-                let first = held.and_then(|held| held.op);
-                let first = first.ok_or("Freenet cannot find this thread")?.note();
+                let own = post.thread_id();
+                let held = self.thread(node, own).await?;
+                let first = match held.and_then(|held| held.op) {
+                    Some(first) => first.note(),
+                    None if post.is_op() => *post.clone(),
+                    None => {
+                        let lists = self.lists(node).await?;
+                        let mut notes = lists.iter().flat_map(|(_, held)| held.notes.values());
+                        let first = notes.find(|n| n.post_id() == own);
+                        first.unwrap_or(&post).clone()
+                    }
+                };
+                // Threads that it quotes hold its note, but anyone can quote what is not there.
                 let mut threads: BTreeSet<Id> =
                     post.head.post_refs.iter().map(|r| r.thread_id).collect();
-                threads.remove(&thread);
-                let done = |held: &ThreadShardState| held.moderation.is_hidden(&id);
-                note(self.change_thread(node, thread, &change, done).await);
+                threads.insert(own);
                 for thread in threads {
-                    // It may hold a quote, but anyone can quote a thread that is not there.
-                    let _ = self.change_thread(node, thread, &change, done).await;
+                    let done = |held: &ThreadShardState| held.moderation.is_hidden(&id);
+                    match self.thread(node, thread).await? {
+                        Some(_) => note(self.change_thread(node, thread, &change, done).await),
+                        None => println!("not found: {}", Route::Thread { thread, post: None }),
+                    }
                 }
-                let front = self.front(node).await?.unwrap_or_default();
-                for list in lists_with(&first, &tags_of(&front)) {
+                // Also to tags that the board does not have now, but had or may get.
+                for list in lists_with(&first, &first.head.tags) {
                     let done = |held: &IndexState| held.moderation.is_hidden(&id);
                     note(self.change_list(node, &list, &change, done).await);
                 }
@@ -293,20 +351,16 @@ impl Folder {
                 let member = record.author;
                 let change = DeltaPayload::Ban(record);
                 let all = self.everything(node, member).await?;
-                for (list, _) in &all.lists {
-                    let done = |held: &IndexState| held.moderation.is_banned(&member);
-                    note(self.change_list(node, list, &change, done).await);
-                }
                 for (thread, _) in &all.threads {
                     let done = |held: &ThreadShardState| held.moderation.is_banned(&member);
                     note(self.change_thread(node, *thread, &change, done).await);
                 }
+                for (list, _) in &all.lists {
+                    let done = |held: &IndexState| held.moderation.is_banned(&member);
+                    note(self.change_list(node, list, &change, done).await);
+                }
                 let done = |held: &UserShardState| held.moderation.is_banned(&member);
                 note(self.change_profile(node, member, &change, done).await);
-                for thread in all.missing {
-                    let link = Route::Thread { thread, post: None };
-                    note(Err(format!("{link}: Freenet cannot find this thread")));
-                }
             }
             Signed::Close(thread, record) => {
                 let done = |held: &ThreadShardState| held.closed.as_ref() == Some(&record);
@@ -315,13 +369,10 @@ impl Folder {
             }
             Signed::Page(page) => note(self.publish(node, &page).await),
         }
-        if failures.is_empty() {
-            return Ok(());
+        match failures[..] {
+            [] => Ok(()),
+            _ => Err(failures.join("\n")),
         }
-        Err(format!(
-            "NOT FINISHED. Send the same file again.\n{}",
-            failures.join("\n")
-        ))
     }
 
     async fn publish(&self, node: &mut Node, page: &Page) -> Result<(), String> {
@@ -340,12 +391,11 @@ impl Folder {
 struct Everything {
     lists: Vec<(List, IndexState)>,
     threads: Vec<(Id, ThreadShardState)>,
-    missing: Vec<Id>,
 }
 
-fn tags_of(front: &IndexState) -> Vec<String> {
-    let tags = front.tags.iter().flat_map(|list| &list.tags);
-    tags.cloned().collect()
+fn link(list: &List) -> Route {
+    let list = list.clone();
+    Route::List { list, page: 1 }
 }
 
 /// The contents of a box after a change.
@@ -360,6 +410,14 @@ fn start(args: [&str; 7]) -> Result<(), String> {
     let [folder, node, public, contracts, name, motto, tag] = args;
     let path = PathBuf::from(folder);
     let public = Public::read(Path::new(public))?;
+    // The date is part of every address, and the archive has a page for each month since then.
+    let since = public.issuer.since().ok_or("public.json has no date")?;
+    if !(now() - 366 * 86400..now() + 86400).contains(&since) {
+        let date = day(since).unwrap_or_default();
+        return Err(format!(
+            "the keys say that the board begins on {date}. Make them again with the right clock"
+        ));
+    }
     if path.join("board.json").exists() {
         return Err(format!("{folder} already has a board"));
     }
@@ -430,17 +488,20 @@ async fn run() -> Result<(), String> {
             let mut node = folder.connect().await?;
             let (_, post) = folder.find(&mut node, link).await?;
             let all = folder.everything(&mut node, post.head.author).await?;
-            if !all.missing.is_empty() {
-                let missing = all.missing.len();
-                println!("Freenet cannot find {missing} threads, so the list may be too short.\n");
-            }
-            let lost = folder.lost(&all, post.head.author);
+            let (lost, unlisted) = folder.lost(&all, post.head.author);
             let reason = reason.into();
-            folder.ask("ban", Action::Ban { post, reason, lost })
+            let ban = Action::Ban {
+                post,
+                reason,
+                lost,
+                unlisted,
+            };
+            folder.ask("ban", ban)
         }
         ["close", folder, link] => {
             let folder = Folder::open(folder)?;
             let (held, _) = folder.find(&mut folder.connect().await?, link).await?;
+            let held = held.ok_or("Freenet cannot find this thread")?;
             let first = held.op.as_ref().ok_or("this thread has no first post")?;
             let mut kept: Vec<Note> = held.replies.values().map(PostV2::note).collect();
             kept.sort_by_key(|n| n.head.timestamp);
@@ -452,11 +513,69 @@ async fn run() -> Result<(), String> {
             let page = bytes(&folder.path.join("page.tar.xz"))?;
             folder.ask("page", Action::Page(page))
         }
-        ["send", folder, file] => {
-            let signed: Signed = read(&bytes(Path::new(file))?)
-                .map_err(|_| format!("{file}: this is not a signed request"))?;
-            Folder::open(folder)?.send(signed).await
+        ["send", folder, ref files @ ..] if !files.is_empty() => {
+            let folder = Folder::open(folder)?;
+            let mut failed = false;
+            for file in files {
+                let sent = folder.send_file(Path::new(file)).await;
+                failed |= sent.is_err();
+                if let Err(why) = sent {
+                    eprintln!("{file}: {why}");
+                }
+            }
+            match failed {
+                true => {
+                    Err("NOT FINISHED. If Freenet was the reason, send the same file again.".into())
+                }
+                false => Ok(()),
+            }
         }
         _ => Err(USAGE.into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use freechan_tools::{public, testing::*};
+
+    #[test]
+    fn a_member_can_be_banned_after_the_one_they_answered() {
+        let (one, two) = (member(1), member(2));
+        let board = board();
+        let folder = Folder {
+            path: PathBuf::new(),
+            public: Public {
+                admin: board.admin,
+                issuer: board.issuer.clone(),
+                page: public(&key(9)),
+            },
+            board,
+            node: String::new(),
+        };
+        let first = first_post(&one, "first", 1, &["books"]).note();
+        let answer = reply(&two, first.post_id(), "answer", 2).note();
+        let mut front = IndexState {
+            notes: [&first, &answer].map(|n| (n.post_id(), n.clone())).into(),
+            ..Default::default()
+        };
+        front.moderation = Moderation::from_ban(ban(&admin(), one.id(), 3, ""));
+        let all = Everything {
+            lists: vec![(List::Front, front)],
+            threads: vec![],
+        };
+        let (lost, unlisted) = folder.lost(&all, two.id());
+        assert_eq!(
+            (&lost[..], &unlisted[..]),
+            (&[answer.clone()][..], &[first][..])
+        );
+        let action = Action::Ban {
+            post: answer,
+            reason: "a test".into(),
+            lost,
+            unlisted,
+        };
+        let admin = folder.board.admin;
+        Request { admin, action }.check(&folder.public).unwrap();
     }
 }

@@ -19,6 +19,7 @@ Each prints how to use it when started without anything.
 | `issuer.key` | make any number of SkeletonKeys |
 | `page.key` | replace the webUI for everyone, also with one that steals SkeletonKeys |
 | `members/` | post as these members. Delete each file once you have handed it out |
+| `page.version` | nothing. It keeps count of the versions of the webUI |
 | `public.json` | nothing. This one goes to the online computer |
 
 ## Starting a board
@@ -35,13 +36,18 @@ Nothing before step 5 reaches Freenet, so until then every mistake can be undone
 
    `git status` must print nothing. If it names a contract, this computer builds another file, and
    every box would get another address. Stop and find out why.
+
+   Before the real launch, build the programs and the webUI on a second computer too, and compare them
+   with `sha256sum`: the keys are only as safe as the program that makes them. The files are the same
+   on both (tested in two folders, not yet on two computers).
 2. **Offline, make the keys.** Copy `~/freechan-programs/keys` there, and then:
 
    ```
    ./keys new ~/board-keys
    ```
 
-   Keep a copy of the folder. Copy only `~/board-keys/public.json` to the online computer.
+   It prints today's date, which becomes a part of every address, so check it. Keep a copy of the
+   folder. Copy only `~/board-keys/public.json` to the online computer.
 3. **Online, write the settings.** The name and the motto can change later. The short name is part of
    every address, so it cannot.
 
@@ -69,12 +75,15 @@ Nothing before step 5 reaches Freenet, so until then every mistake can be undone
 
 Everything that the admin does goes the same way:
 
-1. Online, `admin` shows what will happen and writes a file, such as `~/board/ban.request`.
+1. Online, `admin` shows what will happen and writes a file in `~/board/requests/`.
 2. Copy it to the offline computer, and run `./keys sign ~/board-keys <file>`. It shows the request
-   again. It checks that the posts in it are genuine, so the online computer cannot show you one post
-   and have you sign for another. Type `yes`, and copy the `.signed` file back.
-3. Online, `admin send ~/board <file>` sends it to every box that needs it, and checks each. If one
-   fails, send the same file again: that is always safe.
+   again, and has checked that every post in it is genuine. Read it, type `yes`, and copy the `.signed`
+   file back.
+3. Online, `admin send ~/board <file>` says what the file does, sends it to every box that needs it,
+   and reads each again. If it says "NOT FINISHED", send the same file again: that is always safe.
+
+What the offline computer cannot know: whether the online one left something out of a list, for
+example a reply that a ban deletes, or one that should stay in a closed thread.
 
 The offline computer cannot judge a webUI. It only shows its fingerprint, which must be the one that
 `admin page` showed.
@@ -89,9 +98,12 @@ admin page  ~/board                       after tools/build.sh page ~/board
 
 A `<link>` is what the webUI shows in the address bar for a post or a thread. Put it in quotes.
 
-- **A ban reaches the boxes that exist today.** In a thread that starts later, the member can still
-  write, though no list shows it. Send the same signed file again after a while.
-- It does not reach a thread whose first post is hidden, unless the member wrote there: no list names
-  it any more.
+- **"not found"** is no failure. Anyone can put a thread in the lists that does not exist. But if it
+  should exist, send the file again later. `admin` remembers every thread that it has heard of.
+- **A ban reaches the boxes that exist today.** In a thread that starts later the member can still
+  write, though no list shows it. So now and then, and after bringing back a tag that you had removed,
+  send all bans and hidden posts again: `admin send ~/board ~/board/sent/*`.
+- **"done"** means that your own node has the change. It passes it on to the others by itself. To be
+  sure, look through another node.
 - **Closing** keeps the replies that the online computer sees at that moment. One that is still on its
   way is lost.

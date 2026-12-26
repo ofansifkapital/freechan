@@ -4,7 +4,7 @@
 use crate::keys::{Keys, Public};
 use crate::{ban, close, hide, tag_list};
 use ed25519_dalek::{Signature, Signer};
-use freechan_client::{day, name, plain, Id};
+use freechan_client::{day, hex, name, plain, Id};
 use freechan_common::{authorities, v2::*, Issuer, MAX_TOMBSTONE_REASON};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, fmt::Write};
@@ -27,12 +27,13 @@ pub enum Action {
         post: Note,
         reason: String,
     },
-    /// Bans the author of a post. `lost` holds the posts that disappear, and the first posts of
-    /// threads that leave the lists.
+    /// Bans the author of a post. `lost` holds their replies, which disappear, and `unlisted` the
+    /// first posts of threads that leave a list. Those can be by others too.
     Ban {
         post: Note,
         reason: String,
         lost: Vec<Note>,
+        unlisted: Vec<Note>,
     },
     /// Closes a thread, and keeps these replies.
     Close {
@@ -66,6 +67,25 @@ pub struct About {
     pub signature: Signature,
 }
 
+impl Signed {
+    /// What it does, in one line.
+    pub fn describe(&self) -> String {
+        match self {
+            Self::Tags(list) => {
+                let tags: Vec<String> = list.tags.iter().map(|t| plain(t, MAX_TAG_LEN)).collect();
+                format!("tags: {}", tags.join(", "))
+            }
+            Self::Hide(post, _) => format!("hide {}", line(post)),
+            Self::Ban(ban) => format!("ban {}: {}", name(&ban.author), plain(&ban.reason, 256)),
+            Self::Close(thread, _) => format!("close the thread {}", hex(thread)),
+            Self::Page(page) => {
+                let print = blake3::hash(&page.archive).to_hex();
+                format!("webUI, version {}, {print}", page.about.version)
+            }
+        }
+    }
+}
+
 impl Page {
     pub fn contents(&self) -> Vec<u8> {
         let mut all = Vec::new();
@@ -76,6 +96,10 @@ impl Page {
         all
     }
 }
+
+/// The posts are genuine, but only the online computer knows whether one is missing.
+const FROM_ONLINE: &str =
+    "  The online computer made this list, and could have left something out.";
 
 /// One post on one line: its author, its date and how it starts.
 fn line(post: &Note) -> String {
@@ -130,25 +154,36 @@ impl Request {
                 say(format!("  all:     {}", list(new.iter().collect())));
             }
             Action::Hide { post, reason } => {
-                say("HIDE A POST. Its text stays in the data of the network.".into());
+                say(match post.is_op() {
+                    true => {
+                        "HIDE A WHOLE THREAD. It leaves every list, with all replies by others."
+                    }
+                    false => "HIDE A REPLY.",
+                }
+                .into());
+                say("  This cannot be undone. The text stays in the data of the network.".into());
                 say(format!("  {}", line(post)));
                 say(format!("  reason, for all to see: {}", plain(reason, 256)));
             }
-            Action::Ban { post, reason, lost } => {
-                let (threads, replies): (Vec<_>, Vec<_>) = lost.iter().partition(|n| n.is_op());
+            Action::Ban {
+                post,
+                reason,
+                lost,
+                unlisted,
+            } => {
                 say(format!(
                     "BAN {} FOR GOOD. This cannot be undone.",
                     author(post)
                 ));
                 say(format!("  because of: {}", line(post)));
                 say(format!("  reason, for all to see: {}", plain(reason, 256)));
-                say(format!("  replies that are deleted: {}", replies.len()));
-                replies.iter().for_each(|n| say(format!("    {}", line(n))));
-                say(format!(
-                    "  threads that leave a list, or all: {}",
-                    threads.len()
-                ));
-                threads.iter().for_each(|n| say(format!("    {}", line(n))));
+                say(format!("  replies that are deleted: {}", lost.len()));
+                lost.iter().for_each(|n| say(format!("    {}", line(n))));
+                say(format!("  threads that leave a list: {}", unlisted.len()));
+                unlisted
+                    .iter()
+                    .for_each(|n| say(format!("    {}", line(n))));
+                say(FROM_ONLINE.into());
             }
             Action::Close { first, kept } => {
                 say("CLOSE A THREAD. This cannot be undone.".into());
@@ -158,6 +193,7 @@ impl Request {
                     kept.len()
                 ));
                 kept.iter().for_each(|n| say(format!("    {}", line(n))));
+                say(FROM_ONLINE.into());
             }
             Action::Page(archive) => {
                 say("PUBLISH A NEW WEBUI. Everyone who opens the board runs it.".into());
@@ -174,8 +210,13 @@ impl Request {
         if self.admin != board.admin {
             return Err("this request is for another board".into());
         }
-        let genuine =
-            |posts: &[Note], issuer: &Issuer| posts.iter().try_for_each(|n| n.verify(issuer));
+        let genuine = |posts: &[Note], issuer: &Issuer| {
+            let different: BTreeSet<Id> = posts.iter().map(Note::post_id).collect();
+            if different.len() != posts.len() {
+                return Err("a post is in the list twice".to_string());
+            }
+            posts.iter().try_for_each(|n| n.verify(issuer))
+        };
         let short = |reason: &str| match reason.len() {
             1..=MAX_TOMBSTONE_REASON => Ok(()),
             _ => Err(format!("a reason has 1 to {MAX_TOMBSTONE_REASON} bytes")),
@@ -194,13 +235,21 @@ impl Request {
                 }
             }
             Action::Hide { post, reason } => short(reason).and(post.verify(&issuer)),
-            Action::Ban { post, reason, lost } => {
+            Action::Ban {
+                post,
+                reason,
+                lost,
+                unlisted,
+            } => {
                 short(reason)?;
                 post.verify(&issuer)?;
                 genuine(lost, &issuer)?;
-                let same = lost.iter().all(|n| n.head.author == post.head.author);
-                same.then_some(())
-                    .ok_or("a post in the list is by someone else".into())
+                genuine(unlisted, &issuer)?;
+                let own = |n: &Note| !n.is_op() && n.head.author == post.head.author;
+                let right = lost.iter().all(own) && unlisted.iter().all(Note::is_op);
+                right
+                    .then_some(())
+                    .ok_or("a post is in the wrong list".into())
             }
             Action::Close { first, kept } => {
                 first.verify(&issuer)?;
@@ -242,7 +291,7 @@ impl Request {
                 Signed::Close(thread, close(admin, &thread, now, &kept))
             }
             Action::Page(archive) => {
-                let version = u32::try_from(now).map_err(|_| "the clock is wrong")?;
+                let version = keys.next_version(now)?;
                 let signed = [&version.to_be_bytes()[..], &archive].concat();
                 let signature = keys.page.sign(&signed);
                 let about = About { version, signature };
@@ -299,6 +348,7 @@ mod tests {
             post: answer.clone(),
             reason: "a test".into(),
             lost: lost.iter().map(|n| (*n).clone()).collect(),
+            unlisted: vec![first.clone()],
         };
         let close = |first: &Note, kept: &[&Note]| Action::Close {
             first: first.clone(),
@@ -311,9 +361,11 @@ mod tests {
         check(&keys, ban(&[&answer, &elsewhere])).unwrap();
         check(&keys, ban(&[&answer, &first])).unwrap_err();
         check(&keys, ban(&[&forged])).unwrap_err();
+        check(&keys, ban(&[&answer, &answer])).unwrap_err();
         check(&keys, close(&first, &[&answer])).unwrap();
         check(&keys, close(&first, &[&elsewhere])).unwrap_err();
         check(&keys, close(&first, &[&forged])).unwrap_err();
+        check(&keys, close(&first, &[&answer, &answer])).unwrap_err();
         check(&keys, close(&answer, &[])).unwrap_err();
 
         let other = super::tests::keys("other");
@@ -353,7 +405,13 @@ mod tests {
     fn a_post_cannot_give_commands_to_the_terminal() {
         let keys = keys("terminal");
         let author = admitted(&keys, 1);
-        let post = first_post(&author, "a\x1b[2Jb\nc\u{202e}d\r", 10, &["books"]).note();
+        let post = first_post(
+            &author,
+            "a\x1b[2Jb\n  \u{a0} c\u{202e}\u{61c}d\u{3164}",
+            10,
+            &["books"],
+        )
+        .note();
         let words = Request {
             admin: keys.public.admin,
             action: Action::Hide {
@@ -363,8 +421,28 @@ mod tests {
         }
         .describe();
         assert!(
-            words.contains("a\u{fffd}[2Jb c\u{fffd}d\u{fffd}"),
+            words.contains("a\u{fffd}[2Jb c\u{fffd}\u{fffd}d\u{fffd}"),
             "{words}"
         );
+    }
+
+    #[test]
+    fn a_new_webui_always_replaces_the_old_one() {
+        let folder = std::env::temp_dir().join(format!("freechan-page-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        Keys::make(&folder, 5).unwrap();
+        let version = |now| {
+            // Each time the program starts again.
+            let keys = Keys::read(&folder).unwrap();
+            let action = Action::Page(b"\xfd7zXZ\0".to_vec());
+            let admin = keys.public.admin;
+            let Signed::Page(page) = Request { admin, action }.sign(&keys, now).unwrap() else {
+                panic!("another kind")
+            };
+            page.about.version
+        };
+        let versions = [version(1_000), version(10), version(10), version(2_000)];
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(versions, [1_000, 1_001, 1_002, 2_000]);
     }
 }

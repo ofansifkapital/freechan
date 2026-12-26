@@ -275,21 +275,7 @@ async fn main() -> Result<(), String> {
 mod tests {
     use super::*;
     use freechan_common::v2::{pack, Attachment, File};
-    use freechan_tools::{hide, public, tag_list, testing::*};
-
-    fn board() -> Board {
-        let code = "11111111111111111111111111111111".to_string();
-        Board {
-            name: String::new(),
-            motto: String::new(),
-            tag: "test".into(),
-            admin: public(&admin()),
-            issuer: cert(),
-            index_code: code.clone(),
-            thread_code: code.clone(),
-            profile_code: code,
-        }
-    }
+    use freechan_tools::{hide, tag_list, testing::*};
 
     #[test]
     fn it_finds_every_box_but_the_files_of_hidden_posts() {

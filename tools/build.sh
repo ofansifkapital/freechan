@@ -35,7 +35,8 @@ page)
         page.replace("BOARD", board.replace("<", "\\u003c")), end="")' \
         webui/index.html "$folder/board.json" > "$page/index.html"
     tar --format=ustar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 \
-        --mode=u=rwX,go=rX -C "$page" -cf - . | xz -9 > "$folder/page.tar.xz" ;;
+        --mode=u=rwX,go=rX -C "$page" -cf "$folder/page.tar" .
+    xz -9 --force "$folder/page.tar" ;;
 tools)
     export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
     export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
