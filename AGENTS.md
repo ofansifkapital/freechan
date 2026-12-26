@@ -120,6 +120,7 @@ pins the compiler for the same reason.
 ```
 cargo test --target x86_64-unknown-linux-gnu    # Rust tests
 cargo make build-wasms                          # the contracts
+cargo make build-annals                         # annals, for other computers
 ```
 
 The browser tests of the webUI read a test board, which they expect to have 90 threads:

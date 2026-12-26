@@ -1365,6 +1365,7 @@ name = "freechan-tools"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "blake3",
  "ed25519-dalek",
  "freechan-client",
  "freechan-common",
@@ -1372,6 +1373,7 @@ dependencies = [
  "freechan-thread-shard",
  "freechan-user-shard",
  "freenet-stdlib",
+ "futures",
  "rand_core 0.6.4",
  "serde",
  "serde_json",
