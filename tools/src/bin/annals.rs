@@ -4,7 +4,7 @@
 //! box of the board: the lists, and from them each thread, profile and attached file. It needs no
 //! keys, and changes nothing on the board.
 
-use freechan_client::{read, Board, List, Node};
+use freechan_client::{read, Board, List, Node, MAX_FILE};
 use freechan_common::v2::Note;
 use freechan_index::IndexState;
 use freechan_thread_shard::ThreadShardState;
@@ -25,8 +25,17 @@ const OPEN: usize = 32;
 const PATIENCE: Duration = Duration::from_secs(120);
 /// Freenet allows 500.
 const BOXES_PER_CONNECTION: usize = 400;
-/// How often to ask again for everything but the files that are there. A busy node drops news.
-const ROUND: Duration = Duration::from_secs(3600);
+/// How often to ask again for the lists, threads and profiles that were not there. The node may
+/// have had no connection yet.
+const RETRY: Duration = Duration::from_secs(300);
+/// After so many of these, ask again for everything but the files that are there. A busy node
+/// drops news.
+const RETRIES_IN_A_ROUND: u32 = 12;
+/// Then start from nothing, to forget the files of members who were banned and of posts that were
+/// hidden.
+const LIFE: Duration = Duration::from_secs(24 * 3600);
+/// A box of a file holds a little more than the file.
+const MAX_BOX: usize = MAX_FILE + 64 * 1024;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
@@ -51,24 +60,39 @@ struct Annals<'a> {
 
 impl Annals<'_> {
     fn add(&mut self, kind: Kind, address: ContractInstanceId) {
-        let connection = self.boxes.len() / BOXES_PER_CONNECTION;
-        self.boxes.entry(address).or_insert_with(|| {
-            self.waiting.push_back(address);
-            Followed {
-                kind,
-                connection,
-                found: false,
-            }
-        });
+        let connection = match self.boxes.get(&address) {
+            // Anyone can attach the address of a thread as if it were a file.
+            Some(b) if b.kind == Kind::File && kind != Kind::File => b.connection,
+            Some(_) => return,
+            None => self.boxes.len() / BOXES_PER_CONNECTION,
+        };
+        let new = Followed {
+            kind,
+            connection,
+            found: false,
+        };
+        self.boxes.insert(address, new);
+        // Files come last, because members can attach any number that do not exist.
+        match kind {
+            Kind::File => self.waiting.push_back(address),
+            _ => self.waiting.push_front(address),
+        }
     }
 
-    fn start_round(&mut self) {
-        let again = self.boxes.iter();
-        let mut again: Vec<_> = again
-            .filter(|(_, b)| b.kind != Kind::File || !b.found)
-            .collect();
-        again.sort_by_key(|(_, b)| !b.found);
-        self.waiting = again.into_iter().map(|(address, _)| *address).collect();
+    fn ask_again(&mut self, all: bool) {
+        if all {
+            self.waiting.clear();
+        }
+        for (address, b) in &self.boxes {
+            match b.kind {
+                Kind::File if all && !b.found => self.waiting.push_back(*address),
+                Kind::File => {}
+                _ if (all || !b.found) && !self.waiting.contains(address) => {
+                    self.waiting.push_front(*address)
+                }
+                _ => {}
+            }
+        }
         let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs() as i64;
         let months = self.board.months(now).into_iter().map(List::Archive);
         for list in [List::Front].into_iter().chain(months) {
@@ -125,6 +149,18 @@ impl Annals<'_> {
         }
     }
 
+    fn is_too_large(&self, address: &ContractInstanceId, contents: Option<&[u8]>) -> bool {
+        let file = self
+            .boxes
+            .get(address)
+            .is_some_and(|b| b.kind == Kind::File);
+        file && contents.is_some_and(|contents| contents.len() > MAX_BOX)
+    }
+
+    fn missing(&self) -> usize {
+        self.boxes.values().filter(|b| !b.found).count()
+    }
+
     fn report(&self) -> String {
         let count = |kind| self.boxes.values().filter(|b| b.kind == kind).count();
         format!(
@@ -133,7 +169,7 @@ impl Annals<'_> {
             count(Kind::Thread),
             count(Kind::Profile),
             count(Kind::File),
-            self.boxes.values().filter(|b| !b.found).count()
+            self.missing()
         )
     }
 }
@@ -146,17 +182,33 @@ async fn follow(server: &str, board: &Board) -> Result<Infallible, String> {
     };
     let mut connections: Vec<Node> = vec![];
     let mut open: HashMap<ContractInstanceId, Instant> = HashMap::new();
-    let mut next_round = Instant::now();
-    let mut reported = 0;
+    let started = Instant::now();
+    let mut retries: u32 = 0;
+    let mut reported = None;
     let mut failures = 0;
     let mut last_failure = String::new();
     loop {
-        if next_round <= Instant::now() {
-            annals.start_round();
-            next_round = Instant::now() + ROUND;
-            reported = 0;
+        if started.elapsed() > LIFE {
+            return Err("a day has passed".into());
         }
-        open.retain(|_, asked| asked.elapsed() < PATIENCE);
+        if started.elapsed() >= RETRY * retries {
+            let all = retries.is_multiple_of(RETRIES_IN_A_ROUND);
+            annals.ask_again(all);
+            retries += 1;
+            if all {
+                reported = None;
+            }
+        }
+        let late = open.extract_if(|_, asked| asked.elapsed() >= PATIENCE);
+        let late: Vec<_> = late.map(|(address, _)| address).collect();
+        for address in &late {
+            if let Some(b) = annals.boxes.get_mut(address) {
+                b.found = false;
+            }
+        }
+        if !late.is_empty() {
+            eprintln!("no answer about {} boxes", late.len());
+        }
         while open.len() < OPEN {
             let Some(address) = annals.waiting.pop_front() else {
                 break;
@@ -168,19 +220,27 @@ async fn follow(server: &str, board: &Board) -> Result<Infallible, String> {
             connections[connection].follow(&address).await?;
             open.insert(address, Instant::now());
         }
-        if open.is_empty() && reported != annals.boxes.len() {
+        let now = Some((annals.boxes.len(), annals.missing()));
+        if open.is_empty() && reported != now {
             println!("{}", annals.report());
-            reported = annals.boxes.len();
+            reported = now;
         }
 
         let answers = connections.iter_mut().map(|node| Box::pin(node.answer()));
         let Ok((answer, ..)) = timeout(Duration::from_secs(10), select_all(answers)).await else {
             continue;
         };
-        let learned = answer.and_then(|(address, contents)| {
-            open.remove(&address);
-            annals.learn(address, contents.as_deref())
-        });
+        let learned = match answer {
+            Ok((address, contents)) => {
+                open.remove(&address);
+                if annals.is_too_large(&address, contents.as_deref()) {
+                    let connection = annals.boxes[&address].connection;
+                    connections[connection].unfollow(&address).await?;
+                }
+                annals.learn(address, contents.as_deref())
+            }
+            Err(why) => Err(why),
+        };
         // One box that fails must not stop the others, but a closed connection only fails.
         match learned {
             Ok(()) => failures = 0,
@@ -268,7 +328,7 @@ mod tests {
             waiting: VecDeque::new(),
         };
         let front_page = *board.list(&List::Front).id();
-        annals.start_round();
+        annals.ask_again(true);
         assert!(annals.boxes.contains_key(&front_page));
         annals.learn(front_page, Some(&pack(&front))).unwrap();
         let books = *board.list(&List::Tag("books".into())).id();
@@ -296,8 +356,65 @@ mod tests {
         annals
             .learn(ContractInstanceId::new([10; 32]), Some(&[]))
             .unwrap();
-        annals.start_round();
+        annals.ask_again(true);
         assert!(!annals.waiting.contains(&ContractInstanceId::new([10; 32])));
         assert!(annals.waiting.contains(&ContractInstanceId::new([11; 32])));
+    }
+
+    #[test]
+    fn a_post_cannot_pass_off_a_thread_as_a_file() {
+        let board = board();
+        let mut annals = Annals {
+            board: &board,
+            boxes: HashMap::new(),
+            waiting: VecDeque::new(),
+        };
+        let thread = *board.thread([7; 32]).id();
+        annals.add(Kind::File, thread);
+        annals.learn(thread, Some(&[])).unwrap();
+        annals.waiting.clear();
+        annals.add(Kind::Thread, thread);
+        assert!(annals.boxes[&thread].kind == Kind::Thread);
+        assert_eq!(annals.waiting, [thread]);
+
+        // The other way round, a file cannot take the place of a thread either.
+        annals.add(Kind::File, thread);
+        assert!(annals.boxes[&thread].kind == Kind::Thread);
+    }
+
+    #[test]
+    fn missing_files_do_not_hold_up_threads() {
+        let board = board();
+        let mut annals = Annals {
+            board: &board,
+            boxes: HashMap::new(),
+            waiting: VecDeque::new(),
+        };
+        let file = |n| ContractInstanceId::new([n; 32]);
+        for n in 0..100 {
+            annals.add(Kind::File, file(n));
+        }
+        let thread = *board.thread([7; 32]).id();
+        annals.add(Kind::Thread, thread);
+        assert_eq!(annals.waiting.front(), Some(&thread));
+
+        annals.waiting.clear();
+        annals.ask_again(false);
+        assert!(annals.waiting.contains(&thread));
+        assert!(!annals.waiting.contains(&file(1)));
+        annals.ask_again(true);
+        let place = annals.waiting.iter().position(|a| *a == thread);
+        assert!(
+            place
+                < annals
+                    .waiting
+                    .iter()
+                    .position(|a| annals.boxes[a].kind == Kind::File)
+        );
+
+        let large = vec![0; MAX_BOX + 1];
+        assert!(annals.is_too_large(&file(1), Some(&large)));
+        assert!(!annals.is_too_large(&file(1), Some(&large[1..])));
+        assert!(!annals.is_too_large(&thread, Some(&large)));
     }
 }

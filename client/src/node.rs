@@ -135,9 +135,15 @@ impl Node {
     }
 
     /// Asks for the contents of a box, now and each time they change. While this connection
-    /// lasts, the node keeps the box. It allows 500 of them for each connection.
+    /// lasts, the node keeps the box, unless its disk is full of others that are followed too. It
+    /// allows 500 of them for each connection.
     pub async fn follow(&mut self, address: &ContractInstanceId) -> Result<(), String> {
         self.get(address, true).await
+    }
+
+    pub async fn unfollow(&mut self, address: &ContractInstanceId) -> Result<(), String> {
+        self.send(ContractRequest::Unsubscribe { key: *address })
+            .await
     }
 
     async fn get(&mut self, address: &ContractInstanceId, subscribe: bool) -> Result<(), String> {
