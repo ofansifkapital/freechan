@@ -2,7 +2,8 @@
 //!
 //! A node keeps, and keeps up to date, only what somebody follows through it. This follows every
 //! box of the board: the lists, and from them each thread, profile and attached file. It needs no
-//! keys, and changes nothing on the board.
+//! keys, and changes nothing on the board. It prints the address of each box that it finds, so that
+//! another node can be compared with this one.
 
 use freechan_client::{read, Board, List, Node, MAX_FILE};
 use freechan_common::v2::Note;
@@ -37,7 +38,7 @@ const LIFE: Duration = Duration::from_secs(24 * 3600);
 /// A box of a file holds a little more than the file.
 const MAX_BOX: usize = MAX_FILE + 64 * 1024;
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Kind {
     List,
     Profile,
@@ -109,10 +110,14 @@ impl Annals<'_> {
         let Some(followed) = self.boxes.get_mut(&address) else {
             return Ok(());
         };
+        let new = !followed.found;
         followed.found = contents.is_some();
         let Some(contents) = contents else {
             return Ok(());
         };
+        if new {
+            println!("{:?} {address}", followed.kind);
+        }
         match followed.kind {
             Kind::List => {
                 let list: IndexState = read(contents)?;
