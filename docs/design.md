@@ -189,9 +189,10 @@ is a law of nature. Whoever adds or changes one does so here too. An empty reaso
 ## Keeping the board
 
 A Freenet node keeps a box up to date only while somebody follows it through that node. It keeps
-one that nobody follows only while it has room to spare, and gives up followed ones last. So a thread that nobody reads can vanish when its members switch
-off their computers, and a node that is merely switched on does not help: of 14 nodes on a private
-network with few connections, seven had none of ten new threads (tested).
+one that nobody follows only while it has room to spare, and gives up followed ones last. So a
+thread that nobody reads can vanish when its members switch off their computers, and a node that is
+merely switched on does not help: of 14 nodes on a private network with few connections, seven had
+none of ten new threads (tested).
 
 `tools/src/bin/annals.rs` runs beside an always-on node and follows every box of the board: the
 lists, and from them each thread, profile and attached file. In the same test, its node had all ten,
