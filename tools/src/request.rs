@@ -133,6 +133,10 @@ impl Request {
         let mut say = |line: String| writeln!(out, "{line}").expect("memory");
         match &self.action {
             Action::Tags { old, new } => {
+                let source = match old {
+                    Some(_) => "the list that the online computer sent. Only \"all\" is certain",
+                    None => "no list: the online computer found none. Right only for a new board",
+                };
                 let old = old.iter().flat_map(|old| &old.tags).cloned().collect();
                 let list = |tags: Vec<&String>| match &tags[..] {
                     [] => "none".into(),
@@ -152,6 +156,7 @@ impl Request {
                     list(old.difference(new).collect())
                 ));
                 say(format!("  all:     {}", list(new.iter().collect())));
+                say(format!("  Compared with {source}."));
             }
             Action::Hide { post, reason } => {
                 say(match post.is_op() {
@@ -393,6 +398,16 @@ mod tests {
         let words = request.describe();
         assert!(words.contains("added:   craft\n"), "{words}");
         assert!(words.contains("removed: none\n"), "{words}");
+        assert!(!words.contains("new board"), "{words}");
+        let new = [String::from("books")].into();
+        let blind = Action::Tags { old: None, new };
+        let admin = keys.public.admin;
+        let words = Request {
+            admin,
+            action: blind,
+        }
+        .describe();
+        assert!(words.contains("Right only for a new board"), "{words}");
         // This clock is behind.
         let Signed::Tags(new) = request.sign(&keys, 500).unwrap() else {
             panic!("another kind")
@@ -407,7 +422,7 @@ mod tests {
         let author = admitted(&keys, 1);
         let post = first_post(
             &author,
-            "a\x1b[2Jb\n  \u{a0} c\u{202e}\u{61c}d\u{3164}",
+            "a\x1b[2Jb\n  \u{a0} c\u{202e}\u{61c}d\u{3164}\u{115f}\u{206a}",
             10,
             &["books"],
         )
@@ -421,7 +436,7 @@ mod tests {
         }
         .describe();
         assert!(
-            words.contains("a\u{fffd}[2Jb c\u{fffd}\u{fffd}d\u{fffd}"),
+            words.contains("a\u{fffd}[2Jb c\u{fffd}\u{fffd}d\u{fffd}\u{fffd}\u{fffd}"),
             "{words}"
         );
     }

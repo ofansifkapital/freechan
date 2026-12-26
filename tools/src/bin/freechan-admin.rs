@@ -16,7 +16,7 @@ use freechan_tools::{
 use freechan_user_shard::UserShardState;
 use freenet_stdlib::prelude::{ContractCode, ContractInstanceId, WrappedContract};
 use serde::de::DeserializeOwned;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::{fs, path::Path, path::PathBuf, process::ExitCode};
 
 const USAGE: &str = "usage:
@@ -111,7 +111,7 @@ impl Folder {
         node.read(self.board.thread(id).id()).await
     }
 
-    /// Every list of the board. One that Freenet cannot find is empty here.
+    /// Every list of the board. It says which are empty, or not found.
     async fn lists(&self, node: &mut Node) -> Result<Vec<(List, IndexState)>, String> {
         let front = self.front(node).await?;
         let front = front.ok_or("Freenet cannot find the front page")?;
@@ -124,7 +124,21 @@ impl Folder {
         let found = found.into_iter().map(Option::unwrap_or_default);
         let mut lists = vec![(List::Front, front)];
         lists.extend(others.into_iter().zip(found));
+        for (list, _) in lists.iter().filter(|(_, held)| held.notes.is_empty()) {
+            println!("empty, or not found: {}", link(list));
+        }
         Ok(lists)
+    }
+
+    /// The first note in any list for which this is true.
+    async fn listed(
+        &self,
+        node: &mut Node,
+        right: impl Fn(&Note) -> bool,
+    ) -> Result<Option<Note>, String> {
+        let lists = self.lists(node).await?;
+        let mut notes = lists.iter().flat_map(|(_, held)| held.notes.values());
+        Ok(notes.find(|n| right(n)).cloned())
     }
 
     /// The post that a link leads to, and its thread. Anyone can put a note in the lists without
@@ -147,27 +161,21 @@ impl Folder {
         if let Some(note) = posts.map(PostV2::note).find(right) {
             return Ok((held, note));
         }
-        let lists = self.lists(node).await?;
-        let mut notes = lists.iter().flat_map(|(_, held)| held.notes.values());
-        let note = notes
-            .find(|n| right(n))
-            .ok_or("Freenet cannot find this post")?;
-        Ok((held, note.clone()))
+        let note = self.listed(node, right).await?;
+        Ok((held, note.ok_or("Freenet cannot find this post")?))
     }
 
     /// Every list, and every thread that they, this member's profile or an earlier ban name.
     async fn everything(&self, node: &mut Node, member: Id) -> Result<Everything, String> {
-        let lists = self.lists(node).await?;
-        for (list, _) in lists.iter().filter(|(_, held)| held.notes.is_empty()) {
-            println!("empty, or not found: {}", link(list));
-        }
+        let mut lists = self.lists(node).await?;
         let profile: Option<UserShardState> = node.read(self.board.profile(member).id()).await?;
         if profile.is_none() {
             println!("not found: the profile of this member");
         }
         let notes = lists.iter().flat_map(|(_, held)| held.notes.values());
         let notes = notes.chain(profile.iter().flat_map(|p| p.notes.values()));
-        let mut ids: BTreeSet<Id> = notes.map(Note::thread_id).collect();
+        let notes: Vec<Note> = notes.cloned().collect();
+        let mut ids: BTreeSet<Id> = notes.iter().map(Note::thread_id).collect();
         // A ban removes notes, and with them the only trace of a thread that it did not reach.
         let file = self.path.join("threads");
         if file.exists() {
@@ -177,7 +185,7 @@ impl Folder {
         write(&file, all)?;
 
         let addresses: Vec<_> = ids.iter().map(|id| *self.board.thread(*id).id()).collect();
-        let found = node.read_all(&addresses).await?;
+        let found = node.read_all::<ThreadShardState>(&addresses).await?;
         let mut threads = vec![];
         for (thread, held) in ids.into_iter().zip(found) {
             match held {
@@ -185,6 +193,14 @@ impl Folder {
                 None => println!("not found: {}", Route::Thread { thread, post: None }),
             }
         }
+
+        let first = threads.iter().filter_map(|(_, held)| held.op.as_ref());
+        let first = first.map(PostV2::note).chain(notes);
+        let others = other_months(&lists, first);
+        let addresses: Vec<_> = others.iter().map(|l| *self.board.list(l).id()).collect();
+        let found = node.read_all::<IndexState>(&addresses).await?;
+        let found = others.into_iter().zip(found);
+        lists.extend(found.filter_map(|(list, held)| Some((list, held?))));
         Ok(Everything { lists, threads })
     }
 
@@ -319,10 +335,11 @@ impl Folder {
                     Some(first) => first.note(),
                     None if post.is_op() => *post.clone(),
                     None => {
-                        let lists = self.lists(node).await?;
-                        let mut notes = lists.iter().flat_map(|(_, held)| held.notes.values());
-                        let first = notes.find(|n| n.post_id() == own);
-                        first.unwrap_or(&post).clone()
+                        let first = self.listed(node, |n| n.post_id() == own).await?;
+                        first.unwrap_or_else(|| {
+                            println!("not found: the first post, so its tag pages are unknown");
+                            *post.clone()
+                        })
                     }
                 };
                 // Threads that it quotes hold its note, but anyone can quote what is not there.
@@ -331,9 +348,10 @@ impl Folder {
                 threads.insert(own);
                 for thread in threads {
                     let done = |held: &ThreadShardState| held.moderation.is_hidden(&id);
-                    match self.thread(node, thread).await? {
-                        Some(_) => note(self.change_thread(node, thread, &change, done).await),
-                        None => println!("not found: {}", Route::Thread { thread, post: None }),
+                    match self.thread(node, thread).await {
+                        Ok(Some(_)) => note(self.change_thread(node, thread, &change, done).await),
+                        Ok(None) => println!("not found: {}", Route::Thread { thread, post: None }),
+                        Err(why) => note(Err(why)),
                     }
                 }
                 // Also to tags that the board does not have now, but had or may get.
@@ -398,6 +416,15 @@ fn link(list: &List) -> Route {
     Route::List { list, page: 1 }
 }
 
+/// The months of these threads that are not in the lists. Authors choose their dates, so a thread
+/// can be in a month that has not come yet.
+fn other_months(lists: &[(List, IndexState)], first: impl Iterator<Item = Note>) -> HashSet<List> {
+    let months = first.filter(Note::is_op).flat_map(|n| lists_with(&n, &[]));
+    months
+        .filter(|month| lists.iter().all(|(list, _)| list != month))
+        .collect()
+}
+
 /// The contents of a box after a change.
 fn settled<C: Contents>(held: &C, change: &DeltaPayload, settings: &C::Settings) -> C {
     let mut after = held.clone();
@@ -412,10 +439,10 @@ fn start(args: [&str; 7]) -> Result<(), String> {
     let public = Public::read(Path::new(public))?;
     // The date is part of every address, and the archive has a page for each month since then.
     let since = public.issuer.since().ok_or("public.json has no date")?;
-    if !(now() - 366 * 86400..now() + 86400).contains(&since) {
-        let date = day(since).unwrap_or_default();
+    let date = day(since).ok_or("public.json has no date")?;
+    if since > now() + 86400 {
         return Err(format!(
-            "the keys say that the board begins on {date}. Make them again with the right clock"
+            "the keys are from the future: {date}. One clock is wrong"
         ));
     }
     if path.join("board.json").exists() {
@@ -453,6 +480,8 @@ fn start(args: [&str; 7]) -> Result<(), String> {
     let address = *Folder::open(folder)?.website().key().id();
     println!("made {folder}. Nothing is on Freenet yet. The webUI will be at");
     println!("  http://{node}/v1/contract/web/{address}/");
+    println!("The board begins on {date}. For a new board that must be the day when you made its");
+    println!("keys. If it is not, set the clock there, make new keys and start again.");
     Ok(())
 }
 
@@ -537,7 +566,20 @@ async fn run() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use freechan_client::Month;
     use freechan_tools::{public, testing::*};
+
+    #[test]
+    fn a_ban_reaches_months_that_have_not_come_yet() {
+        let one = member(1);
+        let month = |month| List::Archive(Month::read(month).unwrap());
+        let now = first_post(&one, "now", 1_798_000_000, &["books"]).note();
+        let later = first_post(&one, "later", 1_860_000_000, &["books"]).note();
+        let answer = reply(&one, now.post_id(), "answer", 1_900_000_000).note();
+        let lists = [List::Front, month("2026-12")].map(|list| (list, IndexState::default()));
+        let others = other_months(&lists, [now, later, answer].into_iter());
+        assert_eq!(others, [month("2028-12")].into());
+    }
 
     #[test]
     fn a_member_can_be_banned_after_the_one_they_answered() {

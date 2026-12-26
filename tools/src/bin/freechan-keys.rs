@@ -3,7 +3,12 @@
 
 use freechan_client::{day, name, read};
 use freechan_common::v2::pack;
-use freechan_tools::{end, keys::Keys, now, request::Request};
+use freechan_tools::{
+    end,
+    keys::{write_new, Keys},
+    now,
+    request::Request,
+};
 use std::{fs, io::Write, path::Path, process::ExitCode};
 
 const USAGE: &str = "usage:
@@ -52,8 +57,7 @@ fn run() -> Result<(), String> {
                 return Err("nothing was signed".into());
             }
             let signed = file.strip_suffix(".request").unwrap_or(file).to_string() + ".signed";
-            fs::write(&signed, pack(&request.sign(&keys, now())?))
-                .map_err(|e| format!("{signed}: {e}"))?;
+            write_new(Path::new(&signed), &pack(&request.sign(&keys, now())?))?;
             println!("wrote {signed}");
         }
         _ => return Err(USAGE.into()),

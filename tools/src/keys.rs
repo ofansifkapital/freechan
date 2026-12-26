@@ -36,11 +36,11 @@ fn failed(file: &Path, why: impl std::fmt::Display) -> String {
     format!("{}: {why}", file.display())
 }
 
-/// Never replaces a file, and only the owner can read the new one.
-fn write_secret(file: &Path, text: &str) -> Result<(), String> {
+/// Never replaces a file, also not through a link, and only the owner can read the new one.
+pub fn write_new(file: &Path, contents: &[u8]) -> Result<(), String> {
     let mut new = fs::OpenOptions::new();
     let new = new.write(true).create_new(true).mode(0o600).open(file);
-    let written = new.and_then(|mut f| f.write_all(text.as_bytes()).and_then(|()| f.sync_all()));
+    let written = new.and_then(|mut f| f.write_all(contents).and_then(|()| f.sync_all()));
     written.map_err(|e| failed(file, e))
 }
 
@@ -67,7 +67,7 @@ impl Keys {
         let (admin, issuer, page) = (new_key(), new_key(), new_key());
         for (name, key) in [("admin", &admin), ("issuer", &issuer), ("page", &page)] {
             let text = hex(&key.to_bytes()) + "\n";
-            write_secret(&folder.join(name).with_extension("key"), &text)?;
+            write_new(&folder.join(name).with_extension("key"), text.as_bytes())?;
         }
         let all = Public {
             admin: public(&admin),
@@ -75,7 +75,7 @@ impl Keys {
             page: public(&page),
         };
         let json = serde_json::to_string(&all).map_err(|e| e.to_string())?;
-        write_secret(&folder.join("public.json"), &json)?;
+        write_new(&folder.join("public.json"), json.as_bytes())?;
         Self::read(folder)
     }
 
@@ -122,7 +122,7 @@ impl Keys {
             .create(&folder)
             .map_err(|e| failed(&folder, e))?;
         let file = folder.join(name(&member.id()) + ".skeletonkey");
-        write_secret(&file, &member.export())?;
+        write_new(&file, member.export().as_bytes())?;
         Ok((file, member))
     }
 }
