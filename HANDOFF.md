@@ -1,6 +1,6 @@
 # Handoff
 
-Written on commit: b5bb5a6
+Written on commit: 21b3c77
 Date: 26 December 2026
 Branch: claude/attachments-and-posting
 
@@ -112,7 +112,8 @@ others are listed under sessions 7 and 9.
   paths to `wasm-bindgen` and the browser, `bin1` has Freenet 1.0.0 and its `fdev`, `t.sh` runs all
   Rust tests at once, and `full.sh` makes a fresh board and runs all browser tests. A test board may
   still run in its folder `net13`; stop it with `tools/test-board.sh stop`. Its folder `build` was
-  emptied on 26 December, so the next build is slow.
+  emptied on 26 December, so the next build is slow. The disk now has 100 GB, and the user is fine
+  with keeping build files that make tests faster.
 - A page inside Freenet's wrapper: links need `data-freenet-no-intercept`, or a click closes the
   connection. The wrapper owns the address bar, and is told of each change. When it refuses a
   connection it says only "error". The library's own handler for that fails in a browser, so
@@ -311,7 +312,7 @@ If time runs out, 15, 16 and 17 can follow the launch, but only once 10 works.
 
 On 26 December:
 
-- Every number that we choose is noted in one place: `docs/design.md`, "Numbers".
+- Every number that we choose is noted in one place: `docs/design.md`, "Magic numbers".
 - The list of rude words is good as it is.
 - Six characters follow the word in a generated name, not four.
 - A generated name has a dot in it: `qaanguuthroth.c1597a`. A chosen name has 1 to 24 characters,
