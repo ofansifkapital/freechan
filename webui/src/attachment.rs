@@ -34,7 +34,7 @@ pub fn Attached(attachment: Attachment, #[props(default)] to: Option<Route>) -> 
     if large() {
         return rsx! {
             div { class: "large",
-                button { onclick: move |_| large.set(false), "Make it small" }
+                button { onclick: move |_| large.set(false), "contract" }
                 Whole { file, preview: source, controls: true }
             }
         };

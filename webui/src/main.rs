@@ -101,7 +101,12 @@ fn Page(board: Board) -> Element {
             if *shown.lost.read() {
                 p { role: "status", "No connection to Freenet. Trying again ..." }
             }
-            login::Login { board }
+            nav { class: "top",
+                if let Some(month) = board.months(now()).first() {
+                    Go { to: Route::List { list: List::Archive(*month), page: 1 }, "Archive" }
+                }
+                login::Login { board }
+            }
         }
         main {
             {page}

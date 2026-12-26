@@ -41,7 +41,7 @@ test("a file loads only when someone looks at it", async ({ page, app }) => {
 
   // The second click was in the thread, so the image is large now.
   await expect(post(app).locator(".large img")).toBeVisible();
-  await post(app).getByRole("button", { name: "Make it small" }).click();
+  await post(app).getByRole("button", { name: "contract" }).click();
   await expect(post(app).locator("img.thumb")).toBeVisible();
 });
 

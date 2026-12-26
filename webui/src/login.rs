@@ -11,7 +11,7 @@ pub fn Login(board: Board) -> Element {
     let mut open = use_signal(|| false);
     let known = session.member.read().clone();
     rsx! {
-        nav { class: "login",
+        div { class: "login",
             if let Some(member) = &known {
                 By {
                     author: Author {

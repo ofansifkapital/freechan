@@ -11,7 +11,7 @@ test("the front page lists the threads, the newest first", async ({ app }) => {
   // Seven replies, one of them hidden, and the first post.
   await expect(second.locator(".meta")).toContainText("with 7 posts / books / craft /");
   await expect(second.locator(".reply")).toHaveCount(2);
-  await expect(app.locator("main > nav").last()).toContainText("/ empty / archive");
+  await expect(app.locator("main > nav").last()).toContainText("/ empty /");
 });
 
 test("one link after another opens, over the same connection", async ({ page, app }) => {

@@ -94,7 +94,7 @@ test("a new thread is on the front page, on its tag pages and in the archive", a
   await expect(row.locator(".tags")).toHaveText("/ books / craft /");
   const all = app.locator("main > nav").last();
   for (const list of ["books", "craft", "archive"]) {
-    await all.getByRole("link", { name: list }).click();
+    await (list === "archive" ? app.locator("header") : all).getByRole("link", { name: list }).click();
     await expect(app.locator("h1")).toContainText(list);
     await expect(row).toBeVisible();
   }
@@ -145,6 +145,7 @@ test("a link to a file on Freenet can be posted", async ({ app }) => {
     await expect(app.locator(".picked img")).toHaveCount(image);
     await button(app, "Send").click();
     await expect(app.locator("article.wanted")).toContainText(text);
+    await expect(app.locator("article.wanted .meta a", { hasText: "freenet:" })).toHaveCount(1);
     await expect(app.locator("article.wanted a.file")).toHaveCount(1 - image);
     await expect(app.locator("article.wanted img")).toHaveCount(image);
   }

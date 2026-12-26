@@ -17,13 +17,12 @@ pub fn Threads(board: Board, list: List, found: Option<Listing>, page: usize) ->
     let pages = threads.len().div_ceil(THREADS_ON_A_PAGE);
     let here = threads.iter().skip(skip).take(THREADS_ON_A_PAGE).cloned();
     let all = shown.tags().into_iter().map(|(tag, _)| tag).collect();
-    let months = board.months(crate::now());
     rsx! {
         Title { board: board.name.clone(), list: list.clone() }
         if let List::Archive(_) = list {
             p { class: "meta months",
                 "/"
-                for month in months.iter().copied() {
+                for month in board.months(crate::now()) {
                     " "
                     Go { to: Route::List { list: List::Archive(month), page: 1 }, "{month}" }
                     " /"
@@ -46,13 +45,7 @@ pub fn Threads(board: Board, list: List, found: Option<Listing>, page: usize) ->
             Note { text: "There is no page {page}." }
         }
         Pages { list, page, pages }
-        nav {
-            Tags { tags: all }
-            if let Some(month) = months.first() {
-                " "
-                Go { to: Route::List { list: List::Archive(*month), page: 1 }, "archive" }
-            }
-        }
+        nav { Tags { tags: all } }
     }
 }
 

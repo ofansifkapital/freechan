@@ -75,9 +75,7 @@ pub fn Post(
                 Body::Hidden(reason) => rsx! { Note { text: "Hidden by the admin: {reason}" } },
                 Body::Shown { text, attachment } => rsx! {
                     if let Some(attachment) = attachment {
-                        if attachment.preview.is_some() {
-                            p { class: "meta", FileLink { file: attachment.file.clone() } }
-                        }
+                        p { class: "meta", FileLink { file: attachment.file.clone() } }
                         Attached { attachment }
                     }
                     div { class: "text",
