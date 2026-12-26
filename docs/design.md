@@ -120,10 +120,10 @@ post was written before or after a ban or a closing:
 A sender is not told when a record is left out. A client must read the thread again to see
 whether its post is there.
 
-## Numbers
+## Magic numbers
 
-Every number that somebody chose, with its name in the code. Whoever adds or changes one does so
-here too. An empty reason means that the number seemed sensible and nobody has tested another.
+Every number that we picked as well as we could foresee, with its name in the code. None of them
+is a law of nature. Whoever adds or changes one does so here too. An empty reason means that the number seemed sensible and nobody has tested another.
 
 **In the contracts.** A change moves the board to new addresses, so settle these before the launch.
 
