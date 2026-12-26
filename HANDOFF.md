@@ -1,6 +1,6 @@
 # Handoff
 
-Written on commit: 9889670
+Written on commit: b9a6389
 Date: 26 December 2026
 Branch: claude/custom-names
 
@@ -74,9 +74,8 @@ Every name now comes from the member's key, and the names contract is gone. In t
 The code is in `client/src/name.rs`, `client/src/member.rs` and `webui/src/login.rs`. A fresh
 review found six faults; all are fixed.
 
-- The four characters after the word come from the slow hash of the key, not from the key
-  itself. Finding a key with the same name is then 65,536 times harder. The user asked for
-  "four characters of the key", so tell them.
+- The characters after the word come from the slow hash of the key, not from the key itself, so
+  that copying a name stays slow. Since 26 December they are six, not four.
 - Measured: a name takes 1 to 2 ms in Chromium. A thread with 500 different authors would
   take about a second.
 - `UNWANTED` in `client/src/name.rs` lists rude words that names must not contain. The user has
@@ -192,7 +191,7 @@ Before the trial:
      the address of their picture, so this must be settled before the launch. The old tests
      missed 20 of 49 breaks in this contract.
    - **Custom names** (the user's wish of 26 December). A member may choose a name, shown as
-     `ofansifkapital (grailkemsuren-4990)`. The generated name stays, as the default and as the
+     `ofansifkapital (qaanguuthroth-c1597a)`. The generated name stays, as the default and as the
      proof. Everything that a program does goes by the key; the custom name is only decoration.
      Claude's plan, not designed in detail or tested, so go through it with the user:
      - The custom name is an optional field of the signed post (`Head`). Then nobody can forge
@@ -204,14 +203,11 @@ Before the trial:
        webUI can warn of two members with one name only if both are among the posts that it has
        read.
      - Decided: the generated name always shows, small and grey.
-     - The generated name is random enough (400,000 names made, none alike; the rest calculated
-       from how often words were alike). The chance that any two members share a whole name is 1
-       in 7,600 with 10,000 members, and 1.3% with 100,000. To copy one on purpose takes about 38
-       years of one processor, so two weeks with a thousand. Six characters after the dash instead
-       of four would make both 256 times better. Asked, not answered yet; it must be decided
-       before the trial.
-     - Four characters alone cannot protect a chosen name: one processor finds a key with the
-       same four in about a minute (calculated). The whole generated name takes years.
+     - The generated name is random enough. In 400,000 names with four characters none were alike.
+       With six, the chance that any two of 10,000 members share a name is 1 in 2 million, and
+       copying one on purpose takes thousands of years of one processor (both calculated).
+     - The characters after the dash cannot protect a chosen name by themselves, because the rest is
+       copied for free. That is why the whole generated name must show.
      - Decided: a box under the mouse on a name shows the generated name, and since when the member
        has the key. The issuer signs that date in the credential, so a new false member cannot
        hide being new. Session 12 must keep that date, or something like it, when keys are
@@ -354,6 +350,7 @@ If time runs out, 15, 16 and 17 can follow the launch, but only once 10 works.
 On 26 December:
 
 - The list of rude words is good as it is.
+- Six characters follow the word in a generated name, not four.
 - Members may choose a custom name, shown together with the generated one; see session 7.
 - Against a flood with false dates, the admin watches the board and bans the keys. So the admin
   tool (9) must make it easy to see posts with dates in the future, to ban their members, and
