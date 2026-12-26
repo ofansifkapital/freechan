@@ -6,8 +6,12 @@ use freenet_stdlib::client_api::{
 };
 use freenet_stdlib::prelude::*;
 use serde::de::DeserializeOwned;
+use std::{future::Future, time::Duration};
 
 type Answer = Result<HostResponse, ClientError>;
+
+/// For one answer. A slow network needs long for a large file.
+const PATIENCE: Duration = Duration::from_secs(120);
 
 pub struct Node {
     api: WebApi,
@@ -104,15 +108,18 @@ impl Node {
     /// Waits for the answer to a change. An error does not say which change it is about, so send
     /// one at a time.
     async fn done(&mut self, address: &ContractKey) -> Result<(), String> {
-        loop {
-            match self.next().await.map_err(|e| e.to_string())? {
-                HostResponse::ContractResponse(
-                    ContractResponse::PutResponse { key }
-                    | ContractResponse::UpdateResponse { key, .. },
-                ) if key == *address => return Ok(()),
-                _ => {}
+        in_time(async {
+            loop {
+                match self.next().await.map_err(|e| e.to_string())? {
+                    HostResponse::ContractResponse(
+                        ContractResponse::PutResponse { key }
+                        | ContractResponse::UpdateResponse { key, .. },
+                    ) if key == *address => return Ok(()),
+                    _ => {}
+                }
             }
-        }
+        })
+        .await
     }
 
     /// Asks for the contents of a box.
@@ -156,13 +163,31 @@ impl Node {
         address: &ContractInstanceId,
     ) -> Result<Option<T>, String> {
         self.ask(address).await?;
-        loop {
-            let (from, contents) = self.answer().await?;
-            if from == *address {
-                return contents.map(|contents| read(&contents)).transpose();
+        in_time(async {
+            loop {
+                let (from, contents) = self.answer().await?;
+                if from == *address {
+                    return contents.map(|contents| read(&contents)).transpose();
+                }
             }
-        }
+        })
+        .await
     }
+}
+
+async fn in_time<T>(work: impl Future<Output = Result<T, String>>) -> Result<T, String> {
+    #[cfg(not(target_family = "wasm"))]
+    let done = tokio::time::timeout(PATIENCE, work).await.ok();
+    #[cfg(target_family = "wasm")]
+    let done = {
+        use futures::future::{select, Either};
+        let late = gloo_timers::future::sleep(PATIENCE);
+        match select(std::pin::pin!(work), late).await {
+            Either::Left((done, _)) => Some(done),
+            Either::Right(_) => None,
+        }
+    };
+    done.unwrap_or_else(|| Err("Freenet does not answer. Try again.".into()))
 }
 
 /// Reads the contents of a box.

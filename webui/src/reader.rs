@@ -146,7 +146,7 @@ async fn read_until_lost(
         match asked.get(&address) {
             Some(Asked::List(list)) => {
                 let index = contents.as_deref().and_then(read);
-                let found = index.map(|index| listing(&index, crate::now()));
+                let found = index.map(|index| listing(list, &index, crate::now()));
                 let found = found.map_or(Lookup::Missing, Lookup::Found);
                 shown.lists.write().insert(list.clone(), found);
             }

@@ -25,6 +25,18 @@ fn only_avif_and_webm_with_av1_and_opus_are_shown() {
     let at = other.windows(6).position(|w| w == b"A_OPUS").unwrap();
     other[at..at + 6].copy_from_slice(b"A_MPEG");
     assert!(kind(&other).unwrap_err().contains("A_MPEG"));
+    // The same video, with a second list of tracks at the end.
+    for (track, named) in [(&b"\x86\x85V_VP9"[..], "V_VP9"), (b"\xd7\x81\x01", "\"\"")] {
+        let (tracks, inner) = (0x80 | (track.len() + 2) as u8, 0x80 | track.len() as u8);
+        let mut other = picture("video.webm");
+        other.extend([0x16, 0x54, 0xae, 0x6b, tracks, 0xae, inner]);
+        other.extend(track);
+        let at = other.windows(4).position(|w| w == [0x18, 0x53, 0x80, 0x67]);
+        // The segment now goes on to the end of the file.
+        other[at.unwrap() + 4..at.unwrap() + 12]
+            .copy_from_slice(&[1, 255, 255, 255, 255, 255, 255, 255]);
+        assert!(kind(&other).unwrap_err().contains(named), "{named}");
+    }
     for (what, file) in [
         ("preview", picture("preview.webp")),
         ("nothing", vec![]),

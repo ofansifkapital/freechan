@@ -20,7 +20,7 @@ fn page(notes: &[&Note], tags: &[&str], now: i64) -> Listing {
     for change in notes.chain([DeltaPayload::Tags(tag_list(&admin(), 1, tags))]) {
         index.add(IndexState::from_change(change).unwrap());
     }
-    listing(&index, now)
+    listing(&List::Front, &index, now)
 }
 
 fn order(page: &Listing) -> Vec<&str> {

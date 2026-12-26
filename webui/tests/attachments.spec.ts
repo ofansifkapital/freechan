@@ -95,6 +95,36 @@ test("a file that is not what the post says is never shown", async ({ app }) => 
   }
 });
 
+test("a false post does no harm to the picture that it names", async ({ app }) => {
+  const [honest, liar] = [article(app, 6), article(app, 24)];
+  await liar.scrollIntoViewIfNeeded();
+  await liar.locator("img").hover();
+  await expect(liar.locator("a.file")).toBeVisible();
+  await honest.scrollIntoViewIfNeeded();
+  await honest.locator("img").hover();
+  await expect(app.locator("img.hover")).not.toHaveClass(/loading/);
+  await expect(honest.locator("a.file")).toHaveCount(0);
+});
+
+test("a preview that is too large is not loaded to the end", async ({ page, app }) => {
+  const done: number[] = [];
+  page.on("requestfinished", async (request) => {
+    if (request.url().endsWith("/preview.webp")) done.push((await request.sizes()).responseBodySize);
+  });
+  await page.reload();
+  await article(app, 27).scrollIntoViewIfNeeded();
+  await expect(article(app, 27).locator("a.file")).toBeVisible();
+  await page.waitForTimeout(1000);
+  expect(done.length).toBeGreaterThan(0);
+  expect(Math.max(...done)).toBeLessThan(1 << 20);
+});
+
+test("a picture opens with the keyboard", async ({ app }) => {
+  await article(app, 0).locator("h2 a").click();
+  await post(app).getByRole("button", { name: "Preview of image.avif" }).press("Enter");
+  await expect(post(app).locator(".large img")).toBeVisible();
+});
+
 test("a direct link to a file shows the file alone", async ({ page, app }) => {
   await article(app, 0).locator("h2 a").click();
   const link = post(app).locator(".meta a", { hasText: "freenet:" });

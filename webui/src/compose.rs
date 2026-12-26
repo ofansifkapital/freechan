@@ -7,11 +7,8 @@ use crate::{preview::preview, window, Note};
 use dioxus::{core::spawn_forever, prelude::*};
 use freechan_client::*;
 use freechan_common::v2::{Attachment, File, PostRef, PostV2, MAX_NICKNAME, MAX_TITLE_V2};
-use futures::future::{select, Either};
-use std::{collections::HashMap, future::Future, pin::pin, rc::Rc};
+use std::{collections::HashMap, future::Future, rc::Rc};
 use wasm_bindgen::JsCast;
-
-const PATIENCE: u32 = 120_000;
 
 /// The member that is logged in, and what they are writing.
 #[derive(Clone, Copy)]
@@ -95,7 +92,9 @@ impl Session {
             if !text.is_empty() && !text.ends_with('\n') {
                 text.push('\n');
             }
-            *text += &format!(">>{}\n", short(&post.post_id));
+            // Longer than what a page shows: with 8 characters, someone could make another post
+            // that starts the same.
+            *text += &format!(">>{}\n", hex(&post.post_id[..8]));
         });
         let form = window()
             .document()
@@ -295,7 +294,7 @@ async fn picked(bytes: Vec<u8>) -> Result<Picked, String> {
 /// A file that Freenet has. One that a board does not show can still be linked to.
 async fn linked(link: &str) -> Result<Picked, String> {
     let (address, name) = read_link(link).ok_or("This is not a link to a file on Freenet.")?;
-    let bytes = fetch(&path(&address, name)).await;
+    let bytes = fetch(&path(&address, name), usize::MAX).await;
     let bytes = bytes.map_err(|_| "Freenet cannot find this file.")?;
     let file = Source::Old(File {
         address,
@@ -331,15 +330,7 @@ fn submit(session: Session, shown: Shown, board: Board, thread: Option<Id>) {
         (w.busy, w.wrong) = (Some("Sending ..."), None);
     });
     spawn_forever(async move {
-        let sent = {
-            let late = gloo_timers::future::TimeoutFuture::new(PATIENCE);
-            let sending = send_writing(session, shown, &board, thread, &member);
-            match select(pin!(sending), late).await {
-                Either::Left((sent, _)) => sent,
-                Either::Right(_) => Err("Freenet does not answer. Try again.".into()),
-            }
-        };
-        match sent {
+        match send_writing(session, shown, &board, thread, &member).await {
             Ok(post) => {
                 session.writings.clone().write().remove(&thread);
                 let here = Route::parse(&window().location().hash().unwrap_or_default());
@@ -389,7 +380,7 @@ async fn send_writing(
     session.change(thread, |w| w.signed = Some(post.clone()));
 
     let tags: Vec<_> = shown.tags().into_iter().map(|(tag, _)| tag).collect();
-    let code = |name: &'static str| async move { fetch(&format!("{name}.wasm")).await };
+    let code = |name: &'static str| async move { fetch(&format!("{name}.wasm"), usize::MAX).await };
     send(&mut node, board, code, &post, &tags).await?;
     let post_id = post.post_id();
     Ok(PostRef {

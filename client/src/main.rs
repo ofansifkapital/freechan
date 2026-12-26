@@ -15,7 +15,7 @@ async fn main() -> Result<(), String> {
         return Err("Freenet cannot find this board".into());
     };
     let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs() as i64;
-    let page = listing(&index, now);
+    let page = listing(&List::Front, &index, now);
     println!("{}\n", board.name);
     for row in page.threads {
         println!("{}\n  {}", row.title, row.excerpt.replace('\n', " "));

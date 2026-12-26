@@ -111,8 +111,8 @@ fn Line(line: TextLine) -> Element {
                     Piece::Web(address) => rsx! {
                         Web { address: address.clone(), "{address}" }
                     },
-                    Piece::Post(text, post) => rsx! {
-                        PostLink { to: post, text }
+                    Piece::Post(_, post) => rsx! {
+                        PostLink { to: post, text: ">>{short(&post.post_id)}" }
                     },
                 }
             }

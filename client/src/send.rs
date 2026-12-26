@@ -87,6 +87,10 @@ pub async fn send(
     post: &PostV2,
     tags: &[String],
 ) -> Result<(), String> {
+    // Without them, the post would miss its tag pages.
+    if tags.is_empty() {
+        return Err("The tags of the board have not arrived yet. Try again.".into());
+    }
     let mut to = Sender { node, code };
     let (note, id) = (post.note(), post.post_id());
     let thread_id = note.thread_id();
@@ -150,9 +154,8 @@ impl<C: AsyncFn(&'static str) -> Result<Vec<u8>, String>> Sender<'_, C> {
         let mut lists = vec![List::Front];
         let known = first.head.tags.iter().filter(|tag| tags.contains(tag));
         lists.extend(known.cloned().map(List::Tag));
-        if post.is_op() {
-            lists.extend(Month::of(note.head.timestamp).map(List::Archive));
-        }
+        // A reply too: it can keep the thread there when its author is banned.
+        lists.extend(Month::of(first.head.timestamp).map(List::Archive));
         for list in &lists {
             let params = board.index_params(list.page());
             self.deliver("index", board.list(list), &params, &both)

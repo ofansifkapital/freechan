@@ -90,7 +90,7 @@ pub fn kind(file: &[u8]) -> Result<Kind, String> {
     let other = codecs.iter().find(|c| *c != "V_AV1" && *c != "A_OPUS");
     if let Some(other) = other {
         return Err(format!(
-            "This video uses {other}. Only AV1 for the picture and Opus for the sound are allowed."
+            "This video uses \"{other}\". Only AV1 for the picture and Opus for the sound are allowed."
         ));
     }
     let video = codecs.iter().any(|c| c == "V_AV1");
@@ -110,7 +110,8 @@ fn is_avif(file: &[u8]) -> bool {
     &head[4..8] == b"ftyp" && brands.any(|brand| brand == b"avif" || brand == b"avis")
 }
 
-/// The codecs of the tracks of a WebM file, such as `V_AV1`. `None` if it is something else.
+/// Every codec that a WebM file names, such as `V_AV1`, and an empty one for a track without.
+/// `None` if it is something else.
 fn codecs(file: &[u8]) -> Option<Vec<String>> {
     const HEADER: u32 = 0x1A45_DFA3;
     const DOC_TYPE: u32 = 0x4282;
@@ -122,10 +123,23 @@ fn codecs(file: &[u8]) -> Option<Vec<String>> {
     if find(find(file, HEADER)?, DOC_TYPE)? != b"webm" {
         return None;
     }
-    let tracks = elements(find(find(file, SEGMENT)?, TRACKS)?).filter(|e| e.0 == TRACK);
-    let codecs = tracks.filter_map(|(_, track)| find(track, CODEC));
-    let text = |codec| String::from_utf8_lossy(codec).trim_end_matches('\0').into();
-    Some(codecs.map(text).collect())
+    let text = |codec| {
+        String::from_utf8_lossy(codec)
+            .trim_end_matches('\0')
+            .to_string()
+    };
+    let lists = elements(find(file, SEGMENT)?).filter(|e| e.0 == TRACKS);
+    let tracks = lists.flat_map(|(_, list)| elements(list).filter(|e| e.0 == TRACK));
+    let mut codecs = Vec::new();
+    for (_, track) in tracks {
+        let before = codecs.len();
+        let named = elements(track).filter(|e| e.0 == CODEC);
+        codecs.extend(named.map(|(_, codec)| text(codec)));
+        if codecs.len() == before {
+            codecs.push(String::new());
+        }
+    }
+    Some(codecs)
 }
 
 /// A WebM file is made of elements, each with an ID, a size and contents.

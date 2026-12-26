@@ -4,7 +4,7 @@
 use crate::hover::{Hover, Hoverable, Under};
 use crate::{window, Go, Note};
 use dioxus::{prelude::*, web::WebEventExt};
-use freechan_client::{is_preview, kind, link, path, Kind, Route};
+use freechan_client::{is_preview, kind, link, path, Kind, Route, MAX_FILE, MAX_PREVIEW};
 use freechan_common::v2::{Attachment, File};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -13,7 +13,7 @@ use wasm_bindgen_futures::JsFuture;
 
 /// The files that turned out not to be what their posts say.
 #[derive(Clone, Copy)]
-pub struct Wrong(pub Signal<HashSet<[u8; 32]>>);
+pub struct Wrong(pub Signal<HashSet<File>>);
 
 /// With `to`, a click leads there. Without it, a click shows the file in full size.
 #[component]
@@ -27,7 +27,7 @@ pub fn Attached(attachment: Attachment, #[props(default)] to: Option<Route>) -> 
     let Some(source) = source.read().clone() else {
         return rsx! {};
     };
-    let source = source.filter(|_| !wrong.read().contains(&file.hash));
+    let source = source.filter(|_| !wrong.read().contains(&file));
     let Some(source) = source else {
         return rsx! { FileLink { class: "thumb file", file } };
     };
@@ -40,18 +40,15 @@ pub fn Attached(attachment: Attachment, #[props(default)] to: Option<Route>) -> 
         };
     }
     let image = rsx! {
-        Hoverable { under: Under::File(file, source.clone()),
-            img {
-                class: if to.is_some() { "thumb" } else { "thumb grows" },
-                src: "{source}",
-                alt: "",
-                onclick: { let to = to.clone(); move |_| large.set(to.is_none()) },
-            }
+        Hoverable { under: Under::File(file.clone(), source.clone()),
+            img { class: "thumb", src: "{source}", alt: "Preview of {file.name}" }
         }
     };
     match to {
         Some(to) => rsx! { Go { to, {image} } },
-        None => image,
+        None => rsx! {
+            button { class: "grows", onclick: move |_| large.set(true), {image} }
+        },
     }
 }
 
@@ -87,7 +84,7 @@ pub fn Whole(
         let loaded = load(&file).await;
         if let Err(Failure::Wrong) = loaded {
             hover.close();
-            wrong.write().insert(file.hash);
+            wrong.write().insert(file);
         }
         loaded.ok()
     }));
@@ -138,7 +135,7 @@ async fn load(file: &File) -> Result<(String, Kind), Failure> {
     if let Some(known) = FILES.with_borrow(|files| files.get(&file.hash).cloned()) {
         return Ok(known);
     }
-    let bytes = fetch_checked(file).await?;
+    let bytes = fetch_checked(file, MAX_FILE).await?;
     let kind = kind(&bytes).map_err(|_| Failure::Wrong)?;
     let source = source(&bytes, kind.mime()).map_err(|_| Failure::Wrong)?;
     FILES.with_borrow_mut(|files| files.insert(file.hash, (source.clone(), kind)));
@@ -149,7 +146,7 @@ async fn load_preview(file: &File) -> Result<String, Failure> {
     if let Some(known) = PREVIEWS.with_borrow(|files| files.get(&file.hash).cloned()) {
         return Ok(known);
     }
-    let bytes = fetch_checked(file).await?;
+    let bytes = fetch_checked(file, MAX_PREVIEW).await?;
     if !is_preview(&bytes) {
         return Err(Failure::Wrong);
     }
@@ -158,8 +155,8 @@ async fn load_preview(file: &File) -> Result<String, Failure> {
     Ok(source)
 }
 
-async fn fetch_checked(file: &File) -> Result<Vec<u8>, Failure> {
-    let bytes = fetch(&path(&file.address, &file.name)).await;
+async fn fetch_checked(file: &File, limit: usize) -> Result<Vec<u8>, Failure> {
+    let bytes = fetch(&path(&file.address, &file.name), limit).await;
     let bytes = bytes.map_err(|_| Failure::Missing)?;
     match *blake3::hash(&bytes).as_bytes() == file.hash {
         true => Ok(bytes),
@@ -167,13 +164,21 @@ async fn fetch_checked(file: &File) -> Result<Vec<u8>, Failure> {
     }
 }
 
-/// Reads something from the node.
-pub async fn fetch(path: &str) -> Result<Vec<u8>, String> {
+/// Reads something from the node, unless it has more bytes than `limit`.
+pub async fn fetch(path: &str, limit: usize) -> Result<Vec<u8>, String> {
     let read = async {
         let answer = JsFuture::from(window().fetch_with_str(path)).await?;
         let answer: web_sys::Response = answer.dyn_into()?;
         if !answer.ok() {
             return Err(JsValue::from(answer.status()));
+        }
+        let size = answer.headers().get("content-length")?;
+        let size = size.and_then(|size| size.parse().ok());
+        if size.is_some_and(|size: usize| size > limit) {
+            if let Some(rest) = answer.body() {
+                JsFuture::from(rest.cancel()).await?;
+            }
+            return Err("it is too large".into());
         }
         JsFuture::from(answer.array_buffer()?).await
     };

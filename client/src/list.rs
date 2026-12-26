@@ -94,7 +94,7 @@ impl Board {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Listing {
-    /// The thread with the newest post comes first.
+    /// The thread with the newest post comes first, and in the archive the newest thread.
     pub threads: Vec<Row>,
     /// Only on the front page: every tag, with its number of threads, the largest first.
     pub tags: Vec<(String, usize)>,
@@ -110,7 +110,7 @@ pub struct Row {
     pub tags: Vec<String>,
     pub attachment: Option<Attachment>,
     pub posted: i64,
-    /// The first post counts too.
+    /// The first post counts too. Not in the archive, which has only a few replies.
     pub posts: usize,
     /// The newest replies, the oldest of them first.
     pub newest: Vec<Line>,
@@ -133,7 +133,7 @@ pub struct Line {
 }
 
 /// `now` is in seconds.
-pub fn listing(index: &IndexState, now: i64) -> Listing {
+pub fn listing(list: &List, index: &IndexState, now: i64) -> Listing {
     // Dates come from the authors. One in the future must not hold a thread at the top.
     let date = |n: &Note| match n.head.timestamp {
         future if future > now + 3600 => 0,
@@ -141,7 +141,8 @@ pub fn listing(index: &IndexState, now: i64) -> Listing {
     };
     let shown = |n: &Note| n.head.timestamp.min(now);
     let mut replies: BTreeMap<Id, Vec<(Id, &Note)>> = BTreeMap::new();
-    for (id, note) in &index.notes {
+    let whole = !matches!(list, List::Archive(_));
+    for (id, note) in index.notes.iter().filter(|_| whole) {
         if let Some(thread) = note.head.thread_id {
             replies.entry(thread).or_default().push((*id, note));
         }

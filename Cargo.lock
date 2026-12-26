@@ -1314,6 +1314,7 @@ dependencies = [
  "freechan-user-shard",
  "freenet-stdlib",
  "futures",
+ "gloo-timers",
  "lzma-rs",
  "serde",
  "serde_json",

@@ -14,6 +14,8 @@
 //! - 9: it has a video. 12: its picture moves.
 //! - 15: it has only a link to a file that a board does not show. 18: the same file, but its
 //!   post has a preview. 21: its preview is not the one that the post promises.
+//! - 24: it claims to have the picture of thread 6, but links to something else. 27: its preview
+//!   has 3 MB.
 
 use ed25519_dalek::SigningKey;
 use freechan_client::{send_file, short, Board, List, Member, Month, Node};
@@ -155,6 +157,8 @@ fn attachment(t: usize, files: &[File]) -> Option<Attachment> {
     match t {
         3 => file.hash = [0; 32],
         21 => preview.hash = [0; 32],
+        24 => (file.address, file.name) = (preview.address, preview.name.clone()),
+        27 => preview = files[7].clone(),
         _ => {}
     }
     Some(Attachment {
@@ -220,6 +224,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     for (name, file) in FILES {
         files.push(send_file(&mut node, file, name).await?);
     }
+    let mut heavy = FILES[6].1.to_vec();
+    heavy.resize(3 << 20, 0);
+    files.push(send_file(&mut node, &heavy, FILES[6].0).await?);
 
     let mut lists = vec![(
         List::Front,
@@ -249,7 +256,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             match list {
                 List::Tag(tag) if !first.tags.contains(tag) => {}
                 List::Archive(month) if Month::of(first.timestamp) != Some(*month) => {}
-                List::Archive(_) => notes.push(DeltaPayload::Note(thread.first.clone())),
                 _ => notes.extend(thread.notes.clone()),
             }
         }
