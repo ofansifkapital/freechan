@@ -14,7 +14,7 @@ either gives a new box.
 | Box | One for each | Contents |
 | --- | --- | --- |
 | `freechan-thread-shard` | thread | first post, replies, votes on them, notes of posts elsewhere that quote them, bans, hidden posts, whether it is closed |
-| `freechan-index` | board, tag, and month of the archive | a note of each post, in the archive only of the first posts; bans, and hidden posts; on the front page also the tags of the board |
+| `freechan-index` | board, tag, and month of the archive | a note of each post, in the archive of each first post and a few replies; bans, and hidden posts; on the front page also the tags of the board |
 | `freechan-user-shard` | member | notes of their own posts, votes about them, bans, and hidden posts |
 | `client/file-contract.wasm`, not ours | file, and preview | the file |
 
@@ -133,8 +133,9 @@ whether its post is there.
 | Posts that one post quotes | 10 |
 | Chosen name | 24 characters |
 | Attached file | 4 MiB. Only clients check this |
-| Preview | 100 KiB. Only clients check this |
-| Front page, each tag page, and each month of the archive | the 2,000 newest notes, at most 200 of them by one member, and the first posts of their threads |
+| Preview | 100 KiB, and 800 dots on a side. Only clients check this |
+| Front page, and each tag page | the 2,000 newest notes, at most 200 of them by one member, and the first posts of their threads |
+| Month of the archive | the 1,000 newest threads, at most 100 of them by one member, with 3 replies each |
 | Notes in a profile | 500 threads and 500 replies |
 
 ## The archive
@@ -142,8 +143,13 @@ whether its post is there.
 The front page and the tag pages hold only the newest notes, so an old thread falls off them,
 though it still exists. The archive keeps it findable: each month, in UTC, has a box with the
 first posts that carry a date in that month. A client knows the months from the date of the
-issuer's certificate. The archive obeys bans and limits as the front page does, so a thread of
-a banned member is not in it.
+issuer's certificate.
+
+A thread of a banned member stays only if somebody else, who is not banned, has replied in it. So
+good threads survive their author, and unanswered spam does not. The box cannot see the thread, so
+it also holds up to three replies of each, by three other members, the oldest first. A thread
+without replies from others could not stay either way: nobody can tell whether a banned member
+wrote it before or after the ban.
 
 ## Sending a post
 
@@ -155,8 +161,8 @@ a banned member is not in it.
 3. **Read the thread again.** A box does not say that it left a post out, and a refused post
    must not leave notes that lead nowhere. What is in the thread shows why: the member is banned
    or has too many replies, or the thread is closed or full.
-4. Then its note to the front page, to the page of each tag that the admin made, for a new
-   thread to its month of the archive, to the author's profile, and to each other thread that it
+4. Then its note to the front page, to the page of each tag that the admin made, to the month of
+   the archive in which the thread began, to the author's profile, and to each other thread that it
    quotes. In lists, **send a reply together with the note of its thread, in one delivery**: a
    small copy of the box that holds both. Sent one after the other, both are lost if the thread is
    too old to be listed.
@@ -184,7 +190,8 @@ A post can have one file: an AVIF image, still or moving, or a WebM video with A
   its own. The sender's browser makes it: of a video, at one second. WebP, because no browser that
   we tried can make AVIF.
 - **A client checks everything itself**, since the contract cannot: the hash, the size, and the
-  kind, worked out from the bytes. It loads the preview at once, and the file only when the
+  kind, worked out from the bytes. Of a preview it also checks the sides before showing it,
+  because 38 bytes can unfold into gigabytes. It loads the preview at once, and the file only when the
   reader looks at it. Without a good preview, or when the file is not what the post says, it shows
   the link, and loads nothing. Someone can still post a preview that lies about its file. The
   admin can hide such a post.
