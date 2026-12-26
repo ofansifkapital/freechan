@@ -1,6 +1,6 @@
 # Handoff
 
-Written on commit: a167bd0
+Written on commit: 417b59c
 Date: 26 December 2026
 Branch: claude/front-page-checks
 
@@ -196,6 +196,8 @@ Before the trial:
      whoever has its link finds it. For the same reason the front page counts too few posts in
      a long thread whose oldest notes have gone. Moving a board (10) needs a list of all threads
      too.
+     Claude suggested an archive with one page for each month, which lists the threads started in
+     that month. The user has not answered yet. Nothing of it is designed or tested.
    - When a thread leaves out a post that was sent (banned, closed, full, or over the limit for
      one member), it gives no error. The shared code must read the thread again and say why.
    - From the comments of the old admin tool, not tested: changes to one box sent within 100 ms
