@@ -199,15 +199,20 @@ Before the trial:
        it, every note carries it, and no other box must be read to show it. A new name counts
        from the next post on. This changes the format of posts, so do it in this session, along
        with attachments. The contract limits its length and refuses invisible characters.
-     - Names need not be unique, so two members cannot fight over one, as they could in the old
-       names contract. The generated name tells them apart.
-     - Open: the user would like to hide the generated name until the mouse is over it. Then a
-       false member who takes someone's name looks the same at first sight, and phones have no
-       mouse. Claude suggests to show it small and grey, always. The webUI can warn of two members
-       with one name only if both are among the posts that it has read.
+     - Custom names need not be unique, so two members cannot fight over one, as they could in
+       the old names contract. The admin will ask members not to take a name that is in use. The
+       webUI can warn of two members with one name only if both are among the posts that it has
+       read.
+     - Decided: the generated name always shows, small and grey.
+     - The generated name is random enough (400,000 names made, none alike; the rest calculated
+       from how often words were alike). The chance that any two members share a whole name is 1
+       in 7,600 with 10,000 members, and 1.3% with 100,000. To copy one on purpose takes about 38
+       years of one processor, so two weeks with a thousand. Six characters after the dash instead
+       of four would make both 256 times better. Asked, not answered yet; it must be decided
+       before the trial.
      - Four characters alone cannot protect a chosen name: one processor finds a key with the
        same four in about a minute (calculated). The whole generated name takes years.
-     - A box under the mouse on a name could show the generated name, and since when the member
+     - Decided: a box under the mouse on a name shows the generated name, and since when the member
        has the key. The issuer signs that date in the credential, so a new false member cannot
        hide being new. Session 12 must keep that date, or something like it, when keys are
        stamped blind. `webui/src/hover.rs` already shows such boxes for posts.
