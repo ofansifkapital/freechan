@@ -1,12 +1,12 @@
 # Handoff
 
-Written on commit: 21b3c77
+Written on commit: 67f998e
 Date: 26 December 2026
-Branch: claude/attachments-and-posting
+Branch: claude/always-on-node
 
-Sessions 1 to 7 are done. A member can now read, reply, start threads and attach files on a test
-board. **Next: session 8, the always-on node, with the user.** This branch waits for the user to
-merge it.
+Sessions 1 to 8 are done. A member can read, reply, start threads and attach files on a test
+board, and a program of ours keeps a whole board on one node. **Next: session 9, launch recipe and
+trial, with the user.** This branch waits for the user to merge it.
 
 ## What we are doing
 
@@ -16,29 +16,56 @@ then the launch with the real keys (aim: 1 January).
 
 What freechan is: `docs/what-freechan-is.md`. How we work: `AGENTS.md`.
 
-The survey of 24 December is in `~/freechan-survey.md`, its tests in
-`~/freechan-survey-work` (outside this repository; keep them until the fixes are done).
-For browser tests, use what the survey left there: Chromium with Playwright, and helpers,
-in `browser/` (set `PLAYWRIGHT_BROWSERS_PATH` to its `browsers` folder), and `bin/fdev`.
-`cargo make` is installed.
+Outside this repository, on this computer:
+
+- `~/freechan-private-notes.md`: what must not be public, with the state of our VPS and of the
+  user's Raspberry Pi. Never copy it in here.
+- `~/freechan-webui-work`: tools for tests. `. env.sh` sets the paths, `bin1` has Freenet 1.0.0 and
+  its `fdev`, `t.sh` runs all Rust tests at once, `pw.sh` the browser tests, and `full.sh` makes a
+  fresh board first.
+- `~/freechan-node-work`: from session 8. The source of Freenet 1.0.0, the networks of 5 and of 14
+  nodes (`t/five.sh`, `t/many.sh`), and a small program that posts (`t/post`). Can be deleted after
+  the trial.
+- `~/freechan-survey.md`, and its tests in `~/freechan-survey-work`: keep them until the faults are
+  fixed. The cards (`t_...`) are the notes of Hermes, an earlier agent, in
+  `watch/freenet-watch/kanban.db` there. Keep that file until the launch.
+- `~/freechan-audit-work`: `cargo mutants` and its scripts. Can be deleted after the launch.
 
 Freenet runs here as a user service that updates itself, connected to the real network on
-port 7509: `systemctl --user start freenet.service`, or `stop`. Never test on that node.
-Before a round of tests, copy `~/.local/bin/freenet` and `fdev` into the test folder and
-use the copies, so that an update cannot change them halfway. Give every test node its own
-`--ws-api-port`, or a restart of the service may stop it. `~/.cargo/bin/freenet` is an
-older copy that riverjabber's tests use: leave it alone.
+port 7509. Never test on that node. Before a round of tests, copy `~/.local/bin/freenet` and `fdev`
+into the test folder and use the copies, so that an update cannot change them halfway. Give every
+test node its own `--ws-api-port`, or a restart of the service may stop it. `~/.cargo/bin/freenet`
+is an older copy that riverjabber's tests use: leave it alone.
 
-What must not be public is in `~/freechan-private-notes.md`; never copy it in here. Its
-"session 9", about our VPS, is now sessions 8 and 13.
-
-Hermes is an earlier agent, now paused. The cards (`t_...`) are its notes, in
-`~/freechan-survey-work/watch/freenet-watch/kanban.db`. Keep that file until the launch.
-
-From its next restart, this computer has 8 processors and 16 GB of memory (check with
-`nproc`). Agents may use all of it.
+This computer has 8 processors and 16 GB of memory. Agents may use all of it.
 
 The user is here most of the day until 1 January. Use that time to talk and decide.
+
+## What session 8 did
+
+`annals` (`tools/src/bin/annals.rs`) follows every box of a board through the node beside it, so
+that the node keeps them. `docs/design.md`, "Keeping the board", says why this is needed and what
+its limits are. `cargo make build-annals` builds it for a Raspberry Pi and for a server, and
+`tools/annals.service` starts it. It is not installed anywhere yet, because there is no board yet.
+
+- A node of Freenet 1.0.0 now runs all the time on our VPS and on the user's Raspberry Pi. Both
+  update themselves and are connected to the real network.
+- Tested on private networks: with 14 nodes and few connections, the node with `annals` had 10 of 10
+  new threads with their replies and files. Four others had 1 to 5, and seven had none. `annals`
+  survives a restart of its node, and a start before the node has a connection. All Rust tests and
+  all 44 browser tests pass, and the built contracts have not changed.
+- Not tested: `annals` on a real Raspberry Pi or on the real network, and longer than an hour. With
+  its times shortened, the daily fresh start worked.
+- A fresh review found six faults. All are fixed, except that a member can attach any number of
+  files (session 17). Nobody has reviewed the fixes themselves (`e8a23d0`).
+- Learned about Freenet 1.0.0. Read: it has no setting to keep a box for ever, and following lasts
+  only while the program is connected. Tested: it takes 60 s to give up on a box that does not
+  exist, and `MAX_HOSTING_DISK`, in bytes, sets how much disk it may use.
+- To install Freenet as a system service under an account of its own: run the official `install.sh`
+  as that account with `FREENET_NO_SERVICE=1`, then
+  `sudo env SUDO_USER=<account> <its home>/.local/bin/freenet service install --system`. Put our own
+  settings in a file in `freenet.service.d/`, because Freenet stops updating a service file that was
+  edited by hand (read). This worked on the Raspberry Pi.
 
 ## What session 7 did
 
@@ -108,12 +135,6 @@ others are listed under sessions 7 and 9.
 - `AGENTS.md` says how to run the browser tests. The threads made for them are listed at the top of
   `tools/src/bin/test-board.rs`. To prove a new browser test, run it on the old page too.
 - Two nodes must not share a port. The script refuses a port that is taken.
-- `~/freechan-webui-work` (outside this repository) holds the tools: `. env.sh` sets the
-  paths to `wasm-bindgen` and the browser, `bin1` has Freenet 1.0.0 and its `fdev`, `t.sh` runs all
-  Rust tests at once, and `full.sh` makes a fresh board and runs all browser tests. A test board may
-  still run in its folder `net13`; stop it with `tools/test-board.sh stop`. Its folder `build` was
-  emptied on 26 December, so the next build is slow. The disk now has 100 GB, and the user is fine
-  with keeping build files that make tests faster.
 - A page inside Freenet's wrapper: links need `data-freenet-no-intercept`, or a click closes the
   connection. The wrapper owns the address bar, and is told of each change. When it refuses a
   connection it says only "error". The library's own handler for that fails in a browser, so
@@ -139,9 +160,7 @@ How to test a contract, as learned there:
   good as the copies it gets. `FREECHAN_COPIES=<folder> cargo test -p freechan-thread-shard`
   writes such copies, and so do the tests of the front page and the profiles.
 - `cargo mutants` breaks the code in many small ways and lists what no test notices. It does
-  not delete whole checks, so do that by hand. It and the scripts are in
-  `~/freechan-audit-work`, which can be deleted after the launch. The old tests missed 20 of 49
-  such breaks in the images. Look at these when a session changes that contract.
+  not delete whole checks, so do that by hand.
 
 ## The archive
 
@@ -196,10 +215,7 @@ Before the trial:
      visit faster.
    - The user's idea: could tag pages and profiles be one kind of contract? They share the notes and
      the steps. Fewer kinds means less to move, but kinds that share rules also move together.
-8. **An always-on node**, so that the board stays up when the members' computers are off.
-   Update Freenet on our VPS, and decide whether it is that node. The node's own ports
-   stay closed to the web. Details are in the private notes. The user works on the
-   server; agents have no access.
+8. **An always-on node.** Done; see above.
 9. **Launch recipe and trial.** Fresh keys, a build that gives the same files in any
    folder, frozen contract files, a safe publishing order (card t_593603f7). Then
    publish the trial, without voting.
@@ -216,6 +232,18 @@ Before the trial:
      that others could read. Before a ban, the tool must show what will disappear and ask:
      a ban deletes, and cannot be undone. Closing a thread signs the list of replies to
      keep, so the tool must read the thread first, and show that list.
+   - Once the board exists, the user installs `annals` on our VPS: the program, the settings of the
+     board, and `tools/annals.service`, whose first lines say where each goes. Give commands that
+     show what they do. Build it again first: the built program holds the path of the home folder
+     (tested).
+   - **The comparison.** The Raspberry Pi runs Freenet without `annals`, to see whether it misses
+     threads. `fdev --port 7509 diagnostics` prints the address of every box that a node holds
+     (tested on a private node), also those that are not ours. So it needs a list of the board's
+     addresses to compare with, which `annals` does not print yet. The list does not say whether a
+     copy is up to date. The check must not ask for the boxes themselves, and nobody may read the
+     board through the Pi: either would fetch what was missing. (`NeighborHostingInfo` in
+     `freenet-stdlib` sounds right, but Freenet 1.0.0 does not answer it.) Before the launch, decide
+     with the user whether the Pi gets `annals` too.
    - Publish the webUI with `fdev website`, which brings its own contract file. Keep our
      own copy and pass it with `--contract-wasm`: if a later `fdev` brings another file,
      our address would change. The file has not changed since it was added on 11 April
@@ -272,7 +300,9 @@ Before the launch:
     date, or something like it, when keys are stamped blind: it exposes a new false member.
 13. **The read-only website**, for readers without Freenet. A small program writes each
     thread as plain HTML and CSS, without JavaScript, so it also works in Tor Browser at
-    its strictest setting. It runs on our VPS; see session 8.
+    its strictest setting. It runs on our VPS, beside `annals`, which already
+    sees every change and could write the pages. Discuss that with the user first. Then our web
+    server must stop passing pages from the node; see the private notes.
 14. **New posts appear by themselves**, without reopening the webUI. This is on by default,
     and a button turns it off and on.
 15. **A freechan delegate for SkeletonKeys**, to stay logged in after a reload and keep
@@ -287,6 +317,9 @@ Before the launch:
     future, ten keys can empty the front page of everything else (tested). After a ban, someone
     must send the lost notes again. A lower limit for each member raises the price: with 50 notes
     each, it takes 40 keys. Ask the user.
+    - One key can also attach thousands of files or false addresses, which `annals` then follows
+      until the key is banned. A node keeps about 2,000 boxes up to date. A limit for each member is
+      the likely answer. The user accepts this for the trial.
 18. **Launch.** Final build, real keys, publish. This is a new board: it gets new
     addresses, the webUI's too, and trial posts do not come along.
 
@@ -310,7 +343,15 @@ If time runs out, 15, 16 and 17 can follow the launch, but only once 10 works.
 
 ## Decided by the user
 
-On 26 December:
+In session 8:
+
+- Always-on nodes keep the whole board, with its attachments. The program is called `annals`.
+- Our VPS and the Raspberry Pi both run Freenet, and only the VPS runs `annals`. After a while we
+  compare what each has. The read-only website will also be on the VPS.
+- No bigger disk for the VPS now. How the website gets its pages waits for session 13.
+- Commands for the user to run say what they did, for example `cp --verbose`, where that helps.
+
+On 26 December, in session 7:
 
 - Every number that we choose is noted in one place: `docs/design.md`, "Magic numbers".
 - The list of rude words is good as it is.

@@ -63,22 +63,29 @@ impl Node {
     }
 
     async fn send(&mut self, request: ContractRequest<'static>) -> Result<(), String> {
-        self.api
-            .send(ClientRequest::ContractOp(request))
-            .await
-            .map_err(|e| e.to_string())
+        let request = ClientRequest::ContractOp(request);
+        // Only queues it, and `next` sends it. The library's own `send` waits for ever when
+        // answers wait to be read.
+        #[cfg(not(target_family = "wasm"))]
+        let sent = futures::SinkExt::start_send_unpin(&mut self.api, request);
+        #[cfg(target_family = "wasm")]
+        let sent = self.api.send(request).await;
+        sent.map_err(|e| e.to_string())
     }
 
+    /// Loses nothing when it is dropped before it is done.
     async fn next(&mut self) -> Answer {
+        use futures::StreamExt;
         #[cfg(not(target_family = "wasm"))]
-        let answer: Answer = self.api.recv().await;
+        let answer = std::future::poll_fn(|cx| {
+            // A failure closes the connection, and that is an answer too.
+            let _ = futures::SinkExt::poll_flush_unpin(&mut self.api, cx);
+            self.api.poll_next_unpin(cx)
+        });
         #[cfg(target_family = "wasm")]
-        let answer: Answer = {
-            use futures::StreamExt;
-            let closed = || Err("the connection is closed".to_string().into());
-            self.answers.next().await.unwrap_or_else(closed)
-        };
-        answer
+        let answer = self.answers.next();
+        let closed = || Err("the connection is closed".to_string().into());
+        answer.await.unwrap_or_else(closed)
     }
 
     /// Makes a box. If Freenet has it already, this adds the contents to it.
@@ -124,10 +131,26 @@ impl Node {
 
     /// Asks for the contents of a box.
     pub async fn ask(&mut self, address: &ContractInstanceId) -> Result<(), String> {
+        self.get(address, false).await
+    }
+
+    /// Asks for the contents of a box, now and each time they change. While this connection
+    /// lasts, the node keeps the box, unless its disk is full of others that are followed too. It
+    /// allows 500 of them for each connection.
+    pub async fn follow(&mut self, address: &ContractInstanceId) -> Result<(), String> {
+        self.get(address, true).await
+    }
+
+    pub async fn unfollow(&mut self, address: &ContractInstanceId) -> Result<(), String> {
+        self.send(ContractRequest::Unsubscribe { key: *address })
+            .await
+    }
+
+    async fn get(&mut self, address: &ContractInstanceId, subscribe: bool) -> Result<(), String> {
         self.send(ContractRequest::Get {
             key: *address,
             return_contract_code: false,
-            subscribe: false,
+            subscribe,
             blocking_subscribe: false,
         })
         .await
@@ -151,6 +174,10 @@ impl Node {
                 ContractResponse::GetResponse { key, state, .. } => {
                     return Ok((*key.id(), Some(state.to_vec())))
                 }
+                ContractResponse::UpdateNotification {
+                    key,
+                    update: UpdateData::State(state),
+                } => return Ok((*key.id(), Some(state.into_bytes()))),
                 ContractResponse::NotFound { instance_id } => return Ok((instance_id, None)),
                 _ => {}
             }

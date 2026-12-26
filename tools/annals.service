@@ -1,0 +1,19 @@
+# Runs annals beside a Freenet node that is a system service. To install:
+#   the program goes to /usr/local/bin/annals, the settings of the board to /etc/annals/board.json,
+#   and this file to /etc/systemd/system/. Then: systemctl enable --now annals
+[Unit]
+Description=Keeps a whole freechan board on this Freenet node
+After=freenet.service
+
+[Service]
+ExecStart=/usr/local/bin/annals 127.0.0.1:7509 /etc/annals/board.json
+Restart=always
+RestartSec=10
+# An account of its own, which exists only while this runs.
+DynamicUser=yes
+ProtectHome=yes
+PrivateDevices=yes
+MemoryMax=1G
+
+[Install]
+WantedBy=multi-user.target

@@ -174,6 +174,42 @@ is a law of nature. Whoever adds or changes one does so here too. An empty reaso
 | Lines before a post is folded | 40 | `LINES` | |
 | Characters of a post's ID | 8 shown, 16 in links and in `>>` of the reply button | | a post whose ID starts with the same 8 can be made in under an hour |
 
+**In `annals`.** These can change at any time.
+
+| What | Number | Name | Why |
+| --- | --- | --- | --- |
+| Questions open at the same time | 32 | `OPEN` | Freenet searches 60 s for a missing box, and that must not hold up the others |
+| Boxes for each connection | 400 | `BOXES_PER_CONNECTION` | Freenet allows 500 |
+| Asking again for lists, threads and profiles that were not there | every 5 minutes | `RETRY` | the node may have had no connection yet |
+| Asking again for everything | each hour | `RETRIES_IN_A_ROUND` | a busy node drops news |
+| Starting from nothing | each day | `LIFE` | forgets the files of banned members and of hidden posts |
+| Largest box of a file | 4 MiB and 64 KiB | `MAX_BOX` | more than any allowed file takes |
+| Wait for one answer | 120 s | `PATIENCE` | |
+
+## Keeping the board
+
+A Freenet node keeps a box up to date only while somebody follows it through that node. It keeps
+one that nobody follows only while it has room to spare, and gives up followed ones last. So a
+thread that nobody reads can vanish when its members switch off their computers, and a node that is
+merely switched on does not help: of 14 nodes on a private network with few connections, seven had
+none of ten new threads (tested).
+
+`tools/src/bin/annals.rs` runs beside an always-on node and follows every box of the board: the
+lists, and from them each thread, profile and attached file. In the same test, its node had all ten,
+with their replies and files. It needs no keys and only the settings of the board, so it is no
+central server: anyone can run one, and the board goes on without it. `tools/annals.service` starts
+it on Linux.
+
+- It does not follow the files of hidden posts and banned members. Those that it followed before,
+  it forgets within a day. Freenet then throws them away when it needs the room, not at once.
+- A member can attach the address of anything on Freenet. `annals` lets go of what is larger than a
+  file may be, but it does not limit their number. So watch the number of files in its log, and ban
+  who floods it.
+- One node keeps about 2,000 followed boxes up to date (read in the source of Freenet 1.0.0). More
+  than that still stay on the node, but news may come late.
+- Freenet gives all boxes together 5 GB at most, and at most half of the disk. A node for a large
+  board needs `--max-hosting-disk`.
+
 ## The archive
 
 The front page and the tag pages hold only the newest notes, so an old thread falls off them,
