@@ -1,12 +1,10 @@
 //! Holds one thread: its first post, replies, votes, the posts of other threads that quote it,
 //! bans, hidden posts, and whether it is closed.
 
-use freechan_common::{authorities, contract_of, v2::*, IssuerCert};
+use freechan_common::{contract_of, v2::*, Admin, Id};
 use freenet_stdlib::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-
-type Id = [u8; 32];
 
 /// Posts in a thread, the first included.
 pub const MAX_POSTS: usize = 500;
@@ -17,8 +15,7 @@ pub const MAX_QUOTES_PER_AUTHOR: usize = 32;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct ThreadShardParams {
-    pub admin_pubkey: [u8; 32],
-    pub genesis_issuer_cert: IssuerCert,
+    pub admin_pubkey: Id,
     /// The ID of the first post, which fixes that post for good.
     pub thread_id: Id,
     pub board_tag: String,
@@ -34,7 +31,7 @@ pub struct ThreadShardState {
     /// Hidden posts stay, and clients do not show them.
     pub moderation: Moderation,
     /// By voter and post.
-    pub votes: BTreeMap<([u8; 32], Id), VoteRecord>,
+    pub votes: BTreeMap<(Id, Id), VoteRecord>,
     pub closed: Option<CloseRecord>,
 }
 
@@ -68,27 +65,28 @@ impl Contents for ThreadShardState {
     }
 
     fn check(&self, settings: &ThreadShardParams) -> Result<(), String> {
-        let (admin, issuer) = authorities(&settings.admin_pubkey, &settings.genesis_issuer_cert)?;
+        let admin = Admin::new(&settings.admin_pubkey);
         let here = settings.thread_id;
         if let Some(op) = &self.op {
             filed(op.is_op() && op.post_id() == here)?;
-            op.verify(&issuer)?;
+            op.verify(&admin)?;
         }
         for (id, reply) in &self.replies {
             filed(reply.body.thread_id == Some(here) && reply.post_id() == *id)?;
-            reply.verify(&issuer)?;
+            reply.verify(&admin)?;
         }
         for (id, note) in &self.quotes {
             // For its own posts, the thread knows better.
             filed(note.post_id() == *id && note.thread_id() != here)?;
-            note.verify(&issuer)?;
+            note.verify(&admin)?;
         }
         for ((voter, post), v) in &self.votes {
             filed(v.voter == *voter && v.target == VoteTarget::Post(*post))?;
-            v.verify(&issuer)?;
+            v.verify(&admin)?;
         }
         if let Some(c) = &self.closed {
-            c.verify(&admin, &here)?;
+            filed(c.thread_id == here)?;
+            admin.check(c)?;
         }
         self.moderation.check(&admin)
     }
@@ -102,18 +100,19 @@ impl Contents for ThreadShardState {
         for (id, note) in new.quotes {
             keep(&mut self.quotes, id, note, |_| ());
         }
-        for (key, v) in new.votes {
-            keep(&mut self.votes, key, v, VoteRecord::rank);
-        }
         self.moderation.add(new.moderation);
+        self.moderation.add_votes(&mut self.votes, new.votes);
     }
 
     fn settle(&mut self, _: &Self::Settings) {
         let known = &self.moderation;
-        self.replies.retain(|_, p| !known.is_banned(&p.body.author));
-        self.quotes
-            .retain(|id, n| !known.is_banned(&n.head.author) && !known.is_hidden(id));
-        self.votes.retain(|_, v| !known.is_banned(&v.voter));
+        self.replies
+            .retain(|_, p| !known.is_banned(&p.body.issuer, &p.body.author));
+        self.quotes.retain(|id, n| {
+            !known.is_banned(&n.head.issuer, &n.head.author) && !known.is_hidden(id)
+        });
+        self.votes
+            .retain(|_, v| !known.is_banned(&v.issuer, &v.voter));
         if let Some(c) = &self.closed {
             self.replies.retain(|id, _| c.kept.contains(id));
         }

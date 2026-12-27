@@ -1,16 +1,16 @@
 //! Votes. The contracts only store them; clients work out scores.
 
-use ed25519_dalek::{Signature, VerifyingKey};
+use crate::{Admin, Credential, Id, Sig};
 use serde::{Deserialize, Serialize};
 
-pub const VOTE_DOMAIN: &[u8] = b"freechan:vote:v2:";
+pub const VOTE_NAMESPACE: &str = "freechan-vote";
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum VoteTarget {
     /// Stored in the thread of the post.
-    Post([u8; 32]),
+    Post(Id),
     /// Stored in the profile of the author.
-    Author([u8; 32]),
+    Author(Id),
 }
 
 impl VoteTarget {
@@ -21,7 +21,7 @@ impl VoteTarget {
         }
     }
 
-    pub fn key(&self) -> &[u8; 32] {
+    pub fn key(&self) -> &Id {
         match self {
             VoteTarget::Post(k) | VoteTarget::Author(k) => k,
         }
@@ -30,33 +30,32 @@ impl VoteTarget {
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct VoteRecord {
-    pub voter: [u8; 32],
+    /// Who admitted the voter.
+    pub issuer: Id,
+    pub voter: Id,
     pub target: VoteTarget,
     pub approve: bool,
     /// Milliseconds, by the voter's own clock.
     pub ts: i64,
-    pub signature: Signature,
-    pub credential: crate::SkeletonKeyCredential,
+    pub signature: Sig,
+    pub credential: Credential,
 }
 
 impl VoteRecord {
+    /// What the voter signs, after the board.
     pub fn signing_bytes(&self) -> Vec<u8> {
-        let mut b = Vec::with_capacity(80);
-        b.extend_from_slice(VOTE_DOMAIN);
-        b.extend_from_slice(&self.voter);
+        let mut b = [&self.issuer[..], &self.voter[..]].concat();
         b.push(self.target.tag_byte());
-        b.extend_from_slice(self.target.key());
+        b.extend(&self.target.key()[..]);
         b.push(self.approve as u8);
-        b.extend_from_slice(&self.ts.to_le_bytes());
+        b.extend(self.ts.to_le_bytes());
         b
     }
 
-    pub fn verify(&self, issuer: &crate::Issuer) -> Result<(), String> {
-        let vk = VerifyingKey::from_bytes(&self.voter)
-            .map_err(|e| format!("bad vote voter key: {e}"))?;
-        vk.verify_strict(&self.signing_bytes(), &self.signature)
-            .map_err(|e| format!("invalid vote signature: {e}"))?;
-        issuer.check(&self.credential, &self.voter)
+    pub fn verify(&self, admin: &Admin) -> Result<(), String> {
+        let by = (&self.issuer, &self.voter);
+        let (body, signature) = (self.signing_bytes(), &self.signature);
+        admin.check_member(VOTE_NAMESPACE, by, &body, signature, &self.credential)
     }
 
     /// The newest vote of a member counts, by their own clock.

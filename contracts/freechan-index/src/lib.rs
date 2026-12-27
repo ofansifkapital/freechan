@@ -5,13 +5,11 @@
 //! The archive has a page for each period, with the first posts from that period, and a few
 //! replies to each.
 
-use freechan_common::{authorities, contract_of, v2::*, IssuerCert};
+use freechan_common::{contract_of, v2::*, Admin, Id};
 use freenet_stdlib::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
-
-type Id = [u8; 32];
 
 /// With the first posts that stay for their replies, a page can hold twice as many. More would
 /// be too slow to check: Freenet stops a contract after five seconds.
@@ -26,8 +24,7 @@ pub const REPLIES_IN_ARCHIVE: usize = 3;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct IndexParams {
-    pub admin_pubkey: [u8; 32],
-    pub genesis_issuer_cert: IssuerCert,
+    pub admin_pubkey: Id,
     pub board_tag: String,
     pub page: Page,
 }
@@ -72,7 +69,7 @@ impl Contents for IndexState {
     }
 
     fn check(&self, settings: &IndexParams) -> Result<(), String> {
-        let (admin, issuer) = authorities(&settings.admin_pubkey, &settings.genesis_issuer_cert)?;
+        let admin = Admin::new(&settings.admin_pubkey);
         for (id, note) in &self.notes {
             filed(note.post_id() == *id)?;
             filed(match &settings.page {
@@ -82,7 +79,7 @@ impl Contents for IndexState {
                     !note.is_op() || (*from..*until).contains(&note.head.timestamp)
                 }
             })?;
-            note.verify(&issuer)?;
+            note.verify(&admin)?;
         }
         if let Some(tags) = &self.tags {
             filed(settings.page == Page::Front)?;
@@ -111,7 +108,7 @@ impl Contents for IndexState {
             return self.settle_archive();
         }
         // A thread of a banned member stays only as long as others have replies in it.
-        let counted = |n: &&Note| !known.is_banned(&n.head.author);
+        let counted = |n: &&Note| !known.is_banned(&n.head.issuer, &n.head.author);
         let mut newest: BTreeMap<Id, &Note> = self.notes.iter().map(|(id, n)| (*id, n)).collect();
         newest.retain(|_, n| counted(n));
         let date = |n: &&Note| Reverse(n.head.timestamp);
@@ -131,14 +128,18 @@ impl IndexState {
                 .into_iter()
                 .partition(|(_, n)| n.is_op());
         let author = |n: &Note| threads[&n.thread_id()].head.author;
-        replies.retain(|_, n| n.head.author != author(n) && !known.is_banned(&n.head.author));
+        replies.retain(|_, n| {
+            n.head.author != author(n) && !known.is_banned(&n.head.issuer, &n.head.author)
+        });
         let date = |n: &Note| n.head.timestamp;
         let member = |n: &Note| (n.head.thread_id, n.head.author);
         keep_first(&mut replies, 1, member, date);
         keep_first(&mut replies, REPLIES_IN_ARCHIVE, |n| n.head.thread_id, date);
 
         let answered: BTreeSet<Id> = replies.values().map(Note::thread_id).collect();
-        threads.retain(|id, n| !known.is_banned(&n.head.author) || answered.contains(id));
+        threads.retain(|id, n| {
+            !known.is_banned(&n.head.issuer, &n.head.author) || answered.contains(id)
+        });
         let newest = |n: &Note| Reverse(n.head.timestamp);
         let limit = THREADS_IN_ARCHIVE_PER_MEMBER;
         keep_first(&mut threads, limit, |n| n.head.author, newest);

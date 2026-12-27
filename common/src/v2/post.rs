@@ -1,7 +1,6 @@
 //! A post, and its note: the signed post without its text.
 
-use crate::{Issuer, SkeletonKeyCredential};
-use ed25519_dalek::{Signature, VerifyingKey};
+use crate::{Admin, Credential, Id, Sig};
 use serde::{Deserialize, Serialize};
 
 /// In bytes.
@@ -18,22 +17,22 @@ pub const MAX_FILE_NAME: usize = 64;
 /// How much of the text a note holds, in bytes.
 const MAX_START: usize = 200;
 
-pub const POST_DOMAIN: &[u8] = b"freechan:post:v5:";
+pub const POST_NAMESPACE: &str = "freechan-post";
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct PostRef {
-    pub post_id: [u8; 32],
-    pub thread_id: [u8; 32],
+    pub post_id: Id,
+    pub thread_id: Id,
 }
 
 /// A file in a box of its own.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct File {
-    pub address: [u8; 32],
+    pub address: Id,
     /// Its name in the box, which is the end of the link to it.
     pub name: String,
     /// Hash of the file itself. Clients check it before showing the file.
-    pub hash: [u8; 32],
+    pub hash: Id,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -47,8 +46,10 @@ pub struct Attachment {
 pub struct SigningBodyV2 {
     /// The thread that a reply belongs to, so that nobody can copy it into another. The first
     /// post has none, because its own ID becomes the ID of the thread.
-    pub thread_id: Option<[u8; 32]>,
-    pub author: [u8; 32],
+    pub thread_id: Option<Id>,
+    /// Who admitted the author.
+    pub issuer: Id,
+    pub author: Id,
     /// Chosen by the author, and not unique.
     pub nickname: Option<String>,
     pub timestamp: i64,
@@ -63,8 +64,10 @@ pub struct SigningBodyV2 {
 /// The part of a post that its author signs. Everything but the text is in it, so it can prove
 /// without the text who wrote the post, when, in which thread, and which posts it quotes.
 pub struct Head {
-    pub thread_id: Option<[u8; 32]>,
-    pub author: [u8; 32],
+    pub thread_id: Option<Id>,
+    /// Who admitted the author.
+    pub issuer: Id,
+    pub author: Id,
     /// Chosen by the author, and not unique.
     pub nickname: Option<String>,
     pub timestamp: i64,
@@ -75,16 +78,16 @@ pub struct Head {
     /// The start of the text.
     pub start: String,
     /// Hash of the whole text.
-    pub text_hash: [u8; 32],
+    pub text_hash: Id,
 }
 
 impl Head {
-    /// Exactly these bytes are signed and hashed. Changing them breaks every existing post.
+    /// The author signs exactly these bytes, after the board, and their hash is the ID of the post.
+    /// Changing them breaks every existing post.
     pub fn signing_bytes(&self) -> Vec<u8> {
-        let mut b = POST_DOMAIN.to_vec();
+        let mut b = [&self.issuer[..], &self.author[..]].concat();
         b.push(self.thread_id.is_some() as u8);
         b.extend_from_slice(self.thread_id.as_ref().map_or(&[], |id| &id[..]));
-        b.extend_from_slice(&self.author);
         b.push(self.nickname.is_some() as u8);
         push_text(&mut b, self.nickname.as_deref().unwrap_or_default());
         b.extend_from_slice(&self.timestamp.to_le_bytes());
@@ -97,17 +100,17 @@ impl Head {
         let files = self.files();
         b.push(files.len() as u8);
         for file in files {
-            b.extend_from_slice(&file.address);
+            b.extend_from_slice(&file.address[..]);
             push_text(&mut b, &file.name);
-            b.extend_from_slice(&file.hash);
+            b.extend_from_slice(&file.hash[..]);
         }
         b.push(self.post_refs.len() as u8);
         for r in &self.post_refs {
-            b.extend_from_slice(&r.post_id);
-            b.extend_from_slice(&r.thread_id);
+            b.extend_from_slice(&r.post_id[..]);
+            b.extend_from_slice(&r.thread_id[..]);
         }
         push_text(&mut b, &self.start);
-        b.extend_from_slice(&self.text_hash);
+        b.extend_from_slice(&self.text_hash[..]);
         b
     }
 
@@ -178,6 +181,7 @@ impl SigningBodyV2 {
         let more = if start == self.content { "" } else { MORE };
         Head {
             thread_id: self.thread_id,
+            issuer: self.issuer,
             author: self.author,
             nickname: self.nickname.clone(),
             timestamp: self.timestamp,
@@ -186,7 +190,7 @@ impl SigningBodyV2 {
             attachment: self.attachment.clone(),
             post_refs: self.post_refs.clone(),
             start: format!("{start}{more}"),
-            text_hash: *blake3::hash(self.content.as_bytes()).as_bytes(),
+            text_hash: hash(self.content.as_bytes()),
         }
     }
 
@@ -198,8 +202,8 @@ impl SigningBodyV2 {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct PostV2 {
     pub body: SigningBodyV2,
-    pub signature: Signature,
-    pub credential: SkeletonKeyCredential,
+    pub signature: Sig,
+    pub credential: Credential,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -207,8 +211,8 @@ pub struct PostV2 {
 /// quotes.
 pub struct Note {
     pub head: Head,
-    pub signature: Signature,
-    pub credential: SkeletonKeyCredential,
+    pub signature: Sig,
+    pub credential: Credential,
 }
 
 impl PostV2 {
@@ -220,16 +224,16 @@ impl PostV2 {
         }
     }
 
-    pub fn post_id(&self) -> [u8; 32] {
+    pub fn post_id(&self) -> Id {
         post_id(&self.body.head())
     }
 
     /// Checks everything but the place of the post.
-    pub fn verify(&self, issuer: &Issuer) -> Result<(), String> {
+    pub fn verify(&self, admin: &Admin) -> Result<(), String> {
         if self.body.content.is_empty() || self.body.content.len() > MAX_POST_TEXT {
             return Err(format!("a post needs 1 to {MAX_POST_TEXT} bytes of text"));
         }
-        self.note().verify(issuer)
+        self.note().verify(admin)
     }
 
     pub fn is_op(&self) -> bool {
@@ -238,12 +242,12 @@ impl PostV2 {
 }
 
 impl Note {
-    pub fn post_id(&self) -> [u8; 32] {
+    pub fn post_id(&self) -> Id {
         post_id(&self.head)
     }
 
     /// A thread has the ID of its first post.
-    pub fn thread_id(&self) -> [u8; 32] {
+    pub fn thread_id(&self) -> Id {
         self.head.thread_id.unwrap_or_else(|| self.post_id())
     }
 
@@ -252,19 +256,20 @@ impl Note {
     }
 
     /// Checks that a member wrote this post, and that it keeps to the limits.
-    pub fn verify(&self, issuer: &Issuer) -> Result<(), String> {
+    pub fn verify(&self, admin: &Admin) -> Result<(), String> {
         self.head.check()?;
-        let author = VerifyingKey::from_bytes(&self.head.author)
-            .map_err(|e| format!("bad author key: {e}"))?;
-        author
-            .verify_strict(&self.head.signing_bytes(), &self.signature)
-            .map_err(|e| format!("invalid signature: {e}"))?;
-        issuer.check(&self.credential, &self.head.author)
+        let by = (&self.head.issuer, &self.head.author);
+        let (body, signature) = (self.head.signing_bytes(), &self.signature);
+        admin.check_member(POST_NAMESPACE, by, &body, signature, &self.credential)
     }
 }
 
-fn post_id(head: &Head) -> [u8; 32] {
-    *blake3::hash(&head.signing_bytes()).as_bytes()
+fn post_id(head: &Head) -> Id {
+    hash(&head.signing_bytes())
+}
+
+fn hash(bytes: &[u8]) -> Id {
+    Id::new(blake3::hash(bytes).into())
 }
 
 /// With its length, so that text cannot move from one field to the next.
@@ -280,13 +285,14 @@ mod tests {
     #[test]
     fn a_post_may_reach_each_limit_and_not_pass_it() {
         let reference = PostRef {
-            post_id: [0; 32],
-            thread_id: [0; 32],
+            post_id: Id::default(),
+            thread_id: Id::default(),
         };
         let head = |title, tags, tag_len, refs| {
             SigningBodyV2 {
                 thread_id: None,
-                author: [0; 32],
+                issuer: Id::default(),
+                author: Id::default(),
                 nickname: None,
                 timestamp: 0,
                 content: "x".repeat(MAX_POST_TEXT),
@@ -345,9 +351,9 @@ mod tests {
             ("a%2fb", false),
         ] {
             let file = |name: &str| File {
-                address: [1; 32],
+                address: Id::new([1; 32]),
                 name: name.into(),
-                hash: [2; 32],
+                hash: Id::new([2; 32]),
             };
             let mut with = head(1, 1, 1, 0);
             with.attachment = Some(Attachment {
@@ -366,7 +372,7 @@ mod tests {
         assert!(!valid(long));
 
         let mut reply = head(1, 1, 1, 0);
-        reply.thread_id = Some([1; 32]);
+        reply.thread_id = Some(Id::new([1; 32]));
         assert!(!valid(reply.clone()));
         reply.title = None;
         assert!(!valid(reply.clone()));
@@ -379,8 +385,9 @@ mod tests {
     #[test]
     fn a_note_holds_the_start_of_the_text() {
         let mut body = SigningBodyV2 {
-            thread_id: Some([1; 32]),
-            author: [0; 32],
+            thread_id: Some(Id::new([1; 32])),
+            issuer: Id::default(),
+            author: Id::default(),
             nickname: None,
             timestamp: 0,
             content: "\u{e7}".repeat(100),
