@@ -110,14 +110,16 @@ freechan-admin certify ~/board "ssh-ed25519 AAAA..."   for a key that they made
 freechan-admin members ~/board 10                      whole SkeletonKeys, in ~/board/skeletonkeys
 ```
 
-Qubes asks once for each member. `certify` prints a certificate. The member puts it below their secret key, and that text is their
-SkeletonKey:
+Qubes asks once for each member. `certify` prints a certificate in a frame, with the member's name. The
+member puts all of it below their secret key, and that text is their SkeletonKey:
 
 ```
 -----BEGIN OPENSSH PRIVATE KEY-----
 ...
 -----END OPENSSH PRIVATE KEY-----
-ssh-ed25519-cert-v01@openssh.com AAAA... freechan
+-----BEGIN SKELETONKEY CERTIFICATE-----
+ssh-ed25519-cert-v01@openssh.com AAAA... zhoosughzuul.c6de3d
+-----END SKELETONKEY CERTIFICATE-----
 ```
 
 The secret key must have no passphrase, or the webUI cannot read it. With `members`, delete each file once

@@ -29,9 +29,17 @@ fn read(text: &str) -> Result<Member, String> {
     Member::read(text, &board())
 }
 
+const FRAME: &str = "-----BEGIN SKELETONKEY CERTIFICATE-----\n";
+
 #[test]
 fn an_exported_key_can_be_imported() {
     let text = member(9).export();
+    let end = format!(
+        " {}\n-----END SKELETONKEY CERTIFICATE-----\n",
+        name(&member(9).id())
+    );
+    assert!(text.starts_with("-----BEGIN OPENSSH PRIVATE KEY-----\n"));
+    assert!(text.contains(FRAME) && text.ends_with(&end));
     let good = |text: &str| read(text).is_ok_and(|m| m == member(9));
     assert!(good(&text));
     let mailed = text.replace('\n', "  \r\n\r\n");
@@ -91,11 +99,11 @@ fn a_wrong_key_is_refused_with_a_reason() {
     assert!(error("").contains("not a complete"));
     assert!(error(&text[..200]).contains("not a complete"));
     assert!(error(OPENSSH).contains("for another board"));
-    let (key, certificate) = text.split_at(text.find("ssh-ed25519-cert").unwrap());
+    let (key, certificate) = text.split_at(text.find(FRAME).unwrap());
     assert!(error(key).contains("certificate is missing"));
     // OpenSSH does not read a certificate above the key either.
     assert!(error(&format!("{certificate}{key}")).contains("certificate is missing"));
-    assert!(error(&text[..text.len() - 20]).contains("damaged"));
+    assert!(error(&text[..key.len() + 200]).contains("damaged"));
     assert!(error(&text.replace("b3BlbnNz", "b3BlbnNx")).contains("secret part"));
     assert!(error(&format!("{LOCKED}{certificate}")).contains("passphrase"));
     // The secret of one member with the certificate of another.

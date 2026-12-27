@@ -1,7 +1,7 @@
 //! A member's SkeletonKey: their secret key as OpenSSH writes it, and below it the certificate
 //! that they got from an issuer. As a text, it is what "Export ID" gives and "Import ID" takes.
 
-use crate::{Board, Id};
+use crate::{name, Board, Id};
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use ed25519_dalek::{Signer, SigningKey};
 use freechan_common::v2::{PostV2, SigningBodyV2, POST_NAMESPACE};
@@ -118,10 +118,13 @@ fn read_secret(text: &str) -> Result<SigningKey, String> {
     Ok(SigningKey::from_bytes(&pair.private.to_bytes()))
 }
 
-/// A certificate as `ssh-keygen` writes it, on one line.
+/// The lower part of a SkeletonKey: the certificate as `ssh-keygen` writes it, on one line, in a
+/// frame of our own. OpenSSH allows one below a secret key, but not above it.
 pub fn certificate_text(certificate: &Certificate, issuer: &Id, member: &Id) -> String {
-    let bytes = certificate.to_bytes(issuer, member);
-    format!("{CERTIFICATE} {} freechan\n", B64.encode(bytes))
+    const TITLE: &str = "SKELETONKEY CERTIFICATE-----";
+    let bytes = B64.encode(certificate.to_bytes(issuer, member));
+    let name = name(member);
+    format!("-----BEGIN {TITLE}\n{CERTIFICATE} {bytes} {name}\n-----END {TITLE}\n")
 }
 
 /// Finds a certificate in a text, with its issuer and its member. It checks no signature.

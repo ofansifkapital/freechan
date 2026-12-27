@@ -149,7 +149,8 @@ fn openssh_reads_our_certificates_and_skeletonkeys() {
     let approval = approved(&key(1)).approval;
     let member = admit(public(&admin()), &issuer, &approval, key(5), 1_798_329_600);
     let certificate = certificate_text(&member.credential.certificate, &issuer.key, &member.id());
-    vault.write("member-cert.pub", &certificate);
+    // As a file for OpenSSH, only the line in the frame.
+    vault.write("member-cert.pub", certificate.lines().nth(1).unwrap());
     let shown = vault.run("ssh-keygen", &["-L", "-f", "member-cert.pub"], "");
     for part in [
         "user certificate",
@@ -264,7 +265,7 @@ fn an_issuer_admits_members_and_keeps_the_list_of_them() {
     let certificate = certify(&one).unwrap();
     let board = freechan_client::Board::from_json(&board).unwrap();
     let secret = member(5).export();
-    let (secret, _) = secret.split_at(secret.find("ssh-ed25519-cert").unwrap());
+    let (secret, _) = secret.split_at(secret.find("-----BEGIN SKELETONKEY").unwrap());
     let whole = format!("{secret}{certificate}");
     let read = freechan_client::Member::read(&whole, &board);
     assert_eq!(read.map(|read| read.id()), Ok(public(&key(5))));

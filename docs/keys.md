@@ -116,7 +116,19 @@ To check a post with OpenSSH alone, knowing only the issuer, the signature must 
 ## The SkeletonKey
 
 The member's secret key, and the certificate for it. As files these are two, as OpenSSH wants them. For
-the webUI they are one text, to paste.
+the webUI they are one text, to paste:
+
+```
+-----BEGIN OPENSSH PRIVATE KEY-----
+...
+-----END OPENSSH PRIVATE KEY-----
+-----BEGIN SKELETONKEY CERTIFICATE-----
+ssh-ed25519-cert-v01@openssh.com AAAA... zhoosughzuul.c6de3d
+-----END SKELETONKEY CERTIFICATE-----
+```
+
+`ssh-keygen` and `ssh-add` accept the whole text as a secret key, because the frame of our own is below it. Above
+it, they would refuse the file. A `-cert.pub` file for OpenSSH has only the line inside the frame.
 
 A new member needs the issuer once:
 

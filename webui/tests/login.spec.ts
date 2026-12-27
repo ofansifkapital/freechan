@@ -108,7 +108,7 @@ test("a wrong key does not log in, and says why", async ({ app }) => {
   await box(app).fill(key.replace(lines[3], [...lines[3]].reverse().join("")));
   await button(app, "Import").click();
   await expect(app.getByRole("alert")).toContainText("The secret part of this SkeletonKey is damaged");
-  await box(app).fill(key.slice(0, key.indexOf("ssh-ed25519-cert")));
+  await box(app).fill(key.slice(0, key.indexOf("-----BEGIN SKELETONKEY CERTIFICATE")));
   await button(app, "Import").click();
   await expect(app.getByRole("alert")).toContainText("The certificate is missing");
   await expect(app.locator(".login .author")).toHaveCount(0);
