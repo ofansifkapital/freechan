@@ -1,0 +1,51 @@
+# Staying logged in: what to choose
+
+Written on 28 December 2026 for the session on this. Nothing here is decided or built. When it is, the result goes
+into `docs/keys.md`, and this file goes.
+
+Today a member's SkeletonKey is only in the memory of the browser tab. Loading the page again logs them out. Freenet
+can run a small program of ours in the member's own node, a **delegate**. It would keep the key and sign for the page.
+
+## What is known
+
+A throwaway delegate was tried in a real browser, on a private node with Freenet 1.0.0. Tested there:
+
+- The key stays when the page loads again, and when the node restarts. Signing takes 9 ms.
+- **No contract and no post changes.** The delegate made the same 64 bytes of signature as our code of today. So this
+  can come after the launch without a move.
+- It answers only our webUI. Another page on the same node, and a node on another computer, were refused.
+- **It does not protect against programs on the member's own computer.** Such a program can load our page, take the
+  token out of it, and then sign as the member, or get the key within a second. Freenet's own source says so too.
+- The login belongs to the node, not to the browser. Everyone who uses that computer writes as this member.
+- The key is encrypted on the disk, but what opens it lies beside it, unless the member sets their system up otherwise. A copy
+  of Freenet's data was enough to be logged in as the member.
+- Freenet can show a question of ours above the page, which the page can neither cover nor answer. It says no by itself after 60 s,
+  and until then the delegate does nothing else.
+- A changed delegate starts empty, and the old one still has the key. River and Ghost Keys let the page carry it over.
+- It can also keep unsent posts, and the choice "Live: off".
+
+Read in the source, not tested: if a member uses somebody else's node through a tunnel, the owner of that node could take the
+key. Without a delegate, the key never leaves the tab.
+
+Better than today in one way: a false webUI, published with a stolen page key, can take the key of everyone who logs in now.
+With a delegate it could still sign while it is open, but to get a stored key it would have to ask the member.
+
+Not tested: Firefox and Safari, an ordinary website that tries to connect, and carrying a key from an old delegate
+to a new one from start to end.
+
+## Choices
+
+1. **When?** Before the trial, between the trial and the launch, or never. Recommended: between them. The trial need not wait, and
+   at the launch everyone imports a key anyway.
+2. **For everyone, or on request?** Recommended: a box to tick, "Stay logged in on this computer", empty at first, with one
+   sentence that says that everyone who uses this computer can then write as you. Without it, all is as today.
+3. **One member for each node, or several?** Recommended: one. Several need a list, and it is easy to post under the wrong
+   name.
+4. **When does Freenet's question appear?** Only before "Export ID", or before each post and vote too. Recommended: only before
+   an export. If it comes too often, people say yes without reading.
+5. **When the delegate must change**, is the key carried over silently, or with one question? Silently means that the delegate
+   gives the key to our webUI unasked, so whoever steals the page key could collect all keys. Recommended: one
+   question, and a delegate so small that it hardly ever changes.
+
+The work is about one session: a delegate of 150 to 200 lines, signing in `client/` that waits for an answer, and login,
+logout and export in the webUI. "Log out" must remove the key, because Freenet keeps old versions of what is overwritten.
