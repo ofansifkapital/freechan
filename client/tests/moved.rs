@@ -180,6 +180,14 @@ fn the_page_shows_what_has_arrived_from_any_of_the_boxes() {
     page.answer(&boxes[1], Some(thread(&[&a, &b])));
     assert_eq!(texts(&page), some("a b", Some("a b")));
     assert!(page.is_complete());
+    // Asked once more, it is sent once more, and not for each answer.
+    page.ask_again();
+    page.answer(&boxes[1], Some(thread(&[&a, &b])));
+    page.answer(&boxes[2], Some(thread(&[&a])));
+    assert!(!page.is_complete());
+    assert_eq!(texts(&page), some("a b", None));
+    page.answer(&boxes[0], None);
+    assert_eq!(texts(&page), some("a b", Some("a b")));
     page.answer(&boxes[0], Some(thread(&[&a, &b, &c])));
     assert_eq!(texts(&page), some("a b c", None));
 

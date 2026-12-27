@@ -61,6 +61,10 @@ struct Annals {
     boxes: HashMap<ContractInstanceId, Followed>,
     /// To ask for.
     waiting: VecDeque<ContractInstanceId>,
+    /// Files wait in a line of their own. Members can attach any number that do not exist, and after
+    /// a move many threads can be missing. Neither may hold up the other.
+    files: VecDeque<ContractInstanceId>,
+    file_next: bool,
 }
 
 impl Annals {
@@ -69,6 +73,8 @@ impl Annals {
             boards: [board.clone()].into_iter().chain(board.before()).collect(),
             boxes: HashMap::new(),
             waiting: VecDeque::new(),
+            files: VecDeque::new(),
+            file_next: false,
         }
     }
 
@@ -94,9 +100,8 @@ impl Annals {
             found: false,
         };
         self.boxes.insert(address, new);
-        // Files come last, because members can attach any number that do not exist.
         match kind {
-            Kind::File => self.waiting.push_back(address),
+            Kind::File => self.files.push_back(address),
             _ => self.waiting.push_front(address),
         }
     }
@@ -104,14 +109,13 @@ impl Annals {
     fn ask_again(&mut self, all: bool) {
         if all {
             self.waiting.clear();
+            self.files.clear();
         }
         for (address, b) in &self.boxes {
             match b.kind {
-                Kind::File if all && !b.found => self.waiting.push_back(*address),
+                Kind::File if all && !b.found => self.files.push_back(*address),
                 Kind::File => {}
                 _ if all => self.waiting.push_front(*address),
-                // After a move, the new boxes of many threads can be missing for long. In between,
-                // files must get their turn.
                 _ if !b.found && !self.waiting.contains(address) => {
                     self.waiting.push_back(*address)
                 }
@@ -126,6 +130,16 @@ impl Annals {
                 self.add(Kind::List, of, list);
             }
         }
+    }
+
+    /// Takes from both lines in turn.
+    fn next(&mut self) -> Option<ContractInstanceId> {
+        self.file_next = !self.file_next;
+        let (first, second) = match self.file_next {
+            true => (&mut self.files, &mut self.waiting),
+            false => (&mut self.waiting, &mut self.files),
+        };
+        first.pop_front().or_else(|| second.pop_front())
     }
 
     /// Finds the boxes that this one leads to.
@@ -239,7 +253,7 @@ async fn follow(server: &str, board: &Board) -> Result<Infallible, String> {
             eprintln!("no answer about {} boxes", late.len());
         }
         while open.len() < OPEN {
-            let Some(address) = annals.waiting.pop_front() else {
+            let Some(address) = annals.next() else {
                 break;
             };
             let connection = annals.boxes[&address].connection;
@@ -369,8 +383,8 @@ mod tests {
             .learn(ContractInstanceId::new([10; 32]), Some(&[]))
             .unwrap();
         annals.ask_again(true);
-        assert!(!annals.waiting.contains(&ContractInstanceId::new([10; 32])));
-        assert!(annals.waiting.contains(&ContractInstanceId::new([11; 32])));
+        assert!(!annals.files.contains(&ContractInstanceId::new([10; 32])));
+        assert!(annals.files.contains(&ContractInstanceId::new([11; 32])));
     }
 
     #[test]
@@ -435,29 +449,25 @@ mod tests {
         for n in 0..100 {
             annals.add_address(Kind::File, 0, file(n));
         }
-        let place = ThreadBox(Id::new([7; 32]));
-        let thread = *board.thread(place.0).id();
-        annals.add(Kind::Thread, 0, &place);
-        assert_eq!(annals.waiting.front(), Some(&thread));
-
+        let threads: Vec<_> = (0..100).map(|n| ThreadBox(Id::new([n; 32]))).collect();
+        for place in &threads {
+            annals.add(Kind::Thread, 0, place);
+        }
+        let thread = *board.thread(threads[0].0).id();
+        // Each hour all of them are asked for again.
+        for _ in 0..3 {
+            annals.ask_again(true);
+            let taken: Vec<_> = (0..100).filter_map(|_| annals.next()).collect();
+            let files = taken.iter().filter(|a| annals.boxes[*a].kind == Kind::File);
+            assert_eq!(files.count(), 50);
+        }
+        // In between, only the threads.
+        annals.files.clear();
         annals.waiting.clear();
         annals.ask_again(false);
-        assert!(annals.waiting.contains(&thread));
-        assert!(!annals.waiting.contains(&file(1)));
-        // And missing threads do not hold up files.
-        annals.waiting = [file(1)].into();
-        annals.ask_again(false);
-        let place = |of| annals.waiting.iter().position(|a| *a == of).unwrap();
-        assert!(place(file(1)) < place(thread));
-        annals.ask_again(true);
-        let place = annals.waiting.iter().position(|a| *a == thread);
-        assert!(
-            place
-                < annals
-                    .waiting
-                    .iter()
-                    .position(|a| annals.boxes[a].kind == Kind::File)
-        );
+        assert!(annals.waiting.contains(&thread) && annals.files.is_empty());
+        // When one line is empty, the other goes on.
+        assert!(annals.next().is_some() && annals.next().is_some());
 
         let large = vec![0; MAX_BOX + 1];
         assert!(annals.is_too_large(&file(1), Some(&large)));

@@ -128,11 +128,6 @@ async fn read_until_lost(
         if let Some(Want::Page(page)) = &want {
             *route = Some(page.clone());
         }
-        let front = &pages.lists[&List::Front];
-        let absent = front.is_complete() && !front.is_there();
-        if absent && matches!(want, Some(Want::Page(_) | Want::Again)) {
-            pages.ask_list(&mut node, List::Front, false).await?;
-        }
         match want.take() {
             Some(Want::Page(_) | Want::Again) => pages.visit(&mut node, route.as_ref()).await?,
             Some(Want::Post(post)) => {
@@ -203,6 +198,11 @@ impl Pages<'_> {
             node.unfollow(&last).await?;
         }
         self.followed = open;
+        let front = &self.lists[&List::Front];
+        let on_front = matches!(page, Some(Route::List { list, .. }) if *list == List::Front);
+        if !on_front && front.is_complete() && !front.is_there() {
+            self.ask_list(node, List::Front, false).await?;
+        }
         match page {
             Some(Route::List { list, .. }) => self.ask_list(node, list.clone(), live).await,
             Some(Route::Thread { thread, .. }) => self.ask_thread(node, *thread, live).await,
@@ -213,6 +213,7 @@ impl Pages<'_> {
     async fn ask_list(&mut self, node: &mut Node, list: List, live: bool) -> Result<(), String> {
         let new = || Gathered::new(self.board, list.clone());
         let boxes = self.lists.entry(list.clone()).or_insert_with(new);
+        boxes.ask_again();
         for address in boxes.addresses() {
             self.asked.insert(address, Asked::List(list.clone()));
         }
@@ -228,6 +229,7 @@ impl Pages<'_> {
         drop(threads);
         let new = || Gathered::new(self.board, ThreadBox(thread));
         let boxes = self.threads.entry(thread).or_insert_with(new);
+        boxes.ask_again();
         for address in boxes.addresses() {
             self.asked.insert(address, Asked::Thread(thread));
         }

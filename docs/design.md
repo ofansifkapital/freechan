@@ -282,7 +282,8 @@ River. `client/src/moved.rs` does it for every client:
   contract. What the new box lacks is shown at once, and sent to it. So a reply that somebody still wrote to the
   old box comes along too, whenever that is.
 - No key is needed for this, because the new contract checks every signature. A post that the new rules
-  refuse is left out and does not hold up the others.
+  refuse is left out and does not hold up the others. It stays in the old box, where no page shows it.
+- A new field in a box needs `#[serde(default)]`, or the new contract cannot read the old boxes.
 - The bans of the front page go along. Nothing is sent before the new front page is there and has them, or the posts of somebody who was
   banned after the move would come back.
 - A thread that nobody opens stays in its old box. `freechan-annals` follows the old boxes too, so it is not lost.
@@ -301,7 +302,9 @@ long they may keep a file, and they could mix an old program with a new page for
 in the headers that a node sends).
 
 Tested on a private network with contracts that differ but have the same rules: up to seven moves of a board
-of 90 threads. The first visitor's browser needs a quarter of a second for each older front page.
+of 90 threads. The first visitor's browser needs a quarter of a second for each older front page. Also one move of 30 threads
+to rules that really differ: a new field, and 2 replies for each member in a thread. What was too much was left out,
+all else came along, and later visits sent nothing.
 
 ## Attachments
 

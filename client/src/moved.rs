@@ -290,6 +290,13 @@ impl<P: Place> Gathered<P> {
         self.boxes.iter().map(|(address, _)| *address)
     }
 
+    /// For when the boxes are asked for once more. A new box that was missing may be there now.
+    pub fn ask_again(&mut self) {
+        if let Some((_, answer @ Answer::Missing)) = self.boxes.first_mut() {
+            *answer = Answer::Waiting;
+        }
+    }
+
     /// Notes what a box holds. `None` if Freenet cannot find it.
     pub fn answer(&mut self, from: &ContractInstanceId, held: Option<P::Held>) {
         for (_, answer) in self.boxes.iter_mut().filter(|(a, _)| a == from) {
