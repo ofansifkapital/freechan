@@ -43,7 +43,9 @@ qubes.SshAgent +freechan_issuer <online qube> <vault> ask default_target=<vault>
 qubes.SshAgent +freechan_page   <online qube> <vault> ask default_target=<vault>
 ```
 
-Not tried yet with a real split-ssh, only with three agents on one computer.
+Tried on 27 December 2026 with a real split-ssh, on a private network: every action of `freechan-admin` but
+`send`, a no in the window of Qubes, and the theft of an issuer key, from the ban to a new issuer. The thief's
+member lost their post and could write no more, the others kept theirs, and the board kept its address.
 
 Qubes does not show what is being signed, so `freechan-admin` belongs on a computer that is used for
 nothing else. The admin accepts this risk. Three agents, and not one, so that a yes for a ban cannot be
@@ -195,6 +197,5 @@ users, and that would tell who a member is.
 
 ## Open
 
-- Not tried: a real split-ssh.
 - A full page where every one of the 4,000 notes has another author takes 3.0 s to check, against 1.3 s with
   few authors (measured). Votes have no limit yet, which is worse. Settle that with voting, before the launch.
