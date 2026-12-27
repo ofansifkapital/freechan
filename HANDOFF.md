@@ -1,12 +1,13 @@
 # Handoff
 
-Written on commit: eef6ad9
+Written on commit: 5b379a2
 Date: 27 December 2026
-Branch: claude/split-ssh-trial
+Branch: claude/handoff-tags
 
 Sessions 1 to 9 are done, and so is step 1 of the trial: the user tried `freechan-admin` with their real
-split-ssh on a private network, and it works. **Next: step 2 of "The trial" below**, and then the trial on the
-real Freenet, aim 29 December. The user must merge this branch first. It changes only documents.
+split-ssh on a private network, and it works. **Next: step 2 of "The trial" below, which begins with a small
+change to `freechan-admin tags`.** Then comes the trial on the real Freenet, aim 29 December. The user must merge
+this branch first. It changes only this file.
 
 What freechan is: `docs/what-freechan-is.md`. How we work: `AGENTS.md`. We finish it with the user, one topic
 per session, in the order below. First a trial board for friends with throwaway keys, then the launch with
@@ -64,8 +65,13 @@ for some fields of a vote it is the only test that notices.
 
 1. Done on 27 December. What was learned is in `docs/launch.md`. Each signature opens a connection of its own,
    so Qubes asks each time: `members 10` asks ten times.
-2. Settle with the user, one question at a time: the name, the short name (it can never change), the
-   tags, and how many SkeletonKeys. The motto is in the private notes.
+2. First change `freechan-admin tags`, as the user decided: it only adds the tags that are typed, and removing one
+   becomes a separate command. Today it takes the whole list, so a tag that is left out by mistake is removed.
+   This changes no contract and no address. Correct `docs/launch.md` too, and build `~/freechan-programs` again.
+
+   Then settle what is open, one question at a time: the name, and a few tags to start with. The user will never
+   remove a tag, so begin with few. The name can change later. Settled: the short name is `trial`, the motto is
+   in the private notes, and friends make their own keys, so SkeletonKeys are only for those who cannot.
 3. Publish the trial on the real Freenet with `docs/launch.md`, with the user there and saying yes.
    Look at it through another node, but not through the Raspberry Pi.
 4. The user installs `freechan-annals` on our VPS. The first lines of `tools/freechan-annals.service`
@@ -414,6 +420,8 @@ In the trial with split-ssh, 27 December:
 - The three keys stay separate. Deriving two from the admin key was looked at again and dropped: it needs a
   program of our own that reads the secret, and would let a thief of the admin key replace the webUI.
 - The long addresses of posts stay as they are.
+- `freechan-admin tags` shall only add. Tags are never removed in practice.
+- The short name of the board for friends is `trial`.
 - Commands for the user have full paths, and do not change `PATH`.
 
 In the session on keys, 27 December:
