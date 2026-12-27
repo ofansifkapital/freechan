@@ -53,11 +53,12 @@ Today's code differs from this document in the ways below. Whoever builds one of
 removes it from the list in the same branch. When the list is empty, this section goes
 too.
 
-- A ban is not complete. Threads, the front page, tag pages and profiles obey it, but each
-  only once it was delivered there. In other threads a banned member can still post and vote.
+- A ban is not complete. Members' webUIs bring it to every box that they write to. But in a thread that
+  starts after the ban, a banned member can still post until the ban arrives there, with a program that
+  does not bring it.
 - The website design allows posting. It has to become read-only, in plain HTML that works
   without JavaScript.
-- Keys are made in advance, secret part included. We want the member's own browser to make
-  the key and the shop only to stamp it, without seeing which key it stamps.
+- The webUI cannot make a key yet. A member who does not want the admin to see the secret part makes it
+  with `ssh-keygen`. We want the member's own browser to do that.
 - Votes are only counted. We want them to say something about quality, as on sofiechan,
   where votes from people whose posts are well rated count for more.

@@ -1,31 +1,24 @@
 # Starting a board, and running it
 
-Two computers take part. The **offline** one has the keys and never goes online. The **online** one
-has a Freenet node. On Qubes these are two qubes, and `qvm-copy` carries files between them. What
-arrives is in `~/QubesIncoming/<name of the other qube>/`.
+Two computers take part. The **vault** has the keys and never goes online. The **online** one has a
+Freenet node and `freechan-admin`, and is used for nothing else. On Qubes these are two qubes.
 
-- `freechan-keys` runs offline. It makes the keys, and signs requests.
-- `freechan-admin` runs online. It never sees a key. It writes requests, and sends what comes back.
-
-Each prints how to use it when started without anything.
+`freechan-admin` never sees a key of the board. For each signature it asks an `ssh-agent` in the vault,
+and Qubes asks you. `docs/keys.md` says why. Started without anything, it prints how to use it.
 
 ## The keys
 
-`freechan-keys new` makes a folder with these. Nobody can replace them, so keep a copy that is also
-offline.
+Nobody can replace them, so keep a copy that is also offline.
 
-| File | What someone with it can do |
+| Key | What someone with it can do |
 | --- | --- |
-| `admin.key` | set tags, hide, ban and close; name another issuer for a new board |
-| `issuer.key` | make any number of SkeletonKeys |
-| `page.key` | replace the webUI for everyone, also with one that steals SkeletonKeys |
-| `members/` | post as these members. Delete each file once you have handed it out |
-| `page.version` | nothing. It keeps count of the versions of the webUI |
-| `public.json` | nothing. This one goes to the online computer |
+| `admin` | set tags, hide, ban and close; approve issuers |
+| `issuer` | make any number of SkeletonKeys, until it is banned |
+| `page` | replace the webUI for everyone, also with one that steals SkeletonKeys |
 
 ## Starting a board
 
-Nothing before step 5 reaches Freenet, so until then every mistake can be undone.
+Nothing before step 6 reaches Freenet, so until then every mistake can be undone.
 
 1. **Online, build.** In a clone of `master` without changes:
 
@@ -39,56 +32,79 @@ Nothing before step 5 reaches Freenet, so until then every mistake can be undone
    every box would get another address. Stop and find out why.
 
    Before the real launch, build the programs and the webUI on a second computer too, and compare
-   them with `sha256sum`: the keys are only as safe as the program that makes them. The files are
-   the same on both (tested in two folders, not yet on two computers).
-2. **Offline, make the keys.** Copy `~/freechan-programs/freechan-keys` there, and then:
+   them with `sha256sum`. The files are the same on both (tested in two folders, not yet on two
+   computers).
+2. **In the vault, make the keys**, each with a passphrase of its own:
 
    ```
-   ./freechan-keys new ~/board-keys
+   mkdir --verbose ~/board-keys && cd ~/board-keys
+   for key in admin issuer page; do ssh-keygen -t ed25519 -C $key -f $key; done
    ```
 
-   It prints today's date, which becomes a part of every address, so check it. Keep a copy of the
-   folder. Copy only `~/board-keys/public.json` to the online computer.
+   Copy only the three `.pub` files to a folder on the online computer, here `~/board-keys`.
 3. **Online, write the settings.** The name and the motto can change later. The short name is part
    of every address, so it cannot.
 
    ```
-   ~/freechan-programs/freechan-admin start ~/board 127.0.0.1:7509 <public.json> contracts/built \
+   ~/freechan-programs/freechan-admin start ~/board 127.0.0.1:7509 ~/board-keys contracts/built \
        "<name>" "<motto>" <short name>
    ```
 
-4. **Online, build the webUI**: `tools/build.sh page ~/board`.
-5. **Send the tags.** This makes the front page. How a request travels is described below.
+4. **Connect the agents.** Each key has an agent of its own in the vault, and `freechan-admin` looks for
+   them at `~/board/admin.agent`, `~/board/issuer.agent` and `~/board/page.agent`. With split-ssh, make
+   these three links to its sockets, for example:
+
+   ```
+   ln --symbolic --verbose <socket of freechan_admin> ~/board/admin.agent
+   SSH_AUTH_SOCK=~/board/admin.agent ssh-add -l
+   ```
+
+   The second line must show one key: the one in `~/board/admin.pub`. (Tested with agents on one computer,
+   not yet with split-ssh.)
+5. **Approve the issuer, and build the webUI**, in this order, because the webUI contains the approval:
+
+   ```
+   ~/freechan-programs/freechan-admin approve ~/board ~/board/issuer.pub
+   tools/build.sh page ~/board
+   ```
+
+6. **Send the tags.** This makes the front page.
 
    ```
    ~/freechan-programs/freechan-admin tags ~/board <tag> <tag> ...
    ```
 
-6. **Send the webUI**, in the same way: `~/freechan-programs/freechan-admin page ~/board`. When it
-   is sent, its address is printed, and is also in `~/board/address`.
-7. **Look at it** through another node, on another computer.
-8. **Start `freechan-annals`** on the server that is always on. `tools/freechan-annals.service` says
+7. **Send the webUI**: `~/freechan-programs/freechan-admin page ~/board`. It prints the address, which is
+   also in `~/board/address`.
+8. **Look at it** through another node, on another computer.
+9. **Start `freechan-annals`** on the server that is always on. `tools/freechan-annals.service` says
    how. It needs `~/freechan-programs/freechan-annals` and `~/board/board.json`.
-9. **Offline, make SkeletonKeys**: `./freechan-keys members ~/board-keys 10`. Hand them out,
-   together with the address.
+10. **Let members in**, as below, and tell them the address.
 
-## A request
+Keep a copy of `~/board`. It has no secrets except in `skeletonkeys`, but nothing else knows whom you
+admitted (`issued`), which webUI was the last (`page.version`), and what you signed (`sent`).
 
-Everything that the admin does goes the same way:
+## Letting members in
 
-1. Online, `freechan-admin` shows what will happen and writes a file in `~/board/requests/`.
-2. Copy it to the offline computer, and run `./freechan-keys sign ~/board-keys <file>`. It shows the
-   request again, and has checked that every post in it is genuine. Read it, type `yes`, and copy
-   the `.signed` file back.
-3. Online, `freechan-admin send ~/board <file>` says what the file does, sends it to every box that
-   needs it, and reads each again. If it says "NOT FINISHED", send the same file again: that is
-   always safe.
+```
+freechan-admin certify ~/board "ssh-ed25519 AAAA..."   for a key that they made
+freechan-admin members ~/board 10                      whole SkeletonKeys, in ~/board/skeletonkeys
+```
 
-What the offline computer cannot know: whether the online one left something out of a list, for
-example a reply that a ban deletes, or one that should stay in a closed thread.
+`certify` prints a certificate. The member puts it below their secret key, and that text is their
+SkeletonKey:
 
-The offline computer cannot judge a webUI. It only shows its fingerprint, which must be the one that
-`freechan-admin page` showed.
+```
+-----BEGIN OPENSSH PRIVATE KEY-----
+...
+-----END OPENSSH PRIVATE KEY-----
+ssh-ed25519-cert-v01@openssh.com AAAA... freechan
+```
+
+The secret key must have no passphrase, or the webUI cannot read it. With `members`, delete each file once
+you have handed it out: whoever has it can post as that member.
+
+## Running it
 
 ```
 freechan-admin tags  ~/board <all tags>            the whole list, not only the new ones
@@ -98,15 +114,34 @@ freechan-admin close ~/board <link>
 freechan-admin page  ~/board                       after tools/build.sh page ~/board
 ```
 
+Each shows what will happen and asks. After your `yes` it has the agent sign, keeps the result in
+`~/board/sent`, sends it to every box that needs it, and reads each again. If it says "NOT FINISHED", it also
+prints the command to send the same again. That is always safe.
+
 A `<link>` is what the webUI shows in the address bar for a post or a thread. Put it in quotes.
 
 - **"not found"** is no failure. Anyone can put a thread in the lists that does not exist. But if it
   should exist, send the file again later. `freechan-admin` remembers every thread that it has heard
   of.
-- **A ban reaches the boxes that exist today.** In a thread that starts later the member can still
-  write, though no list shows it. So now and then, and after bringing back a tag that you had
-  removed, send all bans and hidden posts again: `freechan-admin send ~/board ~/board/sent/*`.
+- **A ban reaches the boxes that exist today.** Members' webUIs bring it to newer ones when they post
+  there. To be sure, and after bringing back a tag that you had removed, send all bans and hidden posts
+  again now and then: `freechan-admin send ~/board ~/board/sent/{ban,hide}-*`.
 - **"done"** means that your own node has the change. It passes it on to the others by itself. To be
   sure, look through another node.
-- **Closing** keeps the replies that the online computer sees at that moment. One that is still on
-  its way is lost.
+- **Closing** keeps the replies that this computer sees at that moment. One that is still on its way is
+  lost.
+
+## When the issuer key is stolen
+
+1. In the vault, make a new issuer key. Copy its `.pub` file over `~/board/issuer.pub`, and connect its
+   agent. Then approve it, and build and send the webUI, as in steps 4, 5 and 7.
+2. Find the list of those whom you really admitted. It is `~/board/issued/<start of the key>.pub`, one line
+   for each member. Compare it with a copy, in case the thief could reach it.
+3. Ban the old key. Everyone it admitted is out, except those in the list:
+
+   ```
+   freechan-admin ban-issuer ~/board <old issuer.pub> <the list> "<reason>"
+   ```
+
+If the list lacked someone, add their line and do step 3 again. The newest list counts, but posts that were
+deleted come back only when someone sends them again.
