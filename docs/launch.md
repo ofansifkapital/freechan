@@ -60,11 +60,14 @@ Nothing before step 6 reaches Freenet, so until then every mistake can be undone
        "<name>" "<motto>" <short name>
    ```
 
-4. **Connect the agents.** In the vault, add this to `/rw/config/rc.local`, and restart the vault:
+4. **Connect the agents.** If your vault does not start an agent for each folder by itself already, add this
+   to its `/rw/config/rc.local`, and restart it:
 
    ```
    for key in admin issuer page; do systemctl start split-ssh-agent@freechan_$key.service; done
    ```
+
+   Do not start them in two ways: one that started before its key was there stays empty.
 
    In dom0, add the three lines from `docs/keys.md` to the policy. In the online qube, write the name of the
    vault in `/rw/config/split-ssh-vault`, add this to `/rw/config/rc.local`, and restart that qube:
