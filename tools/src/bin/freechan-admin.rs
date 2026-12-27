@@ -27,7 +27,8 @@ const USAGE: &str = "usage:
   freechan-admin approve <folder> <issuer.pub>        lets an issuer admit members
   freechan-admin certify <folder> <public key>        admits a member, and prints the certificate
   freechan-admin members <folder> <number>            makes whole SkeletonKeys, to hand out
-  freechan-admin tags <folder> <tag>...               all tags of the board, not only the new ones
+  freechan-admin tags <folder> <tag>...               adds tags to those that the board has
+  freechan-admin remove-tag <folder> <tag>            removes one
   freechan-admin hide <folder> <link> <reason>        hides a post
   freechan-admin ban <folder> <link> <reason>         bans the author of a post
   freechan-admin ban-issuer <folder> <issuer.pub> <members to keep> <reason>
@@ -233,31 +234,75 @@ impl Folder {
         let threads = all.threads.iter().map(|(_, held)| &held.moderation);
         let bans = lists.chain(threads).filter_map(|held| held.bans.get(key));
         let mut newest = BTreeMap::new();
-        for ban in bans.cloned().chain(self.signed_bans()?) {
+        let signed = self.signed("ban-", |signed| match signed {
+            Signed::Ban(ban) => Some(ban),
+            _ => None,
+        })?;
+        for ban in bans.cloned().chain(signed) {
             keep(&mut newest, ban.key, ban, |b| b.timestamp);
         }
         Ok(newest.remove(key))
     }
 
-    fn signed_bans(&self) -> Result<Vec<BanRecord>, String> {
+    /// Freenet takes the list of tags only as a whole. If it does not find the present one, or gives
+    /// an old one, a list made from that would remove tags. So this looks at what was signed too.
+    fn newest_tags(&self, found: Option<TagList>) -> Result<Option<TagList>, String> {
+        let signed = self.signed("tags-", |signed| match signed {
+            Signed::Tags(list) => Some(list),
+            _ => None,
+        })?;
+        let mut newest = found;
+        for list in signed {
+            replace(&mut newest, Some(list), |list| list.timestamp);
+        }
+        Ok(newest)
+    }
+
+    /// Signs the changed list after the question, and sends it. `nothing` says why there is none.
+    async fn change_tags(
+        &self,
+        change: impl FnOnce(&mut BTreeSet<String>),
+        nothing: String,
+    ) -> Result<(), String> {
+        let front = self.front(&mut self.connect().await?).await?;
+        let found = front.and_then(|front| front.tags);
+        let newest = self.newest_tags(found.clone())?;
+        let mut tags = newest.iter().flat_map(|l| &l.tags).cloned().collect();
+        change(&mut tags);
+        if found == newest && newest.iter().flat_map(|l| &l.tags).eq(&tags) {
+            return Err(nothing);
+        }
+        ask(&words::tags(found.as_ref(), newest.is_some(), &tags))?;
+        let list = self.by_admin(TagList {
+            tags,
+            timestamp: later(newest.map(|list| list.timestamp), now()),
+            signature: UNSIGNED,
+        })?;
+        self.send_new("tags", Signed::Tags(list)).await
+    }
+
+    /// What was signed before, of the kind whose files start like this.
+    fn signed<T>(
+        &self,
+        kind: &str,
+        wanted: impl Fn(Signed) -> Option<T>,
+    ) -> Result<Vec<T>, String> {
         let folder = self.path.join("sent");
         if !folder.exists() {
             return Ok(vec![]);
         }
         let failed = |e: std::io::Error| format!("{}: {e}", folder.display());
-        let mut bans = vec![];
+        let mut all = vec![];
         for file in fs::read_dir(&folder).map_err(failed)? {
             let file = file.map_err(failed)?.path();
             let name = file.file_name().unwrap_or_default().to_string_lossy();
             // A file that ends in "new" was never finished.
-            if name.starts_with("ban-") && !name.ends_with(".new") {
-                match read(&bytes(&file)?) {
-                    Ok(Signed::Ban(ban)) => bans.push(ban),
-                    _ => return Err(format!("{}: this is not a ban", file.display())),
-                }
+            if name.starts_with(kind) && !name.ends_with(".new") {
+                let signed = read(&bytes(&file)?).ok().and_then(&wanted);
+                all.push(signed.ok_or(format!("{}: this file is damaged", file.display()))?);
             }
         }
-        Ok(bans)
+        Ok(all)
     }
 
     /// Signs a ban after the question, and sends it. Another may have been signed meanwhile.
@@ -762,16 +807,15 @@ async fn run() -> Result<(), String> {
                     "\"{wrong}\" is not allowed: a tag has 1 to {MAX_TAG_LEN} of a to z, 0 to 9 and -"
                 ));
             }
-            let old = folder.front(&mut folder.connect().await?).await?;
-            let old = old.and_then(|front| front.tags);
-            ask(&words::tags(old.as_ref(), &new))?;
-            let list = TagList {
-                tags: new,
-                timestamp: later(old.as_ref().map(|old| old.timestamp), now()),
-                signature: UNSIGNED,
-            };
-            let list = folder.by_admin(list)?;
-            folder.send_new("tags", Signed::Tags(list)).await
+            let nothing = "the board has these tags already".into();
+            folder.change_tags(|all| all.extend(new), nothing).await
+        }
+        ["remove-tag", folder, tag] => {
+            let nothing = format!("the board has no tag \"{tag}\"");
+            let folder = Folder::open(folder)?;
+            folder
+                .change_tags(|all| all.retain(|t| t != tag), nothing)
+                .await
         }
         ["hide", folder, link, reason] => {
             let folder = Folder::open(folder)?;
@@ -897,7 +941,7 @@ fn members(list: &str) -> Result<BTreeSet<Id>, String> {
 mod tests {
     use super::*;
     use freechan_client::Month;
-    use freechan_tools::{ban, ban_issuer, testing::*};
+    use freechan_tools::{ban, ban_issuer, tag_list, testing::*};
 
     #[test]
     fn a_ban_reaches_months_that_have_not_come_yet() {
@@ -962,11 +1006,35 @@ mod tests {
         assert_eq!(folder().lost(&all, &ban), (vec![lost], vec![unlisted]));
     }
 
+    fn folder_on_disk(name: &str) -> Folder {
+        let path = std::env::temp_dir().join(format!("freechan-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&path);
+        Folder { path, ..folder() }
+    }
+
+    #[test]
+    fn the_newest_list_of_tags_counts_wherever_it_is() {
+        let folder = folder_on_disk("tags");
+        let list = |day, tags: &[&str]| Some(tag_list(&admin(), day, tags));
+        let (old, new) = (list(1, &["books"]), list(2, &["books", "craft"]));
+        assert_eq!(folder.newest_tags(None), Ok(None));
+        assert_eq!(folder.newest_tags(old.clone()), Ok(old.clone()));
+        let sent = make(folder.path.join("sent")).unwrap();
+        let signed = pack(&Signed::Tags(new.clone().unwrap()));
+        write(&sent.join("tags-1"), signed).unwrap();
+        // Freenet does not find the list, gives an old one, and gives a newer one.
+        let newer = list(3, &["music"]);
+        assert_eq!(folder.newest_tags(None), Ok(new.clone()));
+        assert_eq!(folder.newest_tags(old), Ok(new));
+        assert_eq!(folder.newest_tags(newer.clone()), Ok(newer));
+        fs::write(sent.join("tags-2"), "damaged").unwrap();
+        assert!(folder.newest_tags(None).is_err());
+        fs::remove_dir_all(&folder.path).unwrap();
+    }
+
     #[test]
     fn the_newest_ban_of_a_key_counts_wherever_it_is() {
-        let path = std::env::temp_dir().join(format!("freechan-bans-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&path);
-        let folder = Folder { path, ..folder() };
+        let folder = folder_on_disk("bans");
         let stolen = public(&key(77));
         let [short, whole, other] = [
             (stolen, 5, vec![member(1).id()]),
