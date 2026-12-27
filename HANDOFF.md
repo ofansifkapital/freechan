@@ -1,6 +1,6 @@
 # Handoff
 
-Written on commit: b242463
+Written on commit: eef6ad9
 Date: 27 December 2026
 Branch: claude/split-ssh-trial
 
@@ -103,14 +103,12 @@ Outside this repository, on this computer:
 - `~/freechan-survey.md`, and its tests in `~/freechan-survey-work`: keep them until the faults are
   fixed. The cards (`t_...`) are the notes of Hermes, an earlier agent, in
   `watch/freenet-watch/kanban.db` there. Keep that file until the launch.
-- `~/freechan-trial-work`: the trial with split-ssh. `programs` has the new programs, and `net.sh` starts and
-  stops the two private nodes: `FREENET=~/freechan-trial-work/freenet sh net.sh start ~/freechan-trial-work/net`.
-  They use ports 7571 and 7572, like a test board. `notes-for-handoff.md` says what was tried, step by step.
-- `~/board` and `~/board-keys`: the private board of that trial, and the public halves of its throwaway keys.
-  Move `~/board` away before a new board is made there. The forwarders of these keys were started by hand, so
-  they are gone after a restart.
-- `~/freechan-programs`: programs with the old keys. Useless now, but the recipe starts the programs in this
-  folder: build them again with `tools/build.sh tools` first.
+- `~/board-keys`: the public halves of the three throwaway keys, for the trial with friends (the user's decision).
+  They have the names that `freechan-admin start` wants. The secret halves are in the user's vault. The forwarders of
+  these keys were started by hand, so they are gone after a restart: put them into `rc.local` then. Everything
+  else of the private trial was deleted.
+- `~/freechan-programs`: `freechan-admin` and `freechan-annals`, built on 27 December from the code of this branch.
+  `freechan-keys` there is old and useless.
 - `~/freechan-ssh-work`: scratch work of the session on keys. `board.sh` makes a fresh test board in `net`,
   `actions.sh` tries every action of the admin on it, `merge.sh` runs Freenet's merge check, and
   `review-a/mut.py` removes 80 safety checks one at a time. The user can delete the folder after the launch.
@@ -410,6 +408,8 @@ In the trial with split-ssh, 27 December:
 
 - The launch gets new keys, not those of the trial. With the same page key the webUI would have the same address,
   and with the same admin key, posts of the trial would also be genuine on the real board.
+- The board for friends uses the three throwaway keys of 27 December. The real board also gets an online qube of
+  its own.
 - Friends make their own keys and send the public half. `members` is only for those who cannot.
 - The three keys stay separate. Deriving two from the admin key was looked at again and dropped: it needs a
   program of our own that reads the secret, and would let a thief of the admin key replace the webUI.
