@@ -1,6 +1,6 @@
 # Handoff
 
-Written on commit: a91356a
+Written on commit: 4fb81bc
 Date: 27 December 2026
 Branch: claude/ssh-keys
 
@@ -17,10 +17,11 @@ the real keys (aim: 1 January).
 One at a time, before the launch. Each changes the addresses, so they are cheap now.
 
 1. **How many notes may a page hold?** Freenet stops a check after 5 s. A full front page takes 1.3 s with few
-   authors, and 3.0 s when all 4,000 notes have different ones (measured on this computer). A slower one,
-   such as the Raspberry Pi, may then refuse the page (assumed, not measured there). Choices: fewer notes
-   (`MAX_NOTES`), or measure on the Pi first. Building the cryptography for speed makes a check a fifth
-   faster. A thief of an issuer key could make so many authors on purpose. The trial does not need this.
+   authors, and 3.0 s when all 4,000 notes have different ones (measured here, on a Core Ultra 7 155H). The
+   user finds 3.0 s fast enough, and says that their Raspberry Pi is not the computer to design for: think of
+   a Raspberry Pi 5 at least. So the limit stays for the trial. But a Pi 5 is slower than this computer too, so
+   measure on a Pi during the trial, and then ask once more. Building the cryptography for speed makes a
+   check a fifth faster. A thief of an issuer key could make so many authors on purpose.
 2. **A limit for votes, and for quotes,** in a thread: session 11.
 
 ## The new keys, as built
@@ -54,8 +55,9 @@ for some fields of a vote it is the only test that notices.
 ## The trial
 
 1. The user tries `freechan-admin` with their real split-ssh on a private network, one step at a time, with
-   `docs/launch.md`. The socket of each agent must be at `~/board/<key>.agent`. How split-ssh gives three
-   sockets is not known here: find out together, and write it into step 4 of the recipe.
+   `docs/launch.md`. Steps 2 and 4 there come from the user's notes and the scripts of the package
+   `qubes-split-ssh` 1.1.0 (read, not tried). Each signature opens a connection of its own, so Qubes asks each
+   time: `members 10` asks ten times.
 2. Settle with the user, one question at a time: the name, the short name (it can never change), the
    tags, and how many SkeletonKeys. The motto is in the private notes.
 3. Publish the trial on the real Freenet with `docs/launch.md`, with the user there and saying yes.
