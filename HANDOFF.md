@@ -1,6 +1,6 @@
 # Handoff
 
-Written on commit: 4fb81bc
+Written on commit: 7bf53b9
 Date: 27 December 2026
 Branch: claude/ssh-keys
 
@@ -31,23 +31,29 @@ One at a time, before the launch. Each changes the addresses, so they are cheap 
 - The webUI is in a contract of our own, `contracts/freechan-page`, and not in Freenet's. The user chose this,
   because OpenSSH's agent signs at most 256 KB (tested), and our webUI has 480 KB. **It can never change after
   the launch.**
-- A member signs the board, their whole certificate, the issuer and the post. The certificate was not in the
-  plan: a review found that a thief of an issuer key could otherwise change "member since" on honest posts.
+- A member signs the board, the approval of their issuer, their whole certificate and the post. Approval and
+  certificate were not in the plan: reviews found that others could otherwise change "member since" on honest
+  posts.
+- The certificate in a SkeletonKey stands in a frame of our own, `BEGIN SKELETONKEY CERTIFICATE`, and its line
+  ends with the member's name. The user chose this. Above the secret key, OpenSSH would refuse it.
 - A new issuer needs a new webUI, because clients take the approvals from it.
 - `ssh-key` (0.6.7) is only in the client. It would make a contract four times as large (measured), so the
   contracts rebuild the few fixed bytes themselves. Version 0.7 needs a second copy of the cryptography.
 - A SkeletonKey with a passphrase is refused, with the command that removes it.
 - The front page of the test board shrank from 959 to 837 KB. A note with a short text has 593 bytes.
 
-Tested on 27 December, on private networks with Freenet 1.0.0: all Rust tests, 44 browser tests, every
-action of the admin with a second issuer whose key was "stolen", Freenet's merge check on 261 sets of
+Tested on 27 December, on private networks with Freenet 1.0.0: all 122 Rust tests, 44 browser tests, every
+action of the admin with a second issuer whose key was "stolen", Freenet's merge check on 262 sets of
 copies, and that OpenSSH 10.0 reads our certificates and SkeletonKeys and we read those that it made.
 
 Not tested: a real split-ssh, the real network, another computer, and a locked agent.
 
-Two fresh reviews found 1 fault in the contracts and 12 points in `freechan-admin` and its recipe. All that
-matter are fixed. Left alone: `approve` twice at the very same moment can lose one approval, and tests put a
-few small files in `/tmp`. Nobody has reviewed the fixes (`916dce2`, `accde94`, `a04749b`).
+Three fresh reviews: the first two found 1 fault in the contracts and 12 points in `freechan-admin` and its
+recipe, and the third, of the fixes, 8 more points. The worst two could make the admin delete honest posts for
+good: banning a "member" whose key was the stolen issuer key, and sending an old ban of an issuer again after
+a corrected one. All that matter are fixed, and the attacks of the third review were run again and fail. Nobody
+has reviewed these last fixes. Left alone: two commands at the very same moment can lose a change to
+`board.json`, and tests put a few small files in `/tmp`.
 
 If a hash in `common/tests/signed_bytes.rs` ever fails, find out why. Do not simply write the new one there:
 for some fields of a vote it is the only test that notices.
@@ -339,6 +345,13 @@ Before the launch:
 15. **A freechan delegate for SkeletonKeys**, to stay logged in after a reload and keep
     posts that were not sent yet. Delegates do not need Freenet's Ghost Keys (read in
     the source; prove it on a local node first).
+    - The new keys fit this (read in Freenet 1.0.0 and in the Ghost Key delegate, not tried): the delegate
+      keeps the key and signs, as an agent does for the admin. No post or contract changes for it, so it can
+      follow the launch.
+    - It should sign only posts and votes, only for our webUI, whose address Freenet tells it, and ask the
+      member before every export. A false webUI could still ask for signatures.
+    - It must be our own: the one for Ghost Keys is made for their certificates. A changed delegate is a new
+      one, and the keys must be carried across. The Ghost Key project has a list of its old ones for this.
 16. **Faster posting.** On the old webUI, a thread with an image took 7 s on a fast
     connection and 11 s on a slow one. Show the user's own post at once, show the
     progress of an upload, and make the sending itself faster. Retry when a node is busy
