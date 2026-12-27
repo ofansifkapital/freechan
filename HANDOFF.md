@@ -1,13 +1,20 @@
 # Handoff
 
-Written on commit: 5b379a2
-Date: 27 December 2026
-Branch: claude/handoff-tags
+Written on commit: ec913d1
+Date: 28 December 2026
+Branch: claude/voting-research
 
-Sessions 1 to 9 are done, and so is step 1 of the trial: the user tried `freechan-admin` with their real
-split-ssh on a private network, and it works. **Next: step 2 of "The trial" below, which begins with a small
-change to `freechan-admin tags`.** Then comes the trial on the real Freenet, aim 29 December. The user must merge
-this branch first. It changes only this file.
+Sessions 1 to 10 and 14 are done, except what stands under "The night of 27 December". Step 1 of the trial is
+done, and the code of step 2. **Next: ask the user for the name of the board for friends, and then for its first
+tags** (step 2 of "The trial"). Then comes the trial on the real Freenet, aim 29 December.
+
+Four branches wait for the user, each built on the one before, so merge them in this order. Merging only the last
+one brings all of them:
+
+1. `claude/tags-only-add`
+2. `claude/move-to-new-contracts`
+3. `claude/live-posts`
+4. `claude/voting-research`, with this file and what was found out about staying logged in
 
 What freechan is: `docs/what-freechan-is.md`. How we work: `AGENTS.md`. We finish it with the user, one topic
 per session, in the order below. First a trial board for friends with throwaway keys, then the launch with
@@ -15,7 +22,7 @@ the real keys (aim: 1 January).
 
 ## Questions for the user
 
-One at a time, before the launch. Each changes the addresses, so they are cheap now.
+One at a time, before the launch. The first two change the addresses, so they are cheap now.
 
 1. **How many notes may a page hold?** Freenet stops a check after 5 s. A full front page takes 1.3 s with few
    authors, and 3.0 s when all 4,000 notes have different ones (measured here, on a Core Ultra 7 155H). The
@@ -23,7 +30,53 @@ One at a time, before the launch. Each changes the addresses, so they are cheap 
    a Raspberry Pi 5 at least. So the limit stays for the trial. But a Pi 5 is slower than this computer too, so
    measure on a Pi during the trial, and then ask once more. Building the cryptography for speed makes a
    check a fifth faster. A thief of an issuer key could make so many authors on purpose.
-2. **A limit for votes, and for quotes,** in a thread: session 11.
+2. **How votes are stored, and what they weigh.** `docs/voting.md` has the alternatives, with a recommendation for
+   each. It also needs a limit for quotes.
+3. **Whether members can stay logged in, and how.** `docs/delegate.md` has five choices. They change no address.
+
+## The night of 27 December
+
+The user went to sleep after approving this work. Everything was tested on private networks with Freenet 1.0.0
+only. Nothing went to the real Freenet.
+
+**Tags.** `freechan-admin tags` adds, `remove-tag` removes one. Both start from the newest list, on Freenet or in
+`<board>/sent`, so a node that finds nothing cannot make them forget a tag.
+
+**Moving a board** (session 10). `docs/design.md`, "Moving to new contracts", says how it works, and `docs/launch.md`
+how to do it. No built contract changed, but `board.json` has a new format, so a board made with older programs
+needs a new one. Only the trial of 27 December had one, and it was deleted.
+
+- Tested: boards that moved up to seven times, with contract files that differ but have the same rules. The front page
+  and every thread that the tests opened came along, also a late reply from an old page. The admin's commands and `freechan-annals` work on such a board.
+- Tested too: one move of 30 threads to rules that really differ, with a new field and a lower limit. See `docs/design.md`.
+- Tested in Chromium with a really hidden tab: it saw the new version, but did not load it, because browsers wake such a page
+  only once a minute. Fixed: it now loads it within two minutes or so. A browser test slows a page in the same way.
+- Not tested: the real network; a browser that kept an old file for days; Firefox.
+- Freenet takes 60 s to give up on a box that does not exist. So on the real network, the first reader after a move
+  sees the old posts at once, but carries them only after a minute. A ban soon after a move can take half an hour
+  with 500 threads (calculated), but it reaches the front page first. `freechan-annals` searches again and again for
+  threads that nobody has opened since, and with thousands of them some would wait for a day. Measure this with the
+  trial board's first move.
+- Known and left alone, both small: a stranger can copy only the tags into a new front page, and until somebody opens
+  that page in the webUI, other clients do not see older bans. The same if a front page from a move in between has bans but no tags. And a page can send the same missing box twice.
+
+**New posts appear by themselves** (session 14). On by default, for the page that is open. "Live: on" in the header turns
+it off and on. A new tab starts with it on, because Freenet lets a page keep nothing.
+
+**Voting** (session 11): only research, in `docs/voting.md`, with measurements of what votes cost. Nothing is decided.
+
+**Staying logged in** (session 15): only research, in `docs/delegate.md`, with a trial that worked. Nothing is decided. It
+changes no contract, so it can come before or after the launch.
+
+Three fresh reviews found 9, 6 and 3 points, fewer and smaller each time. All are fixed or written down, here or in
+`docs/launch.md`. Nobody has reviewed the newest commit with code, which repairs two side effects of the fixes before it and the
+hidden tab; it has tests.
+
+All 51 browser tests and all Rust tests pass. The front page now moves while somebody looks at it, so a browser
+test must find its thread by title or in the archive, and not by its place.
+
+Work folders of that night: `~/freechan-night`. `go.sh <name>` there makes a fresh board from a copy of the code
+and runs all browser tests on it. Can be deleted after the trial.
 
 ## The new keys, as built
 
@@ -65,9 +118,7 @@ for some fields of a vote it is the only test that notices.
 
 1. Done on 27 December. What was learned is in `docs/launch.md`. Each signature opens a connection of its own,
    so Qubes asks each time: `members 10` asks ten times.
-2. First change `freechan-admin tags`, as the user decided: it only adds the tags that are typed, and removing one
-   becomes a separate command. Today it takes the whole list, so a tag that is left out by mistake is removed.
-   This changes no contract and no address. Correct `docs/launch.md` too, and build `~/freechan-programs` again.
+2. `freechan-admin tags` now only adds, and `remove-tag` removes one.
 
    Then settle what is open, one question at a time: the name, and a few tags to start with. The user will never
    remove a tag, so begin with few. The name can change later. Settled: the short name is `trial`, the motto is
@@ -113,7 +164,7 @@ Outside this repository, on this computer:
   They have the names that `freechan-admin start` wants. The secret halves are in the user's vault. The forwarders of
   these keys were started by hand, so they are gone after a restart: put them into `rc.local` then. Everything
   else of the private trial was deleted.
-- `~/freechan-programs`: `freechan-admin` and `freechan-annals`, built on 27 December from the code of this branch.
+- `~/freechan-programs`: `freechan-admin` and `freechan-annals`, built on 28 December from the code of this branch.
   `freechan-keys` there is old and useless.
 - `~/freechan-ssh-work`: scratch work of the session on keys. `board.sh` makes a fresh test board in `net`,
   `actions.sh` tries every action of the admin on it, `merge.sh` runs Freenet's merge check, and
@@ -276,9 +327,8 @@ Keep using that picture.
 - **A bug in the webUI.** The webUI is the contents of its own box. We sign a new one with
   a higher version number, and it replaces the old one. The address stays (tested in the
   survey).
-- **A bug in a contract's rules.** The box gets a new address, and the posts must be
-  carried across. We still publish only one thing, a new webUI with the new rules inside.
-  Members' webUIs make the new boxes and carry the posts. Session 10 builds this.
+- **A bug in a contract's rules.** The box gets a new address, and whoever opens a page carries the posts across. We
+  still publish only one thing, a new webUI. `docs/launch.md`, "Moving to new contracts", is the recipe.
 
 ## Sessions, in order
 
@@ -311,40 +361,10 @@ Before the trial, except 7's ideas:
 
 Before the launch:
 
-10. **Moving a board to new contracts** without losing posts (card t_6fa5db9d), as River
-    does it. Must be tested before the launch. Read in the source, not tested:
-    - `freenet-migrate` has the list of old rules, the search of old addresses, and the
-      small signed record described below. Its ready-made carrying step wants contents with
-      the functions of `freenet-scaffold` (`ComposableState`). Those can be written once, on top
-      of our three steps, for all contracts. Version 0.8 uses `freenet-stdlib` 0.12, as we do.
-    - In River, see `common/legacy_room_contracts.toml`, and `generation_watch.rs` and
-      `backward_probe.rs` in `ui/src/components/app/freenet_api/`.
-    - Every client must do the carrying, so it belongs in the shared code. A member can
-      safely carry a box only if its contract checks everything in it. All of them do so
-      since session 7.
-    - The old way, in the archive, is a script that the admin runs once. It would leave
-      behind a reply sent to the old address afterwards. The old notes say it was
-      rehearsed once.
-    - A tab left open keeps posting to the old address. River's tabs watch a small signed
-      record at a fixed address, and reload when it names newer rules. After that, the
-      member's webUI looks in the old contract again. Our launch needs the same. Trial
-      members can reload by hand the first time.
-    - New rules must accept the old contents. What they no longer allow, they must skip,
-      not refuse, or the whole thread stays behind.
-    - The contract for files must never change: posts hold the address of their file, and are
-      signed.
-    - The archive lists all threads of a board, month by month, so it can say what to carry.
-11. **Voting**, added to the trial board as our first real move. Search again for
-    sofiechan's math, then get as close as we can, and offer the user alternatives.
-    Hermes found parts of it but no full formula. The score is worked out by the client,
-    in the shared code, so it can change later. What a vote records is in the contract and
-    is hard to change, so settle it before the launch: today the voter, the target, for or
-    against, and a time that the voter's own computer supplies. Every key can vote. The
-    webUI: the vote buttons and the score.
-    - Votes have no limit, and every one carries a signature to check. In a full thread, 10,000
-      votes took nearly 5 s, and with 20,000 Freenet refused the thread (tested): 40 members who
-      each vote on every post. Settle this first. Quotes have a limit for each member, but none
-      in total: about 15,000, by 480 keys, would reach the 5 s too (calculated).
+10. **Moving a board to new contracts.** Done; see "The night of 27 December".
+11. **Voting**, added to the trial board as our first real move. `docs/voting.md` has what is known of sofiechan's
+    math, and the alternatives for the user to choose from. How a vote is stored is in the contract, so settle that
+    before the launch. Then the vote buttons and the score in the webUI. Remove `web/` after this.
 12. **Keys made in the browser.** The webUI makes a key, shows
     its public half to send to the admin, and takes the certificate. Losing a key loses years of
     reputation, so keeping a safe copy must be easy.
@@ -353,9 +373,8 @@ Before the launch:
     its strictest setting. It runs on our VPS, beside `freechan-annals`, which already
     sees every change and could write the pages. Discuss that with the user first. Then our web
     server must stop passing pages from the node; see the private notes.
-14. **New posts appear by themselves**, without reopening the webUI. This is on by default,
-    and a button turns it off and on.
-15. **A freechan delegate for SkeletonKeys**, to stay logged in after a reload and keep
+14. **New posts appear by themselves.** Done; see "The night of 27 December".
+15. **A freechan delegate for SkeletonKeys** (first read `docs/delegate.md`), to stay logged in after a reload and keep
     posts that were not sent yet. Delegates do not need Freenet's Ghost Keys (read in
     the source; prove it on a local node first).
     - The new keys fit this (read in Freenet 1.0.0 and in the Ghost Key delegate, not tried): the delegate
@@ -410,6 +429,13 @@ If time runs out, 15, 16 and 17 can follow the launch, but only once 10 works.
 
 ## Decided by the user
 
+In the night of 27 December, before going to sleep:
+
+- Moving a board works as in River: the browsers of those who read carry the posts, without a key. The user rejected
+  `freechan-annals` for this. It keeps its one duty, unless there is a good reason.
+- A page tells its reader of a new version as River's does, and may load it by itself, but never for a member who is
+  logged in. It watches the box of our own webUI, so there is no extra signed note.
+
 In the trial with split-ssh, 27 December:
 
 - The launch gets new keys, not those of the trial. With the same page key the webUI would have the same address,
@@ -420,7 +446,7 @@ In the trial with split-ssh, 27 December:
 - The three keys stay separate. Deriving two from the admin key was looked at again and dropped: it needs a
   program of our own that reads the secret, and would let a thief of the admin key replace the webUI.
 - The long addresses of posts stay as they are.
-- `freechan-admin tags` shall only add. Tags are never removed in practice.
+- `freechan-admin tags` only adds. Tags are never removed in practice.
 - The short name of the board for friends is `trial`.
 - Commands for the user have full paths, and do not change `PATH`.
 
