@@ -32,7 +32,8 @@ impl Member {
 
     /// Signs a post or a vote, whose bytes these are.
     pub fn sign(&self, namespace: &str, body: &[u8]) -> Sig {
-        let signed = envelope(namespace, &on_board(&self.board, body));
+        let certificate = &self.credential.certificate;
+        let signed = envelope(namespace, &on_board(&self.board, certificate, body));
         self.key.sign(&signed).to_bytes().into()
     }
 

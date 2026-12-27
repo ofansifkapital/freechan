@@ -69,17 +69,20 @@ fixed words. A box stores the 64, and rebuilds the rest to check it.
 
 The hash is always SHA-512. A signature that was made with another one is refused.
 
-What is signed stays ours, because no standard says what a post is. It starts with two keys:
+What is signed stays ours, because no standard says what a post is. It starts like this:
 
 ```
-board     the public key of the admin
-issuer    the public key of the issuer who admitted the author
-then      author, date, title, tags, text and so on, in a fixed order
+board        the public key of the admin
+certificate  the 104 bytes that travel with the post, see below
+issuer       the public key of the issuer who admitted the author
+then         author, date, title, tags, text and so on, in a fixed order
 ```
 
 Votes start in the same way. Without `board`, a post would also be genuine on any other board whose admin
 approves the same issuer. Without `issuer`, a thief with one stolen issuer key could put certificates of
-their own on the posts of everybody. A ban of that key would then remove those posts too.
+their own on the posts of everybody. A ban of that key would then remove those posts too. Without
+`certificate`, such a thief could change since when the members of that issuer have their keys, on every post
+of theirs, also after the ban.
 
 The webUI is signed in the same way: its version, then the packed files. An agent takes at most 256 KB, but
 such a signature covers only a hash of the text, so its size does not matter.

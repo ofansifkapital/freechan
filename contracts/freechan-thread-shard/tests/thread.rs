@@ -4,7 +4,7 @@ use ed25519_dalek::Signer;
 use freechan_client::Member;
 use freechan_common::{v2::*, Id};
 use freechan_thread_shard::*;
-use freechan_tools::{ban, ban_issuer, close, hide, testing::*, vote};
+use freechan_tools::{approve, ban, ban_issuer, certify, close, hide, testing::*, vote};
 use freenet_stdlib::prelude::*;
 use DeltaPayload::{Ban, CloseThread, Post, Tombstone, Vote};
 
@@ -436,6 +436,85 @@ fn a_vote_through_a_banned_issuer_never_replaces_another() {
     assert_eq!(both.votes.len(), 1);
     assert!(p.exchange(&both, &newer) == both);
     p.settled(both, &[honest, newer, banned]);
+}
+
+/// Two copies of a post that differ only in the certificate have the same ID, and one replaces the
+/// other. So only the author may choose it.
+#[test]
+fn a_thief_of_an_issuer_key_cannot_change_a_post_of_an_honest_member() {
+    let (p, s, _) = thread();
+    let certificate = |day: i64, nonce| certify(&issuer(), &bob().id(), 86400 * day, id(nonce));
+    let mut by = bob();
+    by.credential.certificate = certificate(20_000, 7).unwrap();
+    let honest = post(&by, "honest", 1);
+    let s = p.send(&s, Post(honest.clone()));
+    let mut changed = honest;
+    // Of two equal posts, the one with the smaller bytes stays.
+    changed.credential.certificate = certificate(30_000, 0).unwrap();
+    p.refuses(&s, "another certificate", Post(changed));
+}
+
+#[test]
+fn a_day_that_starts_at_noon_is_refused_though_it_is_signed() {
+    let (p, s, _) = thread();
+    let noon = 86400 / 2;
+    let mut by = bob();
+    by.credential.certificate = certify(&issuer(), &by.id(), noon, Id::default()).unwrap();
+    p.refuses(&s, "certificate", Post(post(&by, "x", 1)));
+    let mut by = bob();
+    by.credential.approval = approve(&admin(), by.issuer, noon).approval;
+    p.refuses(&s, "approval", Post(post(&by, "x", 1)));
+}
+
+#[test]
+fn a_certificate_of_one_issuer_is_not_remembered_for_another() {
+    let (p, s, _) = thread();
+    let mut moved = member_of(&key(77), 11);
+    moved.credential.certificate = bob().credential.certificate;
+    p.refuses(&s, "alone", Post(post(&moved, "x", 1)));
+    // The box sees sometimes the one first, and sometimes the other.
+    for text in ["a", "b", "c", "d", "e", "f"] {
+        let mut both = s.clone();
+        for post in [post(&bob(), text, 1), post(&moved, text, 1)] {
+            both.replies.insert(post.post_id(), post);
+        }
+        p.refuses_copy(&s, "together", &both);
+    }
+}
+
+#[test]
+fn a_banned_issuer_takes_replies_quotes_and_votes_along() {
+    let (p, mut s, reply) = thread();
+    let stolen = key(77);
+    let [kept, thief] = [12, 13].map(|seed| member_of(&stolen, seed));
+    for by in [&kept, &thief] {
+        let quote = quote(by, "yes", &reply, 1);
+        s = p.send_all(
+            &s,
+            [Post(post(by, "x", 1)), quote, vote_on(by, &reply, true, 1)],
+        );
+    }
+    let count = |s: &Shard| [s.replies.len(), s.quotes.len(), s.votes.len()];
+    assert_eq!(count(&s), [3, 2, 2]);
+    let ban_all = ban_issuer(
+        &admin(),
+        freechan_tools::public(&stolen),
+        &[kept.id()],
+        1,
+        "x",
+    );
+    let after = p.send(&s, Ban(ban_all));
+    assert_eq!(count(&after), [2, 1, 1]);
+    // A copy that still holds one of them is not settled.
+    let mut copies = [after.clone(), after.clone(), after.clone()];
+    copies[0].replies = s.replies.clone();
+    copies[1].quotes = s.quotes.clone();
+    copies[2].votes = s.votes.clone();
+    for copy in copies {
+        assert!(!p.accepts(&copy));
+    }
+    // Kept, but also banned alone.
+    assert_eq!(count(&p.send(&after, banned(&kept, 1))), [1, 0, 0]);
 }
 
 #[test]

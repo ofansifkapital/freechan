@@ -71,7 +71,7 @@ tags, attachment, and the posts that it quotes. So the signature also proves the
 can make a false one. The front page, tag pages, archive and profiles hold notes. A thread holds the
 notes of posts elsewhere that quote its own.
 
-A post's ID is the BLAKE3 hash of the bytes its author signed, without the key of the board. In a
+A post's ID is the BLAKE3 hash of the bytes its author signed, without the key of the board and the certificate. In a
 reply, these include the ID of its thread, so nobody can copy an honest reply into another thread. A
 box works out the ID of each post and does not take it from the sender. A thread's ID is the ID of
 its first post, and is in the settings of its box, so the first post can never be replaced.
@@ -153,7 +153,7 @@ seemed sensible and nobody has tested another.
 | Reason for a ban or for hiding | 256 bytes | `MAX_REASON` | |
 | Posts in a thread | 500, the first included | `MAX_POSTS` | decided by the user |
 | Replies by one member in a thread | 100 | `MAX_REPLIES_PER_AUTHOR` | decided by the user; limits what one key can push out |
-| Quotes by one member in a thread | 32 | `MAX_QUOTES_PER_AUTHOR` | |
+| Quotes by one member in a thread | 32 | `MAX_QUOTES_PER_AUTHOR` | no limit for all members together: about 15,000 would reach the 5 s (calculated), so 480 keys. Open, as for votes |
 | Votes in a thread | no limit | | open, see session 11 in `HANDOFF.md` |
 | Notes on the front page, and on each tag page | the 2,000 newest, and the first posts of their threads | `MAX_NOTES` | up to 4,000 in all, which take 1.3 s to check, and 3.0 s when every author is another (measured on this computer). Freenet stops a contract after 5 s, so a slow computer may refuse such a page |
 | Of these by one member | 200 | `MAX_NOTES_PER_MEMBER` | ten keys can fill the page |

@@ -80,7 +80,8 @@ fn only_the_page_key_can_replace_the_webui() {
 
 #[test]
 fn the_highest_version_counts_and_copies_agree() {
-    let [old, new, other] = [(5, "z"), (600, "a"), (600, "b")].map(|(v, a)| page(1, v, a));
+    // The lowest byte of 256 is less than 5.
+    let [old, new, other] = [(5, "z"), (256, "a"), (256, "b")].map(|(v, a)| page(1, v, a));
     assert_eq!(receive(&old, &new), Some(new.clone()));
     assert_eq!(receive(&new, &old), Some(new.clone()));
     assert_eq!(receive(&new, &new), Some(new.clone()));

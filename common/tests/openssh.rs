@@ -4,7 +4,7 @@
 //! ssh-keygen -Y sign -n freechan-post -f member text
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
-use freechan_common::ssh::*;
+use freechan_common::{ssh::*, Approval, Credential, Id};
 
 /// 27 December 2026.
 const DAY: i64 = 1_798_329_600;
@@ -98,4 +98,29 @@ fn days_start_at_midnight() {
     check_day(DAY).unwrap();
     check_day(DAY + 5).unwrap_err();
     check_day(-86400).unwrap_err();
+}
+
+#[test]
+fn a_key_that_fits_any_text_is_refused() {
+    let neutral = |bytes: &mut [u8]| bytes[0] = 1;
+    let (mut key, mut signature) = ([0; 32], [0; 64]);
+    neutral(&mut key);
+    neutral(&mut signature);
+    check(&key.into(), b"any text", &signature.into()).unwrap_err();
+}
+
+#[test]
+fn the_later_day_counts() {
+    let days = |approval, certificate| Credential {
+        approval: Approval {
+            since: approval,
+            signature: [0; 64].into(),
+        },
+        certificate: Certificate {
+            nonce: Id::default(),
+            since: certificate,
+            signature: [0; 64].into(),
+        },
+    };
+    assert_eq!((days(1, 2).since(), days(2, 1).since()), (2, 2));
 }

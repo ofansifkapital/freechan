@@ -2,7 +2,7 @@
 
 use freechan_client::Member;
 use freechan_common::{v2::*, Id};
-use freechan_tools::{ban, hide, testing::*, vote};
+use freechan_tools::{ban, ban_issuer, hide, testing::*, vote};
 use freechan_user_shard::*;
 use DeltaPayload::{Ban, Tombstone, Vote};
 
@@ -131,6 +131,43 @@ fn a_ban_removes_votes_and_replies() {
     );
     let after = p.send(&s, hidden(&reply, "spam"));
     assert!(!after.notes.contains_key(&reply.post_id()));
+}
+
+#[test]
+fn a_banned_issuer_takes_votes_and_replies_along() {
+    let stolen = key(77);
+    let ban_all = |keep: &[Id]| {
+        let issuer = freechan_tools::public(&stolen);
+        Ban(ban_issuer(&admin(), issuer, keep, 1, "stolen"))
+    };
+    let (p, (s, [thread, reply])) = (profile(), filled());
+    // Alice wrote once more, through the other issuer.
+    let theirs = reply_by(&member_of(&stolen, 10), "by the thief", 3);
+    let s = p.send(&s, note(&theirs));
+    let s = p.send(&s, vote_by(&member_of(&stolen, 12), &alice(), true, 1));
+    let after = p.send(&s, ban_all(&[]));
+    assert!(after
+        .notes
+        .keys()
+        .all(|id| [thread.post_id(), reply.post_id()].contains(id)));
+    assert_eq!((after.notes.len(), after.votes.len()), (2, 1));
+    // A copy that still holds the vote is not settled.
+    let mut copy = after;
+    copy.votes = s.votes.clone();
+    assert!(!p.accepts(&copy));
+    let kept = p.send(&s, ban_all(&[alice().id(), carol().id()]));
+    assert_eq!((kept.notes.len(), kept.votes.len()), (3, 2));
+}
+
+#[test]
+fn a_vote_through_a_banned_issuer_never_replaces_another() {
+    let stolen = key(77);
+    let (p, (s, _)) = (profile(), filled());
+    let newer = slip_in(&s, vote_by(&member_of(&stolen, 11), &alice(), false, 2));
+    let ban = ban_issuer(&admin(), freechan_tools::public(&stolen), &[], 1, "stolen");
+    let banned = p.send(&s, Ban(ban));
+    assert_eq!(banned.votes.len(), 1);
+    assert!(p.exchange(&banned, &newer) == banned);
 }
 
 #[test]
