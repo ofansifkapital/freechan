@@ -23,10 +23,14 @@ Nothing before step 6 reaches Freenet, so until then every mistake can be undone
 1. **Online, build.** In a clone of `master` without changes:
 
    ```
+   cargo install wasm-bindgen-cli --version 0.2.131
    tools/build.sh contracts contracts/built
    git status --short
    tools/build.sh tools ~/freechan-programs
+   export PATH=~/freechan-programs:$PATH
    ```
+
+   The last line makes `freechan-admin` work by its name. It counts only for this terminal.
 
    `git status` must print nothing. If it names a contract, this computer builds another file, and
    every box would get another address. Stop and find out why.
@@ -46,7 +50,7 @@ Nothing before step 6 reaches Freenet, so until then every mistake can be undone
    of every address, so it cannot.
 
    ```
-   ~/freechan-programs/freechan-admin start ~/board 127.0.0.1:7509 ~/board-keys contracts/built \
+   freechan-admin start ~/board 127.0.0.1:7509 ~/board-keys contracts/built \
        "<name>" "<motto>" <short name>
    ```
 
@@ -64,17 +68,17 @@ Nothing before step 6 reaches Freenet, so until then every mistake can be undone
 5. **Approve the issuer, and build the webUI**, in this order, because the webUI contains the approval:
 
    ```
-   ~/freechan-programs/freechan-admin approve ~/board ~/board/issuer.pub
+   freechan-admin approve ~/board ~/board/issuer.pub
    tools/build.sh page ~/board
    ```
 
 6. **Send the tags.** This makes the front page.
 
    ```
-   ~/freechan-programs/freechan-admin tags ~/board <tag> <tag> ...
+   freechan-admin tags ~/board <tag> <tag> ...
    ```
 
-7. **Send the webUI**: `~/freechan-programs/freechan-admin page ~/board`. It prints the address, which is
+7. **Send the webUI**: `freechan-admin page ~/board`. It prints the address, which is
    also in `~/board/address`.
 8. **Look at it** through another node, on another computer.
 9. **Start `freechan-annals`** on the server that is always on. `tools/freechan-annals.service` says
@@ -125,7 +129,7 @@ A `<link>` is what the webUI shows in the address bar for a post or a thread. Pu
   of.
 - **A ban reaches the boxes that exist today.** Members' webUIs bring it to newer ones when they post
   there. To be sure, and after bringing back a tag that you had removed, send all bans and hidden posts
-  again now and then: `freechan-admin send ~/board ~/board/sent/{ban,hide}-*`.
+  again now and then: `freechan-admin send ~/board ~/board/sent/ban-*`, and the same with `hide-*`.
 - **"done"** means that your own node has the change. It passes it on to the others by itself. To be
   sure, look through another node.
 - **Closing** keeps the replies that this computer sees at that moment. One that is still on its way is
@@ -133,15 +137,21 @@ A `<link>` is what the webUI shows in the address bar for a post or a thread. Pu
 
 ## When the issuer key is stolen
 
-1. In the vault, make a new issuer key. Copy its `.pub` file over `~/board/issuer.pub`, and connect its
-   agent. Then approve it, and build and send the webUI, as in steps 4, 5 and 7.
-2. Find the list of those whom you really admitted. It is `~/board/issued/<start of the key>.pub`, one line
-   for each member. Compare it with a copy, in case the thief could reach it.
+First the ban, because until then the thief can go on.
+
+1. Put the old key aside: `mv --verbose ~/board/issuer.pub ~/board/stolen.pub`
+2. Find the list of those whom you really admitted: `ls ~/board/issued`. There is one file for each issuer
+   that you had, with one line for each member. The newest is the one you used last. Compare it with a copy,
+   in case the thief could reach it.
 3. Ban the old key. Everyone it admitted is out, except those in the list:
 
    ```
-   freechan-admin ban-issuer ~/board <old issuer.pub> <the list> "<reason>"
+   freechan-admin ban-issuer ~/board ~/board/stolen.pub ~/board/issued/<file> "<reason>"
    ```
+
+   It shows the key, how many members stay, and warns when someone whom you admitted is not in the list.
+4. In the vault, make a new issuer key. Copy its `.pub` file to `~/board/issuer.pub`, and connect its agent.
+   Then approve it, and build and send the webUI, as in steps 4, 5 and 7 above.
 
 If the list lacked someone, add their line and do step 3 again. The newest list counts, but posts that were
 deleted come back only when someone sends them again.

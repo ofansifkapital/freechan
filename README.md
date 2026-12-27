@@ -18,7 +18,7 @@ You need [Rust](https://rustup.rs) and
 
 ```
 cargo make test
-cargo make build-wasms
+tools/build.sh
 ```
 
 ## Licence

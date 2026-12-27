@@ -1,7 +1,8 @@
 //! What the admin reads before saying yes. Posts can hold anything, so nothing from them goes to
 //! the terminal as it is.
 
-use freechan_client::{day, hex, name, plain};
+use crate::agent::public_text;
+use freechan_client::{day, name, plain};
 use freechan_common::{v2::*, Id};
 use std::collections::BTreeSet;
 
@@ -93,12 +94,23 @@ pub fn ban(post: &Note, why: &str, lost: &[Note], unlisted: &[Note]) -> String {
     )
 }
 
-pub fn ban_issuer(record: &BanRecord, lost: &[Note], unlisted: &[Note]) -> String {
+pub fn ban_issuer(
+    record: &BanRecord,
+    forgotten: usize,
+    lost: &[Note],
+    unlisted: &[Note],
+) -> String {
+    let warning = match forgotten {
+        0 => String::new(),
+        n => format!(
+            "  WARNING: {n} members whom you admitted with this key are not in your list.\n"
+        ),
+    };
     format!(
         "BAN AN ISSUER FOR GOOD, with everyone they admitted, except {} members in your list.\n  \
-         the public key of the issuer: {}\n{}{}",
+         {}{warning}{}{}",
         record.keep.len(),
-        hex(&record.key[..]),
+        public_text(&record.key, ""),
         reason(&record.reason),
         loss(lost, unlisted)
     )
@@ -123,8 +135,8 @@ pub fn page(archive: &[u8]) -> String {
 
 pub fn approve(issuer: &Id) -> String {
     format!(
-        "LET AN ISSUER ADMIT MEMBERS. Whoever has this key can make any number of them.\n  {}\n",
-        hex(&issuer[..])
+        "LET AN ISSUER ADMIT MEMBERS. Whoever has this key can make any number of them.\n  {}",
+        public_text(issuer, "")
     )
 }
 

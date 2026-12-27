@@ -2,7 +2,7 @@
 name = "freechan-tools"
 version.workspace = true
 edition.workspace = true
-description = "Freechan: programs that make keys and set up boards"
+description = "Freechan: programs that run a board"
 license = "GPL-3.0-only"
 
 [dependencies]

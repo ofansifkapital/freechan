@@ -68,7 +68,11 @@ fn text(file: &Path) -> Result<String, String> {
 /// Never leaves half a file, also when the computer stops.
 fn write(file: &Path, contents: impl AsRef<[u8]>) -> Result<(), String> {
     let new = file.with_added_extension("new");
-    let written = fs::write(&new, contents).and_then(|()| fs::rename(&new, file));
+    let written = fs::File::create(&new).and_then(|mut f| {
+        f.write_all(contents.as_ref())?;
+        f.sync_all()?;
+        fs::rename(&new, file)
+    });
     written.map_err(|e| format!("{}: {e}", file.display()))
 }
 
@@ -154,6 +158,13 @@ impl Folder {
         Ok(freechan_client::contract(&self.code("page")?, key.to_vec()))
     }
 
+    /// The public ones of the board.
+    fn keys<const N: usize>(&self, names: [&str; N]) -> Result<Vec<Id>, String> {
+        let file = |name| self.path.join(name).with_extension("pub");
+        let keys = names.iter().map(|name| read_public(&file(name)));
+        keys.collect()
+    }
+
     fn agent(&self, name: &str) -> Result<Agent, String> {
         Agent::open(&self.path, name)
     }
@@ -166,6 +177,12 @@ impl Folder {
         by_admin(&agent, record)
     }
 
+    /// The list of those whom this issuer admitted.
+    fn issued(&self, issuer: &Id) -> PathBuf {
+        let name = hex(&issuer[..8]) + ".pub";
+        self.path.join("issued").join(name)
+    }
+
     /// Admits a member. The list of those who were admitted decides who stays when the issuer key
     /// is stolen, so it comes first.
     fn admit(&self, member: &Id) -> Result<Credential, String> {
@@ -175,15 +192,18 @@ impl Folder {
             approved.ok_or("the issuer key is not approved yet: freechan-admin approve")?;
         let (today, nonce) = (midnight(now()), public(&new_key()));
         let certificate = certify(&issuer, member, today, nonce)?;
-        let list = make(self.path.join("issued"))?.join(hex(&issuer.key[..8]) + ".pub");
+        make(self.path.join("issued"))?;
+        let list = self.issued(&issuer.key);
         let comment = format!("{} {}", name(member), day(today).unwrap_or_default());
+        // Its own line, also when someone edited the file.
+        let line = "\n".to_string() + &public_text(member, &comment);
         let mut file = fs::OpenOptions::new();
         let written = file
             .create(true)
             .append(true)
             .open(&list)
             .and_then(|mut f| {
-                f.write_all(public_text(member, &comment).as_bytes())?;
+                f.write_all(line.as_bytes())?;
                 f.sync_all()
             });
         written.map_err(|e| format!("{}: {e}", list.display()))?;
@@ -195,8 +215,11 @@ impl Folder {
 
     /// Keeps what was signed, to send it again after a failure, and then sends it.
     async fn send_new(&self, name: &str, signed: Signed) -> Result<(), String> {
-        let file = make(self.path.join("sent"))?.join(format!("{name}-{}", now()));
-        write(&file, pack(&signed))?;
+        let signed = pack(&signed);
+        // Two can be signed in the same second.
+        let hash = &blake3::hash(&signed).to_hex()[..8];
+        let file = make(self.path.join("sent"))?.join(format!("{name}-{}-{hash}", now()));
+        write(&file, signed)?;
         self.send_file(&file).await
     }
 
@@ -404,7 +427,7 @@ impl Folder {
         let sent = self.send(signed).await;
         sent.map_err(|why| {
             let (folder, file) = (self.path.display(), file.display());
-            format!("{why}\nNOT FINISHED. If Freenet was the reason, run this again:\n  freechan-admin send {folder} {file}")
+            format!("{why}\nNOT FINISHED. If Freenet was the reason, run this again:\n  freechan-admin send '{folder}' '{file}'")
         })
     }
 
@@ -464,19 +487,17 @@ impl Folder {
                 // bring the ban there.
                 let issuer = self.board.issuers.iter().any(|i| i.key == record.key);
                 let member = Some(record.key).filter(|_| !issuer);
-                let id = record.key;
                 let change = DeltaPayload::Ban(record.clone());
                 let all = self.everything(node, member).await?;
                 for (thread, _) in &all.threads {
-                    let done =
-                        |held: &ThreadShardState| held.moderation.bans.get(&id) == Some(&record);
+                    let done = |held: &ThreadShardState| arrived(&held.moderation, &record);
                     note(self.change_thread(node, *thread, &change, done).await);
                 }
                 for (list, _) in &all.lists {
-                    let done = |held: &IndexState| held.moderation.bans.get(&id) == Some(&record);
+                    let done = |held: &IndexState| arrived(&held.moderation, &record);
                     note(self.change_list(node, list, &change, done).await);
                 }
-                let done = |held: &UserShardState| held.moderation.bans.get(&id) == Some(&record);
+                let done = |held: &UserShardState| arrived(&held.moderation, &record);
                 if let Some(member) = member {
                     note(self.change_profile(node, member, &change, done).await);
                 }
@@ -508,9 +529,25 @@ impl Folder {
     }
 }
 
+/// This ban, or a newer one of the same key.
+fn arrived(held: &Moderation, ban: &BanRecord) -> bool {
+    let held = held.bans.get(&ban.key);
+    held.is_some_and(|held| held.timestamp >= ban.timestamp)
+}
+
 struct Everything {
     lists: Vec<(List, IndexState)>,
     threads: Vec<(Id, ThreadShardState)>,
+}
+
+impl Everything {
+    /// When this key was banned last.
+    fn banned(&self, key: &Id) -> Option<i64> {
+        let lists = self.lists.iter().map(|(_, held)| &held.moderation);
+        let threads = self.threads.iter().map(|(_, held)| &held.moderation);
+        let bans = lists.chain(threads).filter_map(|held| held.bans.get(key));
+        bans.map(|ban| ban.timestamp).max()
+    }
 }
 
 fn link(list: &List) -> Route {
@@ -596,20 +633,26 @@ async fn main() -> ExitCode {
 async fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let unsigned = |key, keep, reason: &str| BanRecord {
+    let unsigned = |all: &Everything, key, keep, reason: &str| BanRecord {
         key,
         keep,
-        timestamp: now(),
+        timestamp: later(all.banned(&key), now()),
         reason: reason.into(),
         signature: UNSIGNED,
     };
     match args[..] {
         ["start", a, b, c, d, e, f, g] => start([a, b, c, d, e, f, g]),
         ["approve", folder, issuer] => {
-            let mut folder = Folder::open(folder)?;
+            let (path, folder) = (folder, Folder::open(folder)?);
             let key = read_public(Path::new(issuer))?;
-            if key == folder.board.admin {
-                return Err("this is the key of the admin, not of an issuer".into());
+            if folder.keys(["admin", "page"])?.contains(&key) {
+                return Err(
+                    "this is the key of the admin or of the webUI, not of an issuer".into(),
+                );
+            }
+            // A new day would make all its members look newer.
+            if folder.board.issuers.iter().any(|known| known.key == key) {
+                return Err("this issuer is approved already".into());
             }
             ask(&words::approve(&key))?;
             let approval = Approval {
@@ -617,7 +660,8 @@ async fn run() -> Result<(), String> {
                 signature: UNSIGNED,
             };
             let approved = folder.by_admin(Issuer { key, approval })?;
-            folder.board.issuers.retain(|known| known.key != key);
+            // It may have changed while the question was open.
+            let mut folder = Folder::open(path)?;
             folder.board.issuers.push(approved);
             folder.save()?;
             println!("approved. Members of this issuer can log in with the next webUI:");
@@ -627,7 +671,7 @@ async fn run() -> Result<(), String> {
         ["certify", folder, key] => {
             let (folder, member) = (Folder::open(folder)?, public_key(key)?);
             let issuer = folder.agent("issuer")?.key;
-            if [folder.board.admin, issuer].contains(&member) {
+            if folder.keys(KEYS)?.contains(&member) {
                 return Err("this is a key of the board, not of a member".into());
             }
             let credential = folder.admit(&member)?;
@@ -672,7 +716,7 @@ async fn run() -> Result<(), String> {
             ask(&words::tags(old.as_ref(), &new))?;
             let list = TagList {
                 tags: new,
-                timestamp: later(old.as_ref(), now()),
+                timestamp: later(old.as_ref().map(|old| old.timestamp), now()),
                 signature: UNSIGNED,
             };
             let list = folder.by_admin(list)?;
@@ -700,7 +744,7 @@ async fn run() -> Result<(), String> {
             let (_, post) = folder.find(&mut node, link).await?;
             let member = post.head.author;
             let all = folder.everything(&mut node, Some(member)).await?;
-            let record = unsigned(member, BTreeSet::new(), reason);
+            let record = unsigned(&all, member, BTreeSet::new(), reason);
             let (lost, unlisted) = folder.lost(&all, &record);
             ask(&words::ban(&post, reason, &lost, &unlisted))?;
             let record = folder.by_admin(record)?;
@@ -714,15 +758,22 @@ async fn run() -> Result<(), String> {
                 return Err("this board never approved this issuer".into());
             }
             let list = text(Path::new(keep))?;
-            let lines = list.lines().filter(|line| !line.trim().is_empty());
-            let keep: Result<_, String> = lines.map(public_key).collect();
-            let keep = keep.map_err(|why| format!("a line of the list: {why}"))?;
+            let keep = members(&list).map_err(|why| format!("{keep}, {why}"))?;
+            // The wrong list would ban honest members.
+            let known = folder.issued(&key);
+            let known = match known.exists() {
+                true => {
+                    members(&text(&known)?).map_err(|why| format!("{}, {why}", known.display()))?
+                }
+                false => BTreeSet::new(),
+            };
+            let forgotten = known.difference(&keep).count();
             let all = folder
                 .everything(&mut folder.connect().await?, None)
                 .await?;
-            let record = unsigned(key, keep, reason);
+            let record = unsigned(&all, key, keep, reason);
             let (lost, unlisted) = folder.lost(&all, &record);
-            ask(&words::ban_issuer(&record, &lost, &unlisted))?;
+            ask(&words::ban_issuer(&record, forgotten, &lost, &unlisted))?;
             let record = folder.by_admin(record)?;
             folder.send_new("ban", Signed::Ban(record)).await
         }
@@ -737,7 +788,7 @@ async fn run() -> Result<(), String> {
             let record = folder.by_admin(CloseRecord {
                 thread_id: first.post_id(),
                 kept: kept.iter().map(Note::post_id).collect(),
-                timestamp: now(),
+                timestamp: later(held.closed.as_ref().map(|old| old.timestamp), now()),
                 signature: UNSIGNED,
             })?;
             folder.send_new("close", Signed::Close(record)).await
@@ -770,16 +821,24 @@ async fn run() -> Result<(), String> {
     }
 }
 
-/// The newest list counts, whatever this computer thinks that the time is.
-fn later(old: Option<&TagList>, now: i64) -> i64 {
-    old.map_or(now, |old| now.max(old.timestamp.saturating_add(1)))
+/// The newest record counts, whatever this computer thinks that the time is.
+fn later(old: Option<i64>, now: i64) -> i64 {
+    old.map_or(now, |old| now.max(old.saturating_add(1)))
+}
+
+/// Reads a list of public keys, one on each line.
+fn members(list: &str) -> Result<BTreeSet<Id>, String> {
+    let lines = list.lines().zip(1..);
+    let lines = lines.filter(|(line, _)| !line.trim().is_empty());
+    let read = |(line, i)| public_key(line).map_err(|why| format!("line {i}: {why}"));
+    lines.map(read).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use freechan_client::Month;
-    use freechan_tools::{ban, ban_issuer, tag_list, testing::*};
+    use freechan_tools::{ban, ban_issuer, testing::*};
 
     #[test]
     fn a_ban_reaches_months_that_have_not_come_yet() {
@@ -845,11 +904,19 @@ mod tests {
     }
 
     #[test]
+    fn a_ban_arrived_when_it_or_a_newer_one_is_there() {
+        let [old, new] = [1, 2].map(|day| ban(&admin(), member(1).id(), day, ""));
+        let held = Moderation::from_ban(new.clone());
+        assert!(arrived(&held, &old) && arrived(&held, &new));
+        assert!(!arrived(&Moderation::from_ban(old), &new));
+        assert!(!arrived(&Moderation::default(), &new));
+    }
+
+    #[test]
     fn a_new_list_of_tags_or_webui_always_counts() {
-        let old = tag_list(&admin(), 1_000, &["books"]);
         // This clock is behind.
-        assert_eq!(later(Some(&old), 500), 1_001);
-        assert_eq!(later(Some(&old), 2_000), 2_000);
+        assert_eq!(later(Some(1_000), 500), 1_001);
+        assert_eq!(later(Some(1_000), 2_000), 2_000);
         let file = std::env::temp_dir().join(format!("freechan-version-{}", std::process::id()));
         let _ = fs::remove_file(&file);
         let versions = [1_000, 10, 10, 2_000].map(|now| next_version(&file, now).unwrap());

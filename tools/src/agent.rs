@@ -48,9 +48,10 @@ impl Signs for Agent {
     /// OpenSSH's agent takes at most about 256 KB.
     fn sign_bytes(&self, bytes: &[u8]) -> Result<Sig, String> {
         let failed = |why: &str| format!("{}: {why}", self.socket.display());
-        let answer = self
-            .ask(bytes)
-            .map_err(|e| failed(&format!("no answer from the agent: {e}")))?;
+        let answer = self.ask(bytes).map_err(|e| match e.kind() {
+            std::io::ErrorKind::UnexpectedEof => failed("no answer. Perhaps somebody said no"),
+            _ => failed(&format!("no answer from the agent: {e}")),
+        })?;
         const SIGNED: u8 = 14;
         let signature = answer.last_chunk::<64>().map(|last| Sig::new(*last));
         let signature = signature.filter(|_| answer[0] == SIGNED);

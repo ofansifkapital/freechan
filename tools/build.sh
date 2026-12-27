@@ -25,7 +25,8 @@ contracts)
         cp "$built/$wasm/release/freechan_${name%:*}.wasm" "$folder/${name#*:}.wasm"
     done ;;
 page)
-    page="$folder/page"; rm -rf "$page"; mkdir "$page"
+    # An old one must not stay when this fails.
+    page="$folder/page"; rm -rf "$page" "$folder/page.tar.xz"; mkdir "$page"
     cargo build -q --profile webui --target $wasm -p freechan-webui
     wasm-bindgen --target web --no-typescript --remove-name-section \
         --remove-producers-section --out-dir "$page" --out-name webui \
