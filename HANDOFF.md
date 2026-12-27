@@ -365,8 +365,10 @@ Before the launch:
 
 After the launch:
 
-19. **Selling keys for Monero.** The user's newest idea, on 27 December: no website, but a bot in a public
-    room on River, see `docs/keys.md`, "How people get in". Older plans: The user's shop, a program of its own, checks a payment
+19. **Selling keys for Monero.** The user's plan since 27 December: no website, but a bot in a public
+    room on River, on their own Raspberry Pi, with a Monero wallet that can only view. See
+    `docs/keys.md`, "How people get in". The user watches the room and bans false bots by hand.
+    An older plan: the user's shop, a program of its own, checks a payment
     and hands out a key made in advance. It records which key went to which payment.
     Replace that with the keys of session 12. The user's idea, in the style of
     `freenet-bitcoin`: a separate address whose private view key is public, so anyone can
