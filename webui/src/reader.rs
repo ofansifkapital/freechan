@@ -1,6 +1,7 @@
 //! Keeps a connection to the node, and reads what the page wants. When the connection
 //! breaks, it connects again and reads again.
 
+use crate::version;
 use dioxus::prelude::*;
 use freechan_client::{
     deliver, listing, thread_page, Board, Gathered, Id, List, Listing, Node, Place, Route,
@@ -33,6 +34,8 @@ pub struct Shown {
     pub lists: Signal<HashMap<List, Lookup<Listing>>>,
     pub threads: Signal<HashMap<Id, Lookup<ThreadPage>>>,
     pub lost: Signal<bool>,
+    /// How often Freenet has told us what the box of the webUI holds.
+    pub versions: Signal<usize>,
 }
 
 impl Shown {
@@ -41,6 +44,7 @@ impl Shown {
             lists: use_signal(HashMap::new),
             threads: use_signal(HashMap::new),
             lost: use_signal(|| false),
+            versions: use_signal(|| 0),
         }
     }
 
@@ -106,6 +110,10 @@ async fn read_until_lost(
     };
     // Every page needs the tags of the board.
     pages.ask_list(&mut node, List::Front).await?;
+    let own = version::own_box();
+    if let Some(own) = &own {
+        node.follow(own).await?;
+    }
     let mut want = route.clone().map(Want::Page);
     loop {
         let thread = match want.take() {
@@ -147,7 +155,11 @@ async fn read_until_lost(
                 continue;
             }
         };
-        pages.answer(address, contents.as_deref());
+        if own == Some(address) {
+            *shown.versions.write() += 1;
+        } else {
+            pages.answer(address, contents.as_deref());
+        }
     }
 }
 

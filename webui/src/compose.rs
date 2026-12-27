@@ -61,6 +61,12 @@ impl Session {
         let id = member.id();
         self.member.set(Some(member));
         spawn_forever(async move {
+            // The node throws them away when a newer webUI arrives, and this page may need them then.
+            for place in [List::PROGRAM, ThreadBox::PROGRAM, ProfileBox::PROGRAM] {
+                let _ = code(place).await;
+            }
+        });
+        spawn_forever(async move {
             let last =
                 async { nickname(&mut Node::connect(&server()).await?, &board, code, id).await };
             let same = |member: &Option<Member>| member.as_ref().is_some_and(|m| m.id() == id);

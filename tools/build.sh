@@ -9,6 +9,7 @@
 # contracts/built holds the contracts that boards use. Another file there gives every box a new
 # address. CARGO_TARGET_DIR works as usual. "page" needs wasm-bindgen.
 set -eu
+export LC_ALL=C
 command="${1:-}"; [ $# = 2 ] || { sed -n 's/^#   //p' "$0"; exit 1; }
 mkdir -p "$2"; folder="$(cd "$2" && pwd)"
 cd "$(dirname "$0")/.."
@@ -26,17 +27,25 @@ contracts)
     done ;;
 page)
     # An old one must not stay when this fails.
-    page="$folder/page"; rm -rf "$page" "$folder/page.tar.xz"; mkdir "$page"
+    page="$folder/page"; rm -rf "$page" "$folder/page.tar.xz"; mkdir -p "$page/new"
     cargo build -q --profile webui --target $wasm -p freechan-webui
     wasm-bindgen --target web --no-typescript --remove-name-section \
-        --remove-producers-section --out-dir "$page" --out-name webui \
+        --remove-producers-section --out-dir "$page/new" --out-name webui \
         "$built/$wasm/webui/freechan-webui.wasm"
-    cp webui/style.css logo.png "$page/"
+    cp logo.png "$page/"
+    cp webui/style.css "$page/new/"
     # A client makes new boxes from these.
-    for name in index thread profile; do cp "$folder/contracts/$name.wasm" "$page/"; done
-    python3 -I -c 'import sys; page, board = (open(f).read() for f in sys.argv[1:]); print(
-        page.replace("BOARD", board.replace("<", "\\u003c")), end="")' \
-        webui/index.html "$folder/board.json" > "$page/index.html"
+    for name in index thread profile; do cp "$folder/contracts/$name.wasm" "$page/new/"; done
+    # Browsers may keep these files for days, so each build has names of its own. Only for
+    # index.html does Freenet tell them not to.
+    build="$({
+        cat webui/index.html "$folder/board.json"
+        cd "$page/new"; find . -type f | sort | xargs cat
+    } | sha256sum | cut -c 1-16)"
+    mv "$page/new" "$page/$build"
+    python3 -I -c 'import sys; page, board = (open(f).read() for f in sys.argv[1:3]); print(
+        page.replace("BUILD", sys.argv[3]).replace("BOARD", board.replace("<", "\\u003c")), end="")' \
+        webui/index.html "$folder/board.json" "$build" > "$page/index.html"
     tar --format=ustar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 \
         --mode=u=rwX,go=rX -C "$page" -cf "$folder/page.tar" .
     xz -9 --force "$folder/page.tar" ;;

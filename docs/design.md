@@ -187,6 +187,8 @@ seemed sensible and nobody has tested another.
 | Dates ahead of our clock | 1 hour | | a later date counts as the oldest |
 | Threads on a page | 40 | `THREADS_ON_A_PAGE` | |
 | Newest replies under a thread | 2 | `NEWEST` | decided by the user, until voting works |
+| Countdown before a page loads a new version | 15 s | `COUNTDOWN` | as River |
+| The same for a page in the background | 30 to 120 s | `HIDDEN`, `SPREAD` | as River; not all at once |
 | Lines before a post is folded | 40 | `LINES` | |
 | Characters of a post's ID | 8 shown, 16 in links and in `>>` of the reply button | | a post whose ID starts with the same 8 can be made in under an hour |
 
@@ -282,6 +284,15 @@ River. `client/src/moved.rs` does it for every client:
 - A program that needs one box, such as when a post is sent, looks at the older ones only when the new one
   is not there. Before a ban, `freechan-admin` reads them all, to show what the ban deletes.
 - Links stay the same: they name the thread and the post, not a box.
+
+A page that was opened before the move still writes to the old boxes. `webui/src/version.rs` follows the box of the
+webUI itself. When that changes, it waits until the node serves another build, and offers to load it. As in River,
+a page that is seen counts down first, and one in the background loads by itself. A member's page only says so,
+because loading it again logs them out.
+
+Each build of the webUI is in a folder that is named after its contents. Freenet tells browsers nothing about how
+long they may keep a file, and they could mix an old program with a new page for days (read in the source, and seen
+in the headers that a node sends).
 
 Tested on a private network with contracts that differ but have the same rules: up to seven moves of a board
 of 90 threads. The first visitor's browser needs a quarter of a second for each older front page.
