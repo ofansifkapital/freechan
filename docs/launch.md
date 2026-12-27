@@ -27,10 +27,9 @@ Nothing before step 6 reaches Freenet, so until then every mistake can be undone
    tools/build.sh contracts contracts/built
    git status --short
    tools/build.sh tools ~/freechan-programs
-   export PATH=~/freechan-programs:$PATH
    ```
 
-   The last line makes `freechan-admin` work by its name. It counts only for this terminal.
+   Wherever this page or the program itself says `freechan-admin`, type `~/freechan-programs/freechan-admin`.
 
    `git status` must print nothing. If it names a contract, this computer builds another file, and
    every box would get another address. Stop and find out why.
@@ -51,7 +50,11 @@ Nothing before step 6 reaches Freenet, so until then every mistake can be undone
    An agent loads its folder once, when it starts. It skips a key that is not there yet or has a passphrase,
    and does not say so. `split-ssh add freechan_admin` loads it later.
 
-   Copy only the three `.pub` files to a folder on the online computer, here `~/board-keys`.
+   Another word than `freechan` is fine too, for example to tell two boards apart. Then write it in place of
+   `freechan` in every `freechan_...` on this page and in the policy. Keep `admin`, `issuer` and `page`.
+
+   Copy only the three `.pub` files to a folder on the online computer, here `~/board-keys`. There they must
+   be called `admin.pub`, `issuer.pub` and `page.pub`.
 3. **Online, write the settings.** The name and the motto can change later. The short name is part
    of every address, so it cannot.
 
@@ -80,7 +83,6 @@ Nothing before step 6 reaches Freenet, so until then every mistake can be undone
    they are:
 
    ```
-   export PATH=~/freechan-programs:$PATH
    for key in admin issuer page; do
        ln --symbolic --verbose ~/.split-ssh/freechan_$key.sock ~/board/$key.agent
        SSH_AUTH_SOCK=~/board/$key.agent ssh-add -l
@@ -88,8 +90,12 @@ Nothing before step 6 reaches Freenet, so until then every mistake can be undone
    done
    ```
 
-   Qubes asks three times. For each key, the last two lines must show the same fingerprint. (Read in version
-   1.1.0 of the package, not tried yet.)
+   Qubes asks three times. For each key, the last two lines must show the same fingerprint. (Tested with
+   version 1.1.0 of the package. The lines for `rc.local` are not tried yet.)
+
+   From now on, read the name of the agent in each window of Qubes. `certify` and `members` use `issuer`,
+   `page` uses `page`, `send` uses none, and everything else uses `admin`. Say no to a window that names
+   another key, or that you did not expect. Then nothing is signed, and nothing is sent.
 5. **Approve the issuer, and build the webUI**, in this order, because the webUI contains the approval:
 
    ```
@@ -120,7 +126,15 @@ freechan-admin certify ~/board "ssh-ed25519 AAAA..."   for a key that they made
 freechan-admin members ~/board 10                      whole SkeletonKeys, in ~/board/skeletonkeys
 ```
 
-Qubes asks once for each member. `certify` prints a certificate in a frame, with the member's name. The
+Qubes asks once for each member. `certify` is better, because then you never have their secret. A member makes
+the key like this, on Linux or macOS. Without `-C ""` it would name their account and their computer:
+
+```
+ssh-keygen -t ed25519 -N "" -C "" -f freechan
+```
+
+This makes two files. `freechan` is their secret key, and stays with them. They send you `freechan.pub`: put its
+one line in quotes after `certify`, which prints a certificate in a frame, with the member's name. The
 member puts all of it below their secret key, and that text is their SkeletonKey:
 
 ```
@@ -181,11 +195,13 @@ key of an issuer, that key was stolen too.
 
    It shows the key and how many members stay. It warns when someone whom you admitted is not in the list,
    and when this computer has no list for that key.
-4. In the vault, put the old key aside, and make a new one in its place:
+4. In the vault, put the old key aside, and make a new one in its place. The old one stays in `~/.ssh`, so that it
+   is kept as safely as the others, but outside of `identities.d`, where it could get an agent again:
 
    ```
-   mkdir --verbose ~/stolen
-   mv --verbose ~/.ssh/identities.d/freechan_issuer/issuer* ~/stolen/
+   stolen=~/.ssh/stolen-$(date +%F-%H%M)
+   mkdir --verbose --mode=700 $stolen
+   mv --verbose ~/.ssh/identities.d/freechan_issuer/issuer* $stolen/
    ssh-keygen -t ed25519 -C issuer -f ~/.ssh/identities.d/freechan_issuer/issuer
    split-ssh reload freechan_issuer
    ```
