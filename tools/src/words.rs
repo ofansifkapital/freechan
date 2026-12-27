@@ -2,7 +2,7 @@
 //! the terminal as it is.
 
 use crate::agent::public_text;
-use freechan_client::{day, name, plain};
+use freechan_client::{day, name, plain, Board};
 use freechan_common::{v2::*, Id};
 use std::collections::BTreeSet;
 
@@ -147,6 +147,20 @@ pub fn page(archive: &[u8]) -> String {
         "PUBLISH A NEW WEBUI. Everyone who opens the board runs it.\n  {} bytes, fingerprint: {}\n",
         archive.len(),
         blake3::hash(archive).to_hex()
+    )
+}
+
+pub fn moved(board: &Board) -> String {
+    let same = |old: &str, new: &str| if old == new { "stays" } else { "new" };
+    let old = &board.earlier[0];
+    let new = &board.contracts;
+    format!(
+        "MOVE THE BOARD TO NEW CONTRACTS. Members carry the posts when they open a page.\n  \
+         lists:    {}\n  threads:  {}\n  profiles: {}\n  Do this only for contracts that were \
+         tested with the posts of the old ones.\n",
+        same(&old.index, &new.index),
+        same(&old.thread, &new.thread),
+        same(&old.profile, &new.profile),
     )
 }
 

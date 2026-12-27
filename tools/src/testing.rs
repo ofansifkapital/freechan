@@ -5,7 +5,7 @@
 
 use crate::{admit, approve, public};
 use ed25519_dalek::SigningKey;
-use freechan_client::{Board, Member};
+use freechan_client::{Board, Contracts, Member};
 use freechan_common::{v2::*, Id, Issuer};
 use serde::Serialize;
 
@@ -36,9 +36,12 @@ pub fn board() -> Board {
         admin: public(&admin()),
         began: 0,
         issuers: vec![approved(&issuer())],
-        index_code: code.clone(),
-        thread_code: code.clone(),
-        profile_code: code,
+        contracts: Contracts {
+            index: code.clone(),
+            thread: code.clone(),
+            profile: code,
+        },
+        earlier: vec![],
     }
 }
 

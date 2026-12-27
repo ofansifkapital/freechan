@@ -1,14 +1,13 @@
 //! Writing a post, and sending it to every box that it belongs in. Sending the same post again
 //! changes nothing, so after a failure a client can simply start over.
 
-use crate::file::contract;
-use crate::{pack_file, quoted, Board, Id, List, Member, Month, Node};
+use crate::{
+    deliver, open, pack_file, quoted, Board, Id, List, Member, Month, Node, ProfileBox, ThreadBox,
+};
 use freechan_common::v2::*;
 use freechan_index::IndexState;
 use freechan_thread_shard::{ThreadShardState, MAX_POSTS, MAX_REPLIES_PER_AUTHOR};
 use freechan_user_shard::UserShardState;
-use freenet_stdlib::prelude::{CodeHash, ContractCode, ContractKey};
-use serde::Serialize;
 
 /// What a member writes.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -87,9 +86,7 @@ pub async fn send(
     code: impl AsyncFn(&'static str) -> Result<Vec<u8>, String>,
     post: &PostV2,
 ) -> Result<(), String> {
-    let front = node
-        .read::<IndexState>(board.list(&List::Front).id())
-        .await?;
+    let front = open(node, board, &code, &List::Front).await?;
     let front = front.ok_or("Freenet cannot find the front page of this board. Try again.")?;
     if front
         .moderation
@@ -115,12 +112,12 @@ pub async fn send(
     };
     let (note, id) = (post.note(), post.post_id());
     let thread_id = note.thread_id();
-    let thread = board.thread(thread_id);
+    let thread = ThreadBox(thread_id);
     let missing = "Freenet cannot find this thread.";
 
     // Not to a thread that is not there: the reply would make a box with nothing to reply to.
     if !post.is_op() {
-        let held = to.node.read::<ThreadShardState>(thread.id()).await?;
+        let held = open(to.node, board, &to.code, &thread).await?;
         held.and_then(|held| held.op).ok_or(missing)?;
     }
     let mut new = ThreadShardState {
@@ -131,11 +128,10 @@ pub async fn send(
         true => new.op = Some(post.clone()),
         false => drop(new.replies.insert(id, post.clone())),
     }
-    let params = board.thread_params(thread_id);
-    deliver(to.node, &to.code, "thread", thread, &params, &new).await?;
+    deliver(to.node, board, &to.code, &thread, &new).await?;
 
     // A box says nothing when it leaves a post out.
-    let held = to.node.read::<ThreadShardState>(thread.id()).await?;
+    let held: Option<ThreadShardState> = to.node.read(board.thread(thread_id).id()).await?;
     let held = held.ok_or(missing)?;
     if let Some(why) = left_out(&held, post) {
         return Err(why);
@@ -169,8 +165,7 @@ impl<C: AsyncFn(&'static str) -> Result<Vec<u8>, String>> Sender<'_, C> {
             ..Default::default()
         };
         for list in lists_with(&first, &self.tags) {
-            let (address, params) = (board.list(&list), board.index_params(list.page()));
-            deliver(self.node, &self.code, "index", address, &params, &both).await?;
+            deliver(self.node, board, &self.code, &list, &both).await?;
         }
 
         let author = note.head.author;
@@ -179,9 +174,7 @@ impl<C: AsyncFn(&'static str) -> Result<Vec<u8>, String>> Sender<'_, C> {
             moderation: self.bans.clone(),
             ..Default::default()
         };
-        let params = board.profile_params(author);
-        let address = board.profile(author);
-        deliver(self.node, &self.code, "profile", address, &params, &profile).await?;
+        deliver(self.node, board, &self.code, &ProfileBox(author), &profile).await?;
 
         let mut others: Vec<Id> = note.head.post_refs.iter().map(|r| r.thread_id).collect();
         others.sort();
@@ -196,32 +189,16 @@ impl<C: AsyncFn(&'static str) -> Result<Vec<u8>, String>> Sender<'_, C> {
                 ..Default::default()
             };
             // The other thread may be gone, and this post does not need it.
-            let _ = self.node.update(board.thread(other), pack(&quote)).await;
+            let (address, quote) = (board.thread(other), pack(&quote));
+            let sent = self.node.update(address, quote.clone()).await;
+            // Or nobody has opened it since a move.
+            if sent.is_err() && !board.earlier.is_empty() {
+                let _ = open(self.node, board, &self.code, &ThreadBox(other)).await;
+                let _ = self.node.update(address, quote).await;
+            }
         }
         Ok(())
     }
-}
-
-/// Adds these contents to a box, and makes it first if Freenet does not have it. `code` gives the
-/// built contract with this name.
-pub async fn deliver(
-    node: &mut Node,
-    code: &impl AsyncFn(&'static str) -> Result<Vec<u8>, String>,
-    program: &'static str,
-    address: ContractKey,
-    settings: &impl Serialize,
-    contents: &impl Serialize,
-) -> Result<(), String> {
-    let contents = pack(contents);
-    if node.update(address, contents.clone()).await.is_ok() {
-        return Ok(());
-    }
-    let code = code(program).await?;
-    let hash: CodeHash = *ContractCode::from(&code[..]).hash();
-    if hash != *address.code_hash() {
-        return Err(format!("the file of the contract \"{program}\" is damaged"));
-    }
-    node.put(contract(&code, pack(settings)), contents).await
 }
 
 /// The lists that hold the notes of a thread. `tags` are those of the board.
@@ -260,15 +237,14 @@ pub fn left_out(thread: &ThreadShardState, post: &PostV2) -> Option<String> {
     })
 }
 
-/// The name that a member chose for their last post.
+/// The name that a member chose for their last post. `code` is as in `send`.
 pub async fn nickname(
     node: &mut Node,
     board: &Board,
+    code: impl AsyncFn(&'static str) -> Result<Vec<u8>, String>,
     member: Id,
 ) -> Result<Option<String>, String> {
-    let profile = node
-        .read::<UserShardState>(board.profile(member).id())
-        .await?;
+    let profile = open(node, board, &code, &ProfileBox(member)).await?;
     let notes = profile.iter().flat_map(|p| p.notes.values());
     let last = notes.max_by_key(|n| n.head.timestamp);
     Ok(last.and_then(|n| n.head.nickname.clone()))

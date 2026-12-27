@@ -2,8 +2,12 @@
 //! breaks, it connects again and reads again.
 
 use dioxus::prelude::*;
-use freechan_client::{listing, thread_page, Board, Id, List, Listing, Node, Route, ThreadPage};
-use freechan_common::v2::PostRef;
+use freechan_client::{
+    deliver, listing, thread_page, Board, Gathered, Id, List, Listing, Node, Place, Route,
+    ThreadBox, ThreadPage,
+};
+use freechan_common::v2::{Moderation, PostRef};
+use freenet_stdlib::prelude::ContractInstanceId;
 use futures::{
     future::{select, Either},
     StreamExt,
@@ -90,14 +94,18 @@ async fn read_until_lost(
     wanted: &mut UnboundedReceiver<Want>,
     mut shown: Shown,
 ) -> Result<std::convert::Infallible, String> {
-    let server = crate::window().location().origin().unwrap_or_default();
-    let mut node = Node::connect(&server).await?;
+    let mut node = Node::connect(&crate::server()).await?;
     shown.lost.set(false);
-    let mut asked = HashMap::new();
-    let front = *board.list(&List::Front).id();
-    asked.insert(front, Asked::List(List::Front));
+    let mut pages = Pages {
+        board,
+        shown,
+        lists: HashMap::new(),
+        threads: HashMap::new(),
+        asked: HashMap::new(),
+        bans: Moderation::default(),
+    };
     // Every page needs the tags of the board.
-    node.ask(&front).await?;
+    pages.ask_list(&mut node, List::Front).await?;
     let mut want = route.clone().map(Want::Page);
     loop {
         let thread = match want.take() {
@@ -106,9 +114,7 @@ async fn read_until_lost(
                 match page {
                     Route::New => None,
                     Route::List { list, .. } => {
-                        let address = *board.list(&list).id();
-                        asked.insert(address, Asked::List(list));
-                        node.ask(&address).await?;
+                        pages.ask_list(&mut node, list).await?;
                         None
                     }
                     Route::Thread { thread, .. } => Some(thread),
@@ -125,15 +131,13 @@ async fn read_until_lost(
             None => None,
         };
         if let Some(thread) = thread {
-            let address = *board.thread(thread).id();
-            asked.insert(address, Asked::Thread(thread));
             let mut threads = shown.threads.write();
             let entry = threads.entry(thread).or_insert(Lookup::Reading);
             if *entry == Lookup::Missing {
                 *entry = Lookup::Reading;
             }
             drop(threads);
-            node.ask(&address).await?;
+            pages.ask_thread(&mut node, thread).await?;
         }
 
         let (address, contents) = match select(pin!(node.answer()), wanted.next()).await {
@@ -143,27 +147,141 @@ async fn read_until_lost(
                 continue;
             }
         };
-        match asked.get(&address) {
+        pages.answer(address, contents.as_deref());
+    }
+}
+
+#[derive(Clone)]
+enum Asked {
+    List(List),
+    Thread(Id),
+}
+
+/// What each page is made of: its box and, after a move, the older ones.
+struct Pages<'a> {
+    board: &'a Board,
+    shown: Shown,
+    lists: HashMap<List, Gathered<List>>,
+    threads: HashMap<Id, Gathered<ThreadBox>>,
+    asked: HashMap<ContractInstanceId, Asked>,
+    /// Those of the front page.
+    bans: Moderation,
+}
+
+impl Pages<'_> {
+    async fn ask_list(&mut self, node: &mut Node, list: List) -> Result<(), String> {
+        let new = || Gathered::new(self.board, list.clone());
+        let boxes = self.lists.entry(list.clone()).or_insert_with(new);
+        for address in boxes.addresses() {
+            self.asked.insert(address, Asked::List(list.clone()));
+            node.ask(&address).await?;
+        }
+        Ok(())
+    }
+
+    async fn ask_thread(&mut self, node: &mut Node, thread: Id) -> Result<(), String> {
+        let new = || Gathered::new(self.board, ThreadBox(thread));
+        let boxes = self.threads.entry(thread).or_insert_with(new);
+        for address in boxes.addresses() {
+            self.asked.insert(address, Asked::Thread(thread));
+            node.ask(&address).await?;
+        }
+        Ok(())
+    }
+
+    fn answer(&mut self, from: ContractInstanceId, contents: Option<&[u8]>) {
+        match self.asked.get(&from).cloned() {
             Some(Asked::List(list)) => {
-                let index = contents.as_deref().and_then(read);
-                let found = index.map(|index| listing(list, &index, crate::now()));
-                let found = found.map_or(Lookup::Missing, Lookup::Found);
-                shown.lists.write().insert(list.clone(), found);
+                let boxes = self.lists.get_mut(&list).expect("it was asked for");
+                boxes.answer(&from, contents.and_then(read));
+                self.show_list(&list);
+                if list == List::Front && !self.board.earlier.is_empty() {
+                    // Now that the bans are known.
+                    let lists: Vec<List> = self.lists.keys().cloned().collect();
+                    lists
+                        .iter()
+                        .filter(|l| **l != list)
+                        .for_each(|l| self.show_list(l));
+                    let threads: Vec<Id> = self.threads.keys().copied().collect();
+                    threads.into_iter().for_each(|t| self.show_thread(t));
+                }
             }
             Some(Asked::Thread(thread)) => {
-                let state = contents.as_deref().and_then(read);
-                let page = state.and_then(|state| thread_page(*thread, &state));
-                let page = page.map_or(Lookup::Missing, Lookup::Found);
-                shown.threads.write().insert(*thread, page);
+                let boxes = self.threads.get_mut(&thread).expect("it was asked for");
+                boxes.answer(&from, contents.and_then(read));
+                self.show_thread(thread);
             }
             None => {}
         }
     }
+
+    fn show_list(&mut self, list: &List) {
+        let boxes = &self.lists[list];
+        let found = boxes.whole(self.board, &self.bans);
+        let lookup = match &found {
+            Some((index, _)) => Lookup::Found(listing(list, index, crate::now())),
+            None if boxes.is_complete() => Lookup::Missing,
+            None => return,
+        };
+        self.shown.lists.write().insert(list.clone(), lookup);
+        if let Some((index, missing)) = found {
+            if *list == List::Front {
+                self.bans = index.moderation.clone();
+            }
+            if self.knows_bans() {
+                let boxes = self.lists.get_mut(list).expect("it was just there");
+                carry(self.board, boxes, index, missing);
+            }
+        }
+    }
+
+    fn show_thread(&mut self, thread: Id) {
+        let boxes = &self.threads[&thread];
+        let found = boxes.whole(self.board, &self.bans);
+        let page = found
+            .as_ref()
+            .and_then(|(held, _)| thread_page(thread, held));
+        let lookup = match page {
+            Some(page) => Lookup::Found(page),
+            None if boxes.is_complete() => Lookup::Missing,
+            None => return,
+        };
+        self.shown.threads.write().insert(thread, lookup);
+        if let Some((held, missing)) = found.filter(|_| self.knows_bans()) {
+            let boxes = self.threads.get_mut(&thread).expect("it was just there");
+            carry(self.board, boxes, held, missing);
+        }
+    }
+
+    /// Without them, the posts of someone who was banned since a move could come back.
+    fn knows_bans(&self) -> bool {
+        self.lists
+            .get(&List::Front)
+            .is_some_and(Gathered::is_complete)
+    }
 }
 
-enum Asked {
-    List(List),
-    Thread(Id),
+/// Sends what the new box lacks, on a connection of its own. After a failure, the next visit to the
+/// page tries again.
+fn carry<P: Place + Clone + 'static>(
+    board: &Board,
+    boxes: &mut Gathered<P>,
+    whole: P::Held,
+    missing: Option<P::Held>,
+) {
+    let Some(missing) = missing else { return };
+    let new = boxes.addresses().next().expect("a page has a box");
+    boxes.answer(&new, Some(whole));
+    let (board, place) = (board.clone(), boxes.place.clone());
+    wasm_bindgen_futures::spawn_local(async move {
+        let sent = async {
+            let mut node = Node::connect(&crate::server()).await?;
+            deliver(&mut node, &board, &crate::code, &place, &missing).await
+        };
+        if let Err(why) = sent.await {
+            web_sys::console::warn_1(&format!("nothing was carried: {why}").into());
+        }
+    });
 }
 
 fn read<T: serde::de::DeserializeOwned>(contents: &[u8]) -> Option<T> {

@@ -5,7 +5,7 @@
 //! keys, and changes nothing on the board. It prints the address of each box that it finds, so that
 //! another node can be compared with this one.
 
-use freechan_client::{read, Board, List, Node, MAX_FILE};
+use freechan_client::{read, Board, List, Node, Place, ProfileBox, ThreadBox, MAX_FILE};
 use freechan_common::v2::Note;
 use freechan_index::IndexState;
 use freechan_thread_shard::ThreadShardState;
@@ -48,19 +48,39 @@ enum Kind {
 
 struct Followed {
     kind: Kind,
+    /// Its place in `Annals::boards`.
+    of: usize,
     connection: usize,
     found: bool,
 }
 
-struct Annals<'a> {
-    board: &'a Board,
+struct Annals {
+    /// The board, and then as it was before each move. What nobody has opened since is still in the
+    /// older boxes.
+    boards: Vec<Board>,
     boxes: HashMap<ContractInstanceId, Followed>,
     /// To ask for.
     waiting: VecDeque<ContractInstanceId>,
 }
 
-impl Annals<'_> {
-    fn add(&mut self, kind: Kind, address: ContractInstanceId) {
+impl Annals {
+    fn new(board: &Board) -> Self {
+        Self {
+            boards: [board.clone()].into_iter().chain(board.before()).collect(),
+            boxes: HashMap::new(),
+            waiting: VecDeque::new(),
+        }
+    }
+
+    /// Adds a box of the present board, and the one from before a move if an older box led to it.
+    fn add(&mut self, kind: Kind, of: usize, place: &impl Place) {
+        for of in [of, 0] {
+            let address = *place.address(&self.boards[of]).id();
+            self.add_address(kind, of, address);
+        }
+    }
+
+    fn add_address(&mut self, kind: Kind, of: usize, address: ContractInstanceId) {
         let connection = match self.boxes.get(&address) {
             // Anyone can attach the address of a thread as if it were a file.
             Some(b) if b.kind == Kind::File && kind != Kind::File => b.connection,
@@ -69,6 +89,7 @@ impl Annals<'_> {
         };
         let new = Followed {
             kind,
+            of,
             connection,
             found: false,
         };
@@ -95,9 +116,12 @@ impl Annals<'_> {
             }
         }
         let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs() as i64;
-        let months = self.board.months(now).into_iter().map(List::Archive);
-        for list in [List::Front].into_iter().chain(months) {
-            self.add(Kind::List, *self.board.list(&list).id());
+        let months = self.boards[0].months(now).into_iter().map(List::Archive);
+        let lists: Vec<List> = [List::Front].into_iter().chain(months).collect();
+        for of in 0..self.boards.len() {
+            for list in &lists {
+                self.add(Kind::List, of, list);
+            }
         }
     }
 
@@ -110,7 +134,7 @@ impl Annals<'_> {
         let Some(followed) = self.boxes.get_mut(&address) else {
             return Ok(());
         };
-        let new = !followed.found;
+        let (new, of) = (!followed.found, followed.of);
         followed.found = contents.is_some();
         let Some(contents) = contents else {
             return Ok(());
@@ -122,25 +146,23 @@ impl Annals<'_> {
             Kind::List => {
                 let list: IndexState = read(contents)?;
                 for tag in list.tags.iter().flat_map(|list| &list.tags) {
-                    self.add(Kind::List, *self.board.list(&List::Tag(tag.clone())).id());
+                    self.add(Kind::List, of, &List::Tag(tag.clone()));
                 }
-                self.add_notes(list.notes.values());
+                self.add_notes(of, list.notes.values());
             }
             Kind::Profile => {
                 let profile: UserShardState = read(contents)?;
-                self.add_notes(profile.notes.values());
+                self.add_notes(of, profile.notes.values());
             }
             Kind::Thread => {
                 let thread: ThreadShardState = read(contents)?;
                 for post in thread.op.iter().chain(thread.replies.values()) {
-                    self.add(Kind::Profile, *self.board.profile(post.body.author).id());
+                    self.add(Kind::Profile, of, &ProfileBox(post.body.author));
                     let shown = !thread.moderation.is_hidden(&post.post_id());
                     for file in post.body.attachment.iter().filter(|_| shown) {
                         for file in [&file.file].into_iter().chain(&file.preview) {
-                            self.add(
-                                Kind::File,
-                                ContractInstanceId::new(file.address.into_array()),
-                            );
+                            let address = ContractInstanceId::new(file.address.into_array());
+                            self.add_address(Kind::File, of, address);
                         }
                     }
                 }
@@ -150,10 +172,10 @@ impl Annals<'_> {
         Ok(())
     }
 
-    fn add_notes<'n>(&mut self, notes: impl Iterator<Item = &'n Note>) {
+    fn add_notes<'n>(&mut self, of: usize, notes: impl Iterator<Item = &'n Note>) {
         for note in notes {
-            self.add(Kind::Thread, *self.board.thread(note.thread_id()).id());
-            self.add(Kind::Profile, *self.board.profile(note.head.author).id());
+            self.add(Kind::Thread, of, &ThreadBox(note.thread_id()));
+            self.add(Kind::Profile, of, &ProfileBox(note.head.author));
         }
     }
 
@@ -183,11 +205,7 @@ impl Annals<'_> {
 }
 
 async fn follow(server: &str, board: &Board) -> Result<Infallible, String> {
-    let mut annals = Annals {
-        board,
-        boxes: HashMap::new(),
-        waiting: VecDeque::new(),
-    };
+    let mut annals = Annals::new(board);
     let mut connections: Vec<Node> = vec![];
     let mut open: HashMap<ContractInstanceId, Instant> = HashMap::new();
     let started = Instant::now();
@@ -317,11 +335,7 @@ mod tests {
             ..Default::default()
         };
 
-        let mut annals = Annals {
-            board: &board,
-            boxes: HashMap::new(),
-            waiting: VecDeque::new(),
-        };
+        let mut annals = Annals::new(&board);
         let front_page = *board.list(&List::Front).id();
         annals.ask_again(true);
         assert!(annals.boxes.contains_key(&front_page));
@@ -357,40 +371,70 @@ mod tests {
     }
 
     #[test]
+    fn it_follows_the_boxes_from_before_a_move_too() {
+        let old = board();
+        let new = Board {
+            contracts: freechan_client::Contracts {
+                index: "11111111111111111111111111111112".into(),
+                thread: "11111111111111111111111111111112".into(),
+                ..old.contracts.clone()
+            },
+            earlier: vec![old.contracts.clone()],
+            ..board()
+        };
+        let mut annals = Annals::new(&new);
+        annals.ask_again(true);
+        let [before, after] = [&old, &new].map(|b| *b.list(&List::Front).id());
+        assert!(annals.boxes.contains_key(&before) && annals.boxes.contains_key(&after));
+        // The first thread was there before the move, and nobody has opened it since.
+        let threads = [1, 2].map(|t| first_post(&member(t), "text", t.into(), &["books"]).note());
+        let front = |note: &Note| IndexState {
+            notes: [(note.post_id(), note.clone())].into(),
+            ..Default::default()
+        };
+        annals
+            .learn(before, Some(&pack(&front(&threads[0]))))
+            .unwrap();
+        annals
+            .learn(after, Some(&pack(&front(&threads[1]))))
+            .unwrap();
+        let known = |board: &Board, t: usize| {
+            let address = board.thread(threads[t].post_id());
+            annals.boxes.contains_key(address.id())
+        };
+        assert_eq!([known(&old, 0), known(&new, 0)], [true, true]);
+        assert_eq!([known(&old, 1), known(&new, 1)], [false, true]);
+    }
+
+    #[test]
     fn a_post_cannot_pass_off_a_thread_as_a_file() {
         let board = board();
-        let mut annals = Annals {
-            board: &board,
-            boxes: HashMap::new(),
-            waiting: VecDeque::new(),
-        };
-        let thread = *board.thread(Id::new([7; 32])).id();
-        annals.add(Kind::File, thread);
+        let mut annals = Annals::new(&board);
+        let place = ThreadBox(Id::new([7; 32]));
+        let thread = *board.thread(place.0).id();
+        annals.add_address(Kind::File, 0, thread);
         annals.learn(thread, Some(&[])).unwrap();
         annals.waiting.clear();
-        annals.add(Kind::Thread, thread);
+        annals.add(Kind::Thread, 0, &place);
         assert!(annals.boxes[&thread].kind == Kind::Thread);
         assert_eq!(annals.waiting, [thread]);
 
         // The other way round, a file cannot take the place of a thread either.
-        annals.add(Kind::File, thread);
+        annals.add_address(Kind::File, 0, thread);
         assert!(annals.boxes[&thread].kind == Kind::Thread);
     }
 
     #[test]
     fn missing_files_do_not_hold_up_threads() {
         let board = board();
-        let mut annals = Annals {
-            board: &board,
-            boxes: HashMap::new(),
-            waiting: VecDeque::new(),
-        };
+        let mut annals = Annals::new(&board);
         let file = |n| ContractInstanceId::new([n; 32]);
         for n in 0..100 {
-            annals.add(Kind::File, file(n));
+            annals.add_address(Kind::File, 0, file(n));
         }
-        let thread = *board.thread(Id::new([7; 32])).id();
-        annals.add(Kind::Thread, thread);
+        let place = ThreadBox(Id::new([7; 32]));
+        let thread = *board.thread(place.0).id();
+        annals.add(Kind::Thread, 0, &place);
         assert_eq!(annals.waiting.front(), Some(&thread));
 
         annals.waiting.clear();

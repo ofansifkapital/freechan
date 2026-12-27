@@ -23,18 +23,34 @@ pub struct Board {
     pub began: i64,
     /// Who may admit members. A box does not need to know: each post proves it.
     pub issuers: Vec<Issuer>,
-    /// Hash of the program of the front page, the tag pages and the archive, in base58.
-    pub index_code: String,
-    /// Hash of the program of the threads, in base58.
-    pub thread_code: String,
-    /// Hash of the program of the profiles, in base58.
-    pub profile_code: String,
+    pub contracts: Contracts,
+    /// Those that the board had before, the newest first. What nobody has opened since a move is
+    /// still in their boxes.
+    pub earlier: Vec<Contracts>,
+}
+
+/// Which contracts a board uses: the hash of each built file, in base58.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Contracts {
+    /// Of the front page, the tag pages and the archive.
+    pub index: String,
+    pub thread: String,
+    pub profile: String,
 }
 
 impl Board {
     pub fn from_json(json: &str) -> Result<Self, String> {
         serde_json::from_str(json)
             .map_err(|e| format!("cannot read the settings of the board: {e}"))
+    }
+
+    /// The board as it was before each move, the newest first. Only the addresses differ.
+    pub fn before(&self) -> impl Iterator<Item = Self> + '_ {
+        self.earlier.iter().map(|contracts| Self {
+            contracts: contracts.clone(),
+            earlier: vec![],
+            ..self.clone()
+        })
     }
 
     pub fn index_params(&self, page: Page) -> IndexParams {
@@ -62,15 +78,15 @@ impl Board {
     }
 
     pub fn list(&self, list: &List) -> ContractKey {
-        address(&self.index_code, &self.index_params(list.page()))
+        address(&self.contracts.index, &self.index_params(list.page()))
     }
 
     pub fn profile(&self, member: Id) -> ContractKey {
-        address(&self.profile_code, &self.profile_params(member))
+        address(&self.contracts.profile, &self.profile_params(member))
     }
 
     pub fn thread(&self, id: Id) -> ContractKey {
-        address(&self.thread_code, &self.thread_params(id))
+        address(&self.contracts.thread, &self.thread_params(id))
     }
 }
 

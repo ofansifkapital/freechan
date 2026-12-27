@@ -1424,6 +1424,7 @@ dependencies = [
  "dioxus",
  "freechan-client",
  "freechan-common",
+ "freenet-stdlib",
  "futures",
  "gloo-timers",
  "js-sys",

@@ -116,7 +116,8 @@ or decision numbers.
 Any change to a contract's built file gives it a new address, and leaves the old posts
 behind. Even a comment can do this, and so can updating a package. `rust-toolchain.toml`
 pins the compiler for the same reason. `contracts/built/` holds the files that boards use: replace
-them only when a move to new addresses is meant, with `tools/build.sh contracts contracts/built`.
+them only when a move to new addresses is meant, with `tools/build.sh contracts contracts/built`. `docs/launch.md`
+says how to move a board.
 
 ## Build and test
 

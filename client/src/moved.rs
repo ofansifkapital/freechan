@@ -1,0 +1,296 @@
+//! The boxes of a board, and what to do after a move.
+//!
+//! When the rules of a contract change, each of its boxes gets a new address, and starts empty.
+//! Whoever opens a page then reads the older boxes too, and carries what the new one lacks into it.
+//! They need no key, because the new contract checks every signature.
+
+use crate::{contract, Board, Id, List, Node};
+use freechan_common::v2::{pack, Contents, DeltaPayload, Moderation};
+use freechan_index::IndexState;
+use freechan_thread_shard::ThreadShardState;
+use freechan_user_shard::UserShardState;
+use freenet_stdlib::prelude::{CodeHash, ContractCode, ContractInstanceId, ContractKey};
+use serde::Serialize;
+use std::collections::BTreeSet;
+
+type Settings<P> = <<P as Place>::Held as Contents>::Settings;
+
+/// One box of a board, without its address, which a move changes.
+pub trait Place {
+    type Held: Contents<Settings: Serialize>;
+    /// The name of its built contract.
+    const PROGRAM: &'static str;
+
+    fn address(&self, board: &Board) -> ContractKey;
+    fn settings(&self, board: &Board) -> Settings<Self>;
+}
+
+impl Place for List {
+    type Held = IndexState;
+    const PROGRAM: &'static str = "index";
+
+    fn address(&self, board: &Board) -> ContractKey {
+        board.list(self)
+    }
+
+    fn settings(&self, board: &Board) -> Settings<Self> {
+        board.index_params(self.page())
+    }
+}
+
+/// Holds the thread with this ID.
+#[derive(Clone, Copy)]
+pub struct ThreadBox(pub Id);
+
+impl Place for ThreadBox {
+    type Held = ThreadShardState;
+    const PROGRAM: &'static str = "thread";
+
+    fn address(&self, board: &Board) -> ContractKey {
+        board.thread(self.0)
+    }
+
+    fn settings(&self, board: &Board) -> Settings<Self> {
+        board.thread_params(self.0)
+    }
+}
+
+/// Holds the profile of this member.
+#[derive(Clone, Copy)]
+pub struct ProfileBox(pub Id);
+
+impl Place for ProfileBox {
+    type Held = UserShardState;
+    const PROGRAM: &'static str = "profile";
+
+    fn address(&self, board: &Board) -> ContractKey {
+        board.profile(self.0)
+    }
+
+    fn settings(&self, board: &Board) -> Settings<Self> {
+        board.profile_params(self.0)
+    }
+}
+
+/// Adds these contents to a box, and makes it first if Freenet does not have it. `code` gives the
+/// built contract with this name.
+pub async fn deliver<P: Place>(
+    node: &mut Node,
+    board: &Board,
+    code: &impl AsyncFn(&'static str) -> Result<Vec<u8>, String>,
+    place: &P,
+    contents: &P::Held,
+) -> Result<(), String> {
+    let (address, contents) = (place.address(board), pack(contents));
+    if node.update(address, contents.clone()).await.is_ok() {
+        return Ok(());
+    }
+    let code = code(P::PROGRAM).await?;
+    let hash: CodeHash = *ContractCode::from(&code[..]).hash();
+    if hash != *address.code_hash() {
+        return Err(format!(
+            "the file of the contract \"{}\" is damaged",
+            P::PROGRAM
+        ));
+    }
+    let settings = pack(&place.settings(board));
+    node.put(contract(&code, settings), contents).await
+}
+
+/// The contents of a box, or of its newest predecessor if Freenet cannot find it. The older box
+/// stays as it is, and what is in it goes into the new one.
+pub async fn open<P: Place>(
+    node: &mut Node,
+    board: &Board,
+    code: &impl AsyncFn(&'static str) -> Result<Vec<u8>, String>,
+    place: &P,
+) -> Result<Option<P::Held>, String> {
+    let old = match newest(node, board, place).await? {
+        Some((old, true)) => old,
+        found => return Ok(found.map(|(held, _)| held)),
+    };
+    let front = newest(node, board, &List::Front).await?;
+    let bans = front.map(|(front, _)| front.moderation).unwrap_or_default();
+    let new = P::Held::default();
+    let (whole, missing) = carry(&place.settings(board), &new, [&old], &bans);
+    if let Some(missing) = missing {
+        deliver(node, board, code, place, &missing).await?;
+    }
+    Ok(Some(whole))
+}
+
+/// Says whether it comes from an older box.
+async fn newest<P: Place>(
+    node: &mut Node,
+    board: &Board,
+    place: &P,
+) -> Result<Option<(P::Held, bool)>, String> {
+    if let Some(held) = node.read(place.address(board).id()).await? {
+        return Ok(Some((held, false)));
+    }
+    for older in addresses(board, place).into_iter().skip(1) {
+        if let Some(held) = node.read(&older).await? {
+            return Ok(Some((held, true)));
+        }
+    }
+    Ok(None)
+}
+
+/// Where a box is, and then where it was before each move. A move need not change every contract.
+fn addresses(board: &Board, place: &impl Place) -> Vec<ContractInstanceId> {
+    let mut all = vec![*place.address(board).id()];
+    for older in board.before() {
+        let address = *place.address(&older).id();
+        if !all.contains(&address) {
+            all.push(address);
+        }
+    }
+    all
+}
+
+/// Puts the contents of older boxes together with those of the new one, by the rules of the new
+/// one. Returns the whole, and what the new box lacks of it. `bans` are those of the front page: no
+/// older box has heard of a ban since the move.
+pub fn carry<'a, C: Contents + 'a>(
+    settings: &C::Settings,
+    new: &C,
+    older: impl IntoIterator<Item = &'a C>,
+    bans: &Moderation,
+) -> (C, Option<C>) {
+    let mut all = new.clone();
+    let mut any = false;
+    for old in older {
+        any = true;
+        all.add(old.clone());
+    }
+    if !any {
+        return (all, None);
+    }
+    for ban in bans.bans.values() {
+        let ban = DeltaPayload::Ban(ban.clone());
+        all.add(C::from_change(ban).expect("every box takes bans"));
+    }
+    all.settle(settings);
+    // The new rules may refuse what the older ones took. That must not keep the rest out.
+    let mut whole = new.clone();
+    whole.add(allowed(without(all, new), settings));
+    whole.settle(settings);
+    let missing = without(whole.clone(), new);
+    let missing = (missing != C::default()).then_some(missing);
+    (whole, missing)
+}
+
+fn without<C: Contents>(mut all: C, known: &C) -> C {
+    let mut records = BTreeSet::new();
+    known.clone().retain(&mut |r| records.insert(r.to_vec()));
+    all.retain(&mut |r| !records.contains(r));
+    all
+}
+
+/// The records that pass the check of the new contract.
+fn allowed<C: Contents>(some: C, settings: &C::Settings) -> C {
+    if some.check(settings).is_ok() {
+        return some;
+    }
+    let mut count = 0;
+    some.clone().retain(&mut |_| {
+        count += 1;
+        true
+    });
+    let mut good = C::default();
+    if count > 1 {
+        for first in [true, false] {
+            let (mut half, mut i) = (some.clone(), 0);
+            half.retain(&mut |_| {
+                i += 1;
+                (i <= count / 2) == first
+            });
+            good.add(allowed(half, settings));
+        }
+    }
+    good
+}
+
+/// Reads many boxes with all their predecessors, and returns them in the same order.
+pub async fn gather<P: Place>(
+    node: &mut Node,
+    board: &Board,
+    places: impl IntoIterator<Item = P>,
+) -> Result<Vec<Gathered<P>>, String> {
+    let new = |place| Gathered::new(board, place);
+    let mut all: Vec<_> = places.into_iter().map(new).collect();
+    let addresses: Vec<_> = all.iter().flat_map(Gathered::addresses).collect();
+    let mut found = node.read_all(&addresses).await?.into_iter();
+    for one in &mut all {
+        let addresses: Vec<_> = one.addresses().collect();
+        for (address, held) in addresses.iter().zip(&mut found) {
+            one.answer(address, held);
+        }
+    }
+    Ok(all)
+}
+
+/// The contents of a box and of its predecessors, as they arrive one after the other.
+pub struct Gathered<P: Place> {
+    pub place: P,
+    /// The new one first.
+    boxes: Vec<(ContractInstanceId, Answer<P::Held>)>,
+}
+
+enum Answer<C> {
+    Waiting,
+    Missing,
+    Held(C),
+}
+
+impl<P: Place> Gathered<P> {
+    pub fn new(board: &Board, place: P) -> Self {
+        let boxes = addresses(board, &place).into_iter();
+        Self {
+            boxes: boxes.map(|a| (a, Answer::Waiting)).collect(),
+            place,
+        }
+    }
+
+    /// The new one first.
+    pub fn addresses(&self) -> impl Iterator<Item = ContractInstanceId> + '_ {
+        self.boxes.iter().map(|(address, _)| *address)
+    }
+
+    /// Notes what a box holds. `None` if Freenet cannot find it.
+    pub fn answer(&mut self, from: &ContractInstanceId, held: Option<P::Held>) {
+        for (_, answer) in self.boxes.iter_mut().filter(|(a, _)| a == from) {
+            *answer = held.clone().map_or(Answer::Missing, Answer::Held);
+        }
+    }
+
+    /// Whether Freenet has the new box.
+    pub fn is_there(&self) -> bool {
+        matches!(self.boxes.first(), Some((_, Answer::Held(_))))
+    }
+
+    /// Whether every box has answered.
+    pub fn is_complete(&self) -> bool {
+        let waits = |(_, answer): &(_, Answer<_>)| matches!(answer, Answer::Waiting);
+        !self.boxes.iter().any(waits)
+    }
+
+    /// As `carry`. `None` if no box has anything yet. What the new box lacks is only known once it
+    /// has answered.
+    pub fn whole(&self, board: &Board, bans: &Moderation) -> Option<(P::Held, Option<P::Held>)> {
+        let held = |(_, answer): &'_ (_, Answer<P::Held>)| match answer {
+            Answer::Held(held) => Some(held.clone()),
+            _ => None,
+        };
+        let first = self.boxes.first();
+        let known = !matches!(first, Some((_, Answer::Waiting)));
+        let new = first.and_then(held);
+        let older: Vec<_> = self.boxes.iter().skip(1).filter_map(held).collect();
+        if new.is_none() && older.is_empty() {
+            return None;
+        }
+        let new = new.unwrap_or_default();
+        let (whole, missing) = carry(&self.place.settings(board), &new, &older, bans);
+        Some((whole, missing.filter(|_| known)))
+    }
+}
