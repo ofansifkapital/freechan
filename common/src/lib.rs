@@ -63,16 +63,23 @@ impl Credential {
 }
 
 /// What a member signs: `body` starts with their issuer and their own key. The board comes first,
-/// so that a post is worth nothing on another board with the same issuer. Then the certificate, so
-/// that a thief of the issuer key cannot put another one on the post.
-pub fn on_board(admin: &Id, certificate: &Certificate, body: &[u8]) -> Vec<u8> {
-    let Certificate {
-        nonce,
-        since,
-        signature,
-    } = certificate;
-    let since = since.to_le_bytes();
-    [&admin[..], &nonce[..], &since, &signature[..], body].concat()
+/// so that a post is worth nothing on another board with the same issuer. Then the whole
+/// credential, so that nobody can put another one on the post, not even a thief of the issuer key.
+pub fn on_board(admin: &Id, credential: &Credential, body: &[u8]) -> Vec<u8> {
+    let Credential {
+        approval,
+        certificate,
+    } = credential;
+    [
+        &admin[..],
+        &approval.since.to_le_bytes(),
+        &approval.signature[..],
+        &certificate.nonce[..],
+        &certificate.since.to_le_bytes(),
+        &certificate.signature[..],
+        body,
+    ]
+    .concat()
 }
 
 /// Checks the signatures of one board. It remembers the approvals and certificates that it has
@@ -118,10 +125,7 @@ impl Admin {
         signature: &Sig,
         credential: &Credential,
     ) -> Result<(), String> {
-        let signed = ssh::envelope(
-            namespace,
-            &on_board(&self.key, &credential.certificate, body),
-        );
+        let signed = ssh::envelope(namespace, &on_board(&self.key, credential, body));
         ssh::check(member, &signed, signature)?;
         self.check_issuer(&Issuer {
             key: *issuer,

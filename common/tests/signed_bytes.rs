@@ -142,3 +142,20 @@ fn what_the_admin_signs() {
         ]
     );
 }
+
+#[test]
+fn what_a_member_signs_around_a_post() {
+    let credential = Credential {
+        approval: Approval {
+            since: 2,
+            signature: Sig::new([3; 64]),
+        },
+        certificate: Certificate {
+            nonce: id(4),
+            since: 5,
+            signature: Sig::new([6; 64]),
+        },
+    };
+    let signed = on_board(&id(1), &credential, b"post");
+    assert_eq!(hash(signed), "7afc0b4a812321cd");
+}

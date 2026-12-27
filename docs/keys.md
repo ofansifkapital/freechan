@@ -73,6 +73,7 @@ What is signed stays ours, because no standard says what a post is. It starts li
 
 ```
 board        the public key of the admin
+approval     the day when the admin approved the issuer, and the admin's signature
 certificate  the 104 bytes that travel with the post, see below
 issuer       the public key of the issuer who admitted the author
 then         author, date, title, tags, text and so on, in a fixed order
@@ -82,7 +83,8 @@ Votes start in the same way. Without `board`, a post would also be genuine on an
 approves the same issuer. Without `issuer`, a thief with one stolen issuer key could put certificates of
 their own on the posts of everybody. A ban of that key would then remove those posts too. Without
 `certificate`, such a thief could change since when the members of that issuer have their keys, on every post
-of theirs, also after the ban.
+of theirs, also after the ban. Without `approval`, anyone could do the same if the admin ever approved an
+issuer twice.
 
 The webUI is signed in the same way: its version, then the packed files. An agent takes at most 256 KB, but
 such a signature covers only a hash of the text, so its size does not matter.

@@ -455,6 +455,21 @@ fn a_thief_of_an_issuer_key_cannot_change_a_post_of_an_honest_member() {
 }
 
 #[test]
+fn nobody_can_put_another_approval_on_a_post() {
+    let (p, s, _) = thread();
+    // The admin approved the same issuer twice.
+    let approval = |day: i64| approve(&admin(), bob().issuer, 86400 * day).approval;
+    let mut by = bob();
+    by.credential.approval = approval(20_000);
+    let honest = post(&by, "honest", 1);
+    let s = p.send(&s, Post(honest.clone()));
+    let mut changed = honest;
+    // Of two equal posts, the one with the smaller bytes stays.
+    changed.credential.approval = approval(10_000);
+    p.refuses(&s, "another approval", Post(changed));
+}
+
+#[test]
 fn a_day_that_starts_at_noon_is_refused_though_it_is_signed() {
     let (p, s, _) = thread();
     let noon = 86400 / 2;
