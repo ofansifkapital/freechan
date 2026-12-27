@@ -101,6 +101,7 @@ Our history before 25 December 2026 is private. Never bring its commits in here;
   read until `webui/` replaces it. Do not fix or extend it. Where
   the new one cannot avoid JavaScript, write TypeScript.
 - `docs/design.md`: how the contracts work today, and why.
+- `docs/keys.md`: the next design of the keys, with OpenSSH. Decided, not built yet.
 
 The webUI is only one client; others, such as one for Emacs, will follow. So:
 
