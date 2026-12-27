@@ -38,12 +38,18 @@ Nothing before step 6 reaches Freenet, so until then every mistake can be undone
    Before the real launch, build the programs and the webUI on a second computer too, and compare
    them with `sha256sum`. The files are the same on both (tested in two folders, not yet on two
    computers).
-2. **In the vault, make the keys**, each with a passphrase of its own:
+2. **In the vault, make the keys.** Each gets a folder of its own, because the package `qubes-split-ssh`
+   starts one agent for each folder:
 
    ```
-   mkdir --verbose ~/board-keys && cd ~/board-keys
-   for key in admin issuer page; do ssh-keygen -t ed25519 -C $key -f $key; done
+   for key in admin issuer page; do
+       mkdir --parents --verbose ~/.ssh/identities.d/freechan_$key
+       ssh-keygen -t ed25519 -C $key -f ~/.ssh/identities.d/freechan_$key/$key
+   done
    ```
+
+   A key with a passphrase is not loaded when the vault starts, and nothing says so. Load it by hand each
+   time, with `split-ssh add freechan_admin`.
 
    Copy only the three `.pub` files to a folder on the online computer, here `~/board-keys`.
 3. **Online, write the settings.** The name and the motto can change later. The short name is part
@@ -54,17 +60,26 @@ Nothing before step 6 reaches Freenet, so until then every mistake can be undone
        "<name>" "<motto>" <short name>
    ```
 
-4. **Connect the agents.** Each key has an agent of its own in the vault, and `freechan-admin` looks for
-   them at `~/board/admin.agent`, `~/board/issuer.agent` and `~/board/page.agent`. With split-ssh, make
-   these three links to its sockets, for example:
+4. **Connect the agents.** In the vault, `split-ssh-agent@freechan_admin.service` must run, and the same for
+   `issuer` and `page`. In dom0, add the three lines from `docs/keys.md` to the policy. In the online qube,
+   write the name of the vault in `/rw/config/split-ssh-vault`, and add this to `/rw/config/rc.local`:
 
    ```
-   ln --symbolic --verbose <socket of freechan_admin> ~/board/admin.agent
-   SSH_AUTH_SOCK=~/board/admin.agent ssh-add -l
+   for key in admin issuer page; do systemctl start split-ssh-forwarder@freechan_$key.service; done
    ```
 
-   The second line must show one key: the one in `~/board/admin.pub`. (Tested with agents on one computer,
-   not yet with split-ssh.)
+   After a restart of that qube, its sockets are in `~/.split-ssh`. Tell `freechan-admin` where:
+
+   ```
+   for key in admin issuer page; do
+       ln --symbolic --verbose ~/.split-ssh/freechan_$key.sock ~/board/$key.agent
+       SSH_AUTH_SOCK=~/board/$key.agent ssh-add -l
+       ssh-keygen -l -f ~/board/$key.pub
+   done
+   ```
+
+   Qubes asks three times. For each key, the last two lines must show the same fingerprint. (Read in version
+   1.1.0 of the package, not tried yet.)
 5. **Approve the issuer, and build the webUI**, in this order, because the webUI contains the approval:
 
    ```
@@ -95,7 +110,7 @@ freechan-admin certify ~/board "ssh-ed25519 AAAA..."   for a key that they made
 freechan-admin members ~/board 10                      whole SkeletonKeys, in ~/board/skeletonkeys
 ```
 
-`certify` prints a certificate. The member puts it below their secret key, and that text is their
+Qubes asks once for each member. `certify` prints a certificate. The member puts it below their secret key, and that text is their
 SkeletonKey:
 
 ```
