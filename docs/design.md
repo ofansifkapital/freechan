@@ -1,6 +1,6 @@
 # How freechan works
 
-What the contracts do today, and why. Read in the source on 26 December 2026, unless it
+What the contracts do today, and why. Read in the source on 27 December 2026, unless it
 says otherwise. Whoever changes the code changes this document in the same branch. What
 we plan to change is in `HANDOFF.md`.
 
@@ -16,6 +16,7 @@ either gives a new box.
 | `freechan-thread-shard` | thread | first post, replies, votes on them, notes of posts elsewhere that quote them, bans, hidden posts, whether it is closed |
 | `freechan-index` | board, tag, and month of the archive | a note of each post, in the archive of each first post and a few replies; bans, and hidden posts; on the front page also the tags of the board |
 | `freechan-user-shard` | member | notes of their own posts, votes about them, bans, and hidden posts |
+| `freechan-page` | board | the webUI, with a version; the highest wins |
 | `client/file-contract.wasm`, not ours | file, and preview | the file |
 
 The front page, the tag pages and the archive share one program. A setting tells them apart.
@@ -25,28 +26,26 @@ what is not allowed. A client can lie, so a check that only a client makes prote
 
 ## Keys
 
-All signatures are Ed25519.
+`docs/keys.md` says who has which key, how the signatures and certificates of OpenSSH work, and why.
+In the code:
 
-1. The **admin key** signs a certificate for the **issuer key**. The admin's public key and
-   this certificate are in the settings of every box except the files.
-2. The issuer key signs each member's public key. That is their **credential**.
-3. The **member key** signs posts and votes. Each carries the credential, so every box can
-   check the whole chain by itself, every time.
+- `common/src/ssh.rs` rebuilds what OpenSSH signs, and checks it. `common/src/lib.rs` checks the whole
+  chain: the admin approved the issuer, the issuer admitted the member, the member signed the post.
+- The settings of every box name the **admin key**, and those of the webUI's box the **page key**. The
+  files need no key. Each post and vote carries the approval of its **issuer** and the certificate of its
+  author, so a box can check it by itself, every time.
+- A signature is made for one purpose (its namespace) and for one board. Used for another, it is false.
+- `freechan-admin` never sees the keys of the board. It asks one agent for each (`tools/src/agent.rs`), and
+  checks what comes back. `docs/launch.md` says how to use it.
 
-The admin key also signs tags, bans, hidden posts and closed threads. Because the
-certificate is in the settings, replacing the issuer key gives every box a new address.
+The webUI has a contract of our own, because the one that comes with Freenet wants a signature over the
+whole webUI, and an agent takes at most 256 KB (tested). Ours has the signature over a hash. It keeps
+Freenet's format for websites, so a node serves it in the same way. **It must never change after the
+launch**, or everyone needs a new address.
 
-A fourth key signs the webUI. It is in no box of ours, but whoever has it can replace the page that
-everyone opens. The webUI is in the contract for websites that comes with Freenet, unchanged
-(`tools/website-contract.wasm`).
-
-These keys, except those of the members, stay on a computer that is never online. `freechan-keys`
-makes them there and signs; `freechan-admin` runs online, writes requests and sends the signed ones.
-A request carries the signed posts that it is about, so `freechan-keys` checks for itself whom and
-what it hits (`tools/src/request.rs`). `docs/launch.md` says how to use both.
-
-A **SkeletonKey** is the member key with its credential, as a text. "Export ID" gives it, and
-"Import ID" takes it. The webUI keeps it in the memory of the tab and nowhere else.
+A **SkeletonKey** is the member key with its certificate, as a text that `ssh-keygen` reads too.
+"Export ID" gives it, and "Import ID" takes it. The webUI keeps it in the memory of the tab and nowhere
+else.
 
 ## Names
 
@@ -62,7 +61,7 @@ the six characters too, it needs hundreds to thousands of years (calculated). **
 A member can also choose a name, of 1 to 24 characters, only `a` to `z` and `_`. It is part of
 each signed post, so nobody can forge it, and a new name counts from the next post on. Two
 members may choose the same one. So a client must always show the other name with it, as in
-`some_name (qaanguuthroth.c1597a)`. The credential also says since when the member has the key.
+`some_name (qaanguuthroth.c1597a)`. The certificate also says since when the member has the key.
 
 ## Posts and notes
 
@@ -72,10 +71,10 @@ tags, attachment, and the posts that it quotes. So the signature also proves the
 can make a false one. The front page, tag pages, archive and profiles hold notes. A thread holds the
 notes of posts elsewhere that quote its own.
 
-A post's ID is the BLAKE3 hash of the bytes its author signed. In a reply, these include the
-ID of its thread, so nobody can copy an honest reply into another thread. A box works out the
-ID of each post and does not take it from the sender. A thread's ID is the ID of its first
-post, and is in the settings of its box, so the first post can never be replaced.
+A post's ID is the BLAKE3 hash of the bytes its author signed, without the key of the board and the certificate. In a
+reply, these include the ID of its thread, so nobody can copy an honest reply into another thread. A
+box works out the ID of each post and does not take it from the sender. A thread's ID is the ID of
+its first post, and is in the settings of its box, so the first post can never be replaced.
 
 A note proves that a member wrote the post, not that the thread still has it.
 
@@ -89,7 +88,7 @@ Every box but the files takes every change in three steps, whether it is a singl
 whole copy or a new box. `common/src/v2/contents.rs` holds the steps, and each contract its own
 rules:
 
-1. **Check** each record by itself: its signature, its credential, and that it is filed in
+1. **Check** each record by itself: its signature, its certificate and approval, and that it is filed in
    its own place. One forged record refuses the whole delivery.
 2. **Add** the records. Where two are about the same thing, the newer one wins. Between two
    equally new votes the approving one wins, and between other records the one with the
@@ -99,7 +98,7 @@ rules:
 
 To find out where two copies differ, one sends a summary: its records in up to 256 groups, and
 a hash of each group. The other sends its records of the groups that differ. So one new note
-on a full front page of 1.7 MB costs only a few KB.
+on a full front page of 2.4 MB costs only a few KB.
 
 What is left out is gone, unless some copy still has it. For example, a reply that found the
 thread full does not come back when a ban makes room.
@@ -110,8 +109,14 @@ post was written before or after a ban or a closing:
 - A ban is permanent, and removes everything that the member did, except the first posts of their
   threads, because the threads hang on them. The front page and the tag pages list such a thread
   only while others have replies in it. A ban names no box, so the same record is valid in all of
-  them. `freechan-admin` delivers it to each box that exists; in a thread that starts later, the
-  member can still write.
+  them. `freechan-admin` delivers it to the lists, to every thread that it knows of, and to the profile of
+  the member; in a thread that starts later, the member can still write. Their votes in the profiles of
+  others stay until a client brings the ban there.
+- An issuer can be banned like a member, after its key was stolen. The ban names the members to keep, and
+  everyone else whom that issuer admitted is out. The newest such ban counts, so the list can be corrected.
+  `freechan-admin` always sends the newest that it knows, because what an older one deletes does not come
+  back. It sends such a ban to no profile.
+  A client brings the bans of the front page to every box that it writes to, because a new box knows of none.
 - Closing a thread names the replies that stay. Votes go on.
 - A full thread keeps the replies with the oldest dates. With false dates, someone can push
   out newer replies for good. The limit for each member keeps that to 100 a key.
@@ -151,9 +156,9 @@ seemed sensible and nobody has tested another.
 | Reason for a ban or for hiding | 256 bytes | `MAX_REASON` | |
 | Posts in a thread | 500, the first included | `MAX_POSTS` | decided by the user |
 | Replies by one member in a thread | 100 | `MAX_REPLIES_PER_AUTHOR` | decided by the user; limits what one key can push out |
-| Quotes by one member in a thread | 32 | `MAX_QUOTES_PER_AUTHOR` | |
+| Quotes by one member in a thread | 32 | `MAX_QUOTES_PER_AUTHOR` | no limit for all members together: about 15,000 would reach the 5 s (calculated), so 480 keys. Open, as for votes |
 | Votes in a thread | no limit | | open, see session 11 in `HANDOFF.md` |
-| Notes on the front page, and on each tag page | the 2,000 newest, and the first posts of their threads | `MAX_NOTES` | up to 4,000 in all, which take 1.3 s to check; Freenet stops a contract after 5 s |
+| Notes on the front page, and on each tag page | the 2,000 newest, and the first posts of their threads | `MAX_NOTES` | up to 4,000 in all, which take 1.3 s to check, and 3.0 s when every author is another (measured on this computer). Freenet stops a contract after 5 s, so a slow computer may refuse such a page |
 | Of these by one member | 200 | `MAX_NOTES_PER_MEMBER` | ten keys can fill the page |
 | Threads in a month of the archive | the 1,000 newest | `THREADS_IN_ARCHIVE` | with their replies, 4,000 notes again |
 | Of these by one member | 100 | `THREADS_IN_ARCHIVE_PER_MEMBER` | ten keys can fill the month |
@@ -225,8 +230,8 @@ central server: anyone can run one, and the board goes on without it.
 
 The front page and the tag pages hold only the newest notes, so an old thread falls off them,
 though it still exists. The archive keeps it findable: each month, in UTC, has a box with the
-first posts that carry a date in that month. A client knows the months from the date of the
-issuer's certificate.
+first posts that carry a date in that month. A client knows the months from the
+day when the board began, which is in `board.json`.
 
 A thread of a banned member stays only if somebody else, who is not banned, has replied in it. So
 good threads survive their author, and unanswered spam does not. The box cannot see the thread, so
@@ -239,12 +244,13 @@ wrote it before or after the ban.
 `client/src/send.rs` does this, for every client:
 
 1. The preview and the file, if there are any, each in its own box.
-2. The post, to its thread. For a reply, look first whether the thread is there. For a new
+2. Read the front page, for the tags and the bans of the board. The bans go along to every box below.
+3. The post, to its thread. For a reply, look first whether the thread is there. For a new
    thread, make the box.
-3. **Read the thread again.** A box does not say that it left a post out, and a refused post
+4. **Read the thread again.** A box does not say that it left a post out, and a refused post
    must not leave notes that lead nowhere. What is in the thread shows why: the member is banned
    or has too many replies, or the thread is closed or full.
-4. Then its note to the front page, to the page of each tag that the admin made, to the month of
+5. Then its note to the front page, to the page of each tag that the admin made, to the month of
    the archive in which the thread began, to the author's profile, and to each other thread that it
    quotes. In lists, **send a reply together with the note of its thread, in one delivery**: a
    small copy of the box that holds both. Sent one after the other, both are lost if the thread is

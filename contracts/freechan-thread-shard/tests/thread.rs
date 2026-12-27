@@ -2,9 +2,9 @@
 
 use ed25519_dalek::Signer;
 use freechan_client::Member;
-use freechan_common::v2::*;
+use freechan_common::{v2::*, Id};
 use freechan_thread_shard::*;
-use freechan_tools::{ban, close, hide, testing::*, vote};
+use freechan_tools::{approve, ban, ban_issuer, certify, close, hide, testing::*, vote};
 use freenet_stdlib::prelude::*;
 use DeltaPayload::{Ban, CloseThread, Post, Tombstone, Vote};
 
@@ -12,6 +12,10 @@ type Shard = ThreadShardState;
 type Thread = TestBox<ThreadShardParams>;
 
 // ─── Making records ──────────────────────────────────────────────────
+
+fn id(byte: u8) -> Id {
+    Id::new([byte; 32])
+}
 
 fn alice() -> Member {
     member(10)
@@ -43,7 +47,7 @@ fn quote_all(by: &Member, source: &str, targets: &[&PostV2], timestamp: i64) -> 
         thread_id: op().post_id(),
     };
     let body = SigningBodyV2 {
-        thread_id: Some([7; 32]),
+        thread_id: Some(id(7)),
         post_refs: targets.iter().map(post_ref).collect(),
         ..text(source, timestamp)
     };
@@ -68,7 +72,6 @@ fn closed(p: &Thread, timestamp: i64, kept: &[&PostV2]) -> DeltaPayload {
 fn settings(op: &PostV2) -> Thread {
     TestBox(ThreadShardParams {
         admin_pubkey: freechan_tools::public(&admin()),
-        genesis_issuer_cert: cert(),
         thread_id: op.post_id(),
         board_tag: "test".into(),
     })
@@ -125,13 +128,13 @@ fn forged_records_are_refused() {
     x.head.start = "changed".into();
     p.refuses(&s, "quote", DeltaPayload::Note(x));
 
-    // No credential, or somebody else's.
-    for by in [stranger(), borrower()] {
-        p.refuses(&s, "post", Post(post(&by, "never paid", 1)));
-        p.refuses(&s, "vote", Vote(vote(&by)));
-        p.refuses(&s, "quote", quote(&by, "never paid", &reply, 1));
+    // Without a genuine credential.
+    for (why, by) in cheats() {
+        p.refuses(&s, why, Post(post(&by, "never paid", 1)));
+        p.refuses(&s, why, Vote(vote(&by)));
+        p.refuses(&s, why, quote(&by, "never paid", &reply, 1));
         let op = first_post(&by, "never paid", 1, &["tag"]);
-        settings(&op).refuses(&Shard::default(), "first post", Post(op));
+        settings(&op).refuses(&Shard::default(), why, Post(op));
     }
 
     // Not signed by the admin, or not for this thread.
@@ -141,14 +144,14 @@ fn forged_records_are_refused() {
     p.refuses(&s, "banned by a member", Ban(x));
     let x = close(&bob.key, &thread, 1, &[]);
     p.refuses(&s, "closed by a member", CloseThread(x));
-    let x = close(&admin(), &[7; 32], 1, &[]);
+    let x = close(&admin(), &id(7), 1, &[]);
     p.refuses(&s, "closes another", CloseThread(x));
     let mut x = close(&admin(), &thread, 1, &[reply.post_id()]);
     x.kept.clear();
     p.refuses(&s, "changed closing", CloseThread(x));
 
     // From another thread, where it is honest.
-    let x = freechan_tools::testing::reply(&bob, [7; 32], "text", 1);
+    let x = freechan_tools::testing::reply(&bob, id(7), "text", 1);
     p.refuses(&s, "reply from elsewhere", Post(x));
     let x = SigningBodyV2 {
         thread_id: Some(thread),
@@ -157,10 +160,22 @@ fn forged_records_are_refused() {
     };
     p.refuses(&s, "reply with a title", Post(bob.write(x)));
 
-    // Padded, where nobody signed.
+    // Signed for another purpose.
     let mut x = post(&bob, "honest", 1);
-    x.credential.signature_b64.push(' ');
-    p.refuses(&s, "padded", Post(x));
+    x.signature = bob.sign(VOTE_NAMESPACE, &x.body.signing_bytes());
+    p.refuses(&s, "a post signed as a vote", Post(x));
+    let mut x = post(&bob, "honest", 1);
+    x.signature = bob.key.sign(&x.body.signing_bytes()).to_bytes().into();
+    p.refuses(&s, "bare bytes", Post(x));
+    let mut x = ban(&admin(), carol().id(), 1, "spam");
+    x.signature = hide(&admin(), carol().id(), 1, "spam").signature;
+    p.refuses(&s, "a ban signed as something else", Ban(x));
+
+    // Another issuer, whom the admin approved too.
+    let mut x = post(&bob, "honest", 1);
+    let other = member_of(&key(77), 11);
+    (x.body.issuer, x.credential) = (other.issuer, other.credential);
+    p.refuses(&s, "moved to another issuer", Post(x));
 
     // Over a limit, or not for a thread at all.
     let x = post(&bob, &"x".repeat(MAX_POST_TEXT + 1), 1);
@@ -173,7 +188,7 @@ fn forged_records_are_refused() {
     p.refuses(&s, "long reason", Ban(x));
     let mut x = vote(&bob);
     x.target = VoteTarget::Author(reply.post_id());
-    x.signature = bob.key.sign(&x.signing_bytes());
+    x.signature = bob.sign(VOTE_NAMESPACE, &x.signing_bytes());
     p.refuses(&s, "vote on a member", Vote(x));
 }
 
@@ -192,15 +207,6 @@ fn a_box_takes_only_its_own_first_post() {
     p.refuses(&Shard::default(), "in an empty box", Post(other));
 }
 
-#[test]
-fn an_issuer_without_the_signature_of_the_admin_is_refused() {
-    let (mut p, s, reply) = thread();
-    let forged = freechan_tools::certify(&key(66), &issuer(), 0);
-    p.0.genesis_issuer_cert.signature_b64 = forged.signature_b64;
-    let honest = vote_on(&carol(), &reply, true, 1);
-    p.refuses(&s, "uncertified issuer", honest);
-}
-
 /// Each record is honest, but filed as if it were about something else.
 #[test]
 fn records_filed_in_the_wrong_place_are_refused() {
@@ -210,16 +216,16 @@ fn records_filed_in_the_wrong_place_are_refused() {
     let v = vote(&bob(), VoteTarget::Post(r), true, 1);
     type Cheat<'a> = (&'a str, &'a dyn Fn(&mut Shard));
     let cheats: [Cheat; 10] = [
-        ("reply", &|s| drop(s.replies.insert([9; 32], reply.clone()))),
+        ("reply", &|s| drop(s.replies.insert(id(9), reply.clone()))),
         ("first post as a reply", &|s| {
             s.replies.insert(here, s.op.clone().unwrap());
         }),
         ("reply as the first post", &|s| s.op = Some(reply.clone())),
-        ("voter", &|s| drop(s.votes.insert((c, r), v.clone()))),
-        ("vote", &|s| drop(s.votes.insert((b, here), v.clone()))),
+        ("voter", &|s| s.votes.extend([((c, r), v.clone())])),
+        ("vote", &|s| s.votes.extend([((b, here), v.clone())])),
         ("quoting post", &|s| {
             let note = quote_all(&bob(), "yes", &[&reply], 1);
-            s.quotes.insert([1; 32], note);
+            s.quotes.insert(id(1), note);
         }),
         ("quoting post of this thread", &|s| {
             let mut body = post(&bob(), "x", 1).body;
@@ -228,15 +234,15 @@ fn records_filed_in_the_wrong_place_are_refused() {
             s.quotes.insert(note.post_id(), note);
         }),
         ("ban", &|s| {
-            let ban = ban(&admin(), stranger().id(), 1, "spam");
+            let ban = ban(&admin(), member(66).id(), 1, "spam");
             s.moderation.bans.insert(c, ban);
         }),
         ("hidden post", &|s| {
-            let t = hide(&admin(), [9; 32], 1, "spam");
+            let t = hide(&admin(), id(9), 1, "spam");
             s.moderation.hidden.insert(r, t);
         }),
         ("closing", &|s| {
-            s.closed = Some(close(&admin(), &[7; 32], 1, &[]))
+            s.closed = Some(close(&admin(), &id(7), 1, &[]))
         }),
     ];
     for (what, cheat) in cheats {
@@ -335,7 +341,7 @@ fn a_closed_thread_keeps_what_the_admin_kept() {
     assert!(p.send(&ours, Post(late.clone())) == ours);
 
     // A copy that missed the closing is not refused, and what else it has arrives.
-    let theirs = p.send_all(&s, [Post(late), banned(&stranger(), 1)]);
+    let theirs = p.send_all(&s, [Post(late), banned(&member(66), 1)]);
     let both = p.exchange(&ours, &theirs);
     assert!(both.closed.is_some() && both.moderation.bans.len() == 1);
     assert_eq!(both.replies, s.replies);
@@ -377,10 +383,7 @@ fn copies_agree_when_the_admin_did_something_twice() {
 #[test]
 fn copies_agree_when_a_member_has_two_credentials() {
     let (p, s, reply) = thread();
-    let again = Member {
-        credential: freechan_tools::admit(&issuer(), &bob().key, 1),
-        ..bob()
-    };
+    let again = admitted_again(&bob());
     let op = |by: &Member| first_post(by, "by bob", 1, &["tag"]);
     let own = settings(&op(&bob()));
     let [a, b] = [bob(), again.clone()].map(|by| own.send(&Shard::default(), Post(op(&by))));
@@ -417,6 +420,116 @@ fn the_newest_vote_of_each_member_counts() {
     assert_eq!(result(&cast(&b, false, 1), &cast(&b, true, 2)), [(2, true)]);
     assert_eq!(result(&cast(&b, true, 1), &cast(&b, false, 1)), [(1, true)]);
     assert_eq!(result(&cast(&b, true, 1), &cast(&c, false, 1)).len(), 2);
+}
+
+/// The member has two issuers, and one of them is banned later.
+#[test]
+fn a_vote_through_a_banned_issuer_never_replaces_another() {
+    let (p, s, reply) = thread();
+    let stolen = key(77);
+    let vote = |by: &Member, ts| vote_on(by, &reply, true, ts);
+    let honest = slip_in(&s, vote(&bob(), 1));
+    let newer = slip_in(&s, vote(&member_of(&stolen, 11), 2));
+    let ban = ban_issuer(&admin(), freechan_tools::public(&stolen), &[], 1, "stolen");
+    let banned = p.send(&s, Ban(ban));
+    let both = p.exchange(&honest, &banned);
+    assert_eq!(both.votes.len(), 1);
+    assert!(p.exchange(&both, &newer) == both);
+    p.settled(both, &[honest, newer, banned]);
+}
+
+/// Two copies of a post that differ only in the certificate have the same ID, and one replaces the
+/// other. So only the author may choose it.
+#[test]
+fn a_thief_of_an_issuer_key_cannot_change_a_post_of_an_honest_member() {
+    let (p, s, _) = thread();
+    let certificate = |day: i64, nonce| certify(&issuer(), &bob().id(), 86400 * day, id(nonce));
+    let mut by = bob();
+    by.credential.certificate = certificate(20_000, 7).unwrap();
+    let honest = post(&by, "honest", 1);
+    let s = p.send(&s, Post(honest.clone()));
+    let mut changed = honest;
+    // Of two equal posts, the one with the smaller bytes stays.
+    changed.credential.certificate = certificate(30_000, 0).unwrap();
+    p.refuses(&s, "another certificate", Post(changed));
+}
+
+#[test]
+fn nobody_can_put_another_approval_on_a_post() {
+    let (p, s, _) = thread();
+    // The admin approved the same issuer twice.
+    let approval = |day: i64| approve(&admin(), bob().issuer, 86400 * day).approval;
+    let mut by = bob();
+    by.credential.approval = approval(20_000);
+    let honest = post(&by, "honest", 1);
+    let s = p.send(&s, Post(honest.clone()));
+    let mut changed = honest;
+    // Of two equal posts, the one with the smaller bytes stays.
+    changed.credential.approval = approval(10_000);
+    p.refuses(&s, "another approval", Post(changed));
+}
+
+#[test]
+fn a_day_that_starts_at_noon_is_refused_though_it_is_signed() {
+    let (p, s, _) = thread();
+    let noon = 86400 / 2;
+    let mut by = bob();
+    by.credential.certificate = certify(&issuer(), &by.id(), noon, Id::default()).unwrap();
+    p.refuses(&s, "certificate", Post(post(&by, "x", 1)));
+    let mut by = bob();
+    by.credential.approval = approve(&admin(), by.issuer, noon).approval;
+    p.refuses(&s, "approval", Post(post(&by, "x", 1)));
+}
+
+#[test]
+fn a_certificate_of_one_issuer_is_not_remembered_for_another() {
+    let (p, s, _) = thread();
+    let mut moved = member_of(&key(77), 11);
+    moved.credential.certificate = bob().credential.certificate;
+    p.refuses(&s, "alone", Post(post(&moved, "x", 1)));
+    // The box sees sometimes the one first, and sometimes the other.
+    for text in ["a", "b", "c", "d", "e", "f"] {
+        let mut both = s.clone();
+        for post in [post(&bob(), text, 1), post(&moved, text, 1)] {
+            both.replies.insert(post.post_id(), post);
+        }
+        p.refuses_copy(&s, "together", &both);
+    }
+}
+
+#[test]
+fn a_banned_issuer_takes_replies_quotes_and_votes_along() {
+    let (p, mut s, reply) = thread();
+    let stolen = key(77);
+    let [kept, thief] = [12, 13].map(|seed| member_of(&stolen, seed));
+    for by in [&kept, &thief] {
+        let quote = quote(by, "yes", &reply, 1);
+        s = p.send_all(
+            &s,
+            [Post(post(by, "x", 1)), quote, vote_on(by, &reply, true, 1)],
+        );
+    }
+    let count = |s: &Shard| [s.replies.len(), s.quotes.len(), s.votes.len()];
+    assert_eq!(count(&s), [3, 2, 2]);
+    let ban_all = ban_issuer(
+        &admin(),
+        freechan_tools::public(&stolen),
+        &[kept.id()],
+        1,
+        "x",
+    );
+    let after = p.send(&s, Ban(ban_all));
+    assert_eq!(count(&after), [2, 1, 1]);
+    // A copy that still holds one of them is not settled.
+    let mut copies = [after.clone(), after.clone(), after.clone()];
+    copies[0].replies = s.replies.clone();
+    copies[1].quotes = s.quotes.clone();
+    copies[2].votes = s.votes.clone();
+    for copy in copies {
+        assert!(!p.accepts(&copy));
+    }
+    // Kept, but also banned alone.
+    assert_eq!(count(&p.send(&after, banned(&kept, 1))), [1, 0, 0]);
 }
 
 #[test]
@@ -523,9 +636,10 @@ fn a_member_adds_only_so_many_quotes() {
 
 fn copies_agree_however_they_meet(seed: u64) {
     let (p, base, reply) = thread();
-    let members = [alice(), bob(), carol()];
+    let stolen = key(77);
+    let members = [alice(), bob(), carol(), member_of(&stolen, 11)];
     let posts: Vec<_> = (0..6)
-        .map(|i| post(&members[i % 3], &format!("post {i}"), 200 + i as i64))
+        .map(|i| post(&members[i % 4], &format!("post {i}"), 200 + i as i64))
         .collect();
     let mut events: Vec<_> = posts.iter().cloned().map(Post).collect();
     for (i, by) in members.iter().enumerate() {
@@ -538,7 +652,11 @@ fn copies_agree_however_they_meet(seed: u64) {
         events.push(vote_on(by, &reply, i != 0, 1));
     }
     for ts in [1, 2] {
-        events.push(banned(&members[ts as usize], ts));
+        events.push(banned(&members[2], ts));
+        let keep = [bob().id()];
+        let issuer = freechan_tools::public(&stolen);
+        let ban = ban_issuer(&admin(), issuer, &keep[..2 - ts as usize], ts, "x");
+        events.push(Ban(ban));
         events.push(Tombstone(hide(&admin(), reply.post_id(), ts, "x")));
         let kept = [&reply, &posts[ts as usize], &posts[3]];
         events.push(closed(&p, ts, &kept));
@@ -584,7 +702,7 @@ fn freenet_reaches_every_step() {
     assert_eq!(new(change(v)), pack(&voted));
     assert_eq!(new(UpdateData::State(state(&voted))), pack(&voted));
     assert_eq!(new(UpdateData::State(State::from(vec![]))), pack(&s));
-    let unpaid = post(&stranger(), "never paid", 1);
+    let unpaid = post(&cheats()[0].1, "never paid", 1);
     assert!(update(change(Post(unpaid))).is_err());
     assert!(update(UpdateData::RelatedState {
         related_to: ContractInstanceId::new([1; 32]),

@@ -193,12 +193,14 @@ test("sending again after a failure does not make a second post", async ({ page,
 test("nothing is sent before the tags of the board are there", async ({ page, app }) => {
   await open(app, 13);
   // The front page is the only large box here.
-  let held = true;
+  let release = () => {};
+  const waiting = new Promise<void>((resolve) => (release = resolve));
   await page.routeWebSocket(/contract.command/, (socket) => {
     const node = socket.connectToServer();
     socket.onMessage((message) => node.send(message));
-    node.onMessage((message) => {
-      if (!held || message.length < 150_000) socket.send(message);
+    node.onMessage(async (message) => {
+      if (message.length >= 150_000) await waiting;
+      socket.send(message);
     });
   });
   await page.reload();
@@ -206,13 +208,11 @@ test("nothing is sent before the tags of the board are there", async ({ page, ap
   const text = unique("Too early");
   await field(app, "Text").fill(text);
   await button(app, "Send").click();
-  await expect(alert(app)).toContainText("The tags of the board have not arrived yet.");
-  await expect(app.locator("article.post", { hasText: text })).toHaveCount(0);
-  held = false;
-  await app.getByRole("link", { name: "front page" }).click();
-  await app.locator("article .tags a").first().waitFor();
-  await page.goBack();
-  await button(app, "Try again").click();
+  const there = await elsewhere(page);
+  await expect(there.locator("article.post").first()).toBeVisible();
+  await page.waitForTimeout(3_000);
+  await expect(there.locator("article.post", { hasText: text })).toHaveCount(0);
+  release();
   await expect(app.locator("article.wanted")).toContainText(text);
   await app.locator("main > .meta a").first().click();
   await expect(app.locator(".reply", { hasText: text })).toBeVisible();

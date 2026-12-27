@@ -7,8 +7,8 @@
 #   test-board.sh stop <folder>
 #
 # The board is made on node A (port 7571). Read it on node B (port 7572): then it has
-# travelled. Its keys are in <folder>/keys, so `freechan-admin` and `freechan-keys` work on it too.
-# It needs wasm-bindgen, and freenet, which FREENET can name. CARGO_TARGET_DIR works as usual.
+# travelled. Its keys are in agents of their own, so `freechan-admin` works on it too. It needs
+# OpenSSH, wasm-bindgen, and freenet, which FREENET can name. CARGO_TARGET_DIR works as usual.
 set -eu
 command="$1"; mkdir -p "$2"; folder="$(cd "$2" && pwd)"; threads="${3:-30}"
 cd "$(dirname "$0")/.."
@@ -45,6 +45,26 @@ node_b() {
     node B 7572 31372 --gateway "127.0.0.1:31371,$public"
 }
 
+# Throwaway keys. Never the agent in SSH_AUTH_SOCK, which is the user's own.
+agents() {
+    mkdir -p "$folder/keys"
+    for name in admin issuer page; do
+        kill -0 "$(cat "$folder/$name.pid" 2>/dev/null)" 2>/dev/null && continue
+        rm -f "$folder/$name.agent"
+        [ -e "$folder/keys/$name" ] || ssh-keygen -q -t ed25519 -N "" -C "$name" -f "$folder/keys/$name"
+        setsid ssh-agent -D -a "$folder/$name.agent" > /dev/null 2>&1 < /dev/null &
+        echo $! > "$folder/$name.pid"
+        until [ -S "$folder/$name.agent" ]; do sleep 0.1; done
+        SSH_AUTH_SOCK="$folder/$name.agent" ssh-add -q "$folder/keys/$name"
+    done
+}
+
+admin() { # a command, and what follows the folder
+    command="$1"; shift
+    echo yes | "$programs/freechan-admin" "$command" "$folder" "$@" > "$folder/admin.log" 2>&1 ||
+        { cat "$folder/admin.log" >&2; exit 1; }
+}
+
 stop() {
     for pid in "$folder"/*.pid; do
         [ -e "$pid" ] || continue
@@ -55,10 +75,8 @@ stop() {
 
 publish() {
     tools/build.sh page "$folder"
-    rm -rf "$folder/requests"
-    "$programs/freechan-admin" page "$folder" > /dev/null
-    echo yes | "$programs/freechan-keys" sign "$folder/keys" "$folder"/requests/page-*.request > /dev/null
-    "$programs/freechan-admin" send "$folder" "$folder"/requests/page-*.signed > /dev/null
+    agents
+    admin page
     echo "http://127.0.0.1:7572/v1/contract/web/$(cat "$folder/address")/"
 }
 
@@ -70,10 +88,10 @@ start)
     node A 7571 31371 --is-gateway \
         --public-network-address 127.0.0.1 --public-network-port 31371
     node_b
-    "$programs/test-board" keys "$folder" "$threads"
-    "$programs/freechan-admin" start "$folder" 127.0.0.1:7571 "$folder/keys/public.json" \
-        "$folder/built" freechan "a motto for tests" test > /dev/null
-    "$programs/test-board" fill "$folder" "$threads"
+    agents
+    admin start 127.0.0.1:7571 "$folder/keys" "$folder/built" freechan "a motto for tests" test
+    admin approve "$folder/issuer.pub"
+    "$programs/test-board" "$folder" "$threads"
     publish ;;
 page) publish ;;
 restart)

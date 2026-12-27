@@ -2,9 +2,13 @@ import { readFileSync } from "node:fs";
 import { box, button, expect, folder, key, login, test } from "./board";
 
 const file = `${folder}/member.key`;
-const secret = /Seed: (.*)/.exec(key)![1];
+// The whole lines between BEGIN and END, and the 32 secret bytes in them.
+const lines = /KEY-----\n([^-]*)-----END/.exec(key)![1].split("\n").filter((line) => line.length === 70);
+const inner = Buffer.from(/KEY-----\n([^-]*)-----END/.exec(key)![1], "base64");
+const at = inner.indexOf(Buffer.from([0, 0, 0, 64])) + 4;
+const secret = inner.subarray(at, at + 32);
+const secrets = [...lines, secret.toString("latin1"), secret.toString("hex"), secret.toString("base64")];
 const name = /^[a-z]+\.[0-9a-f]{6}$/;
-
 
 test("every post has the name of its author", async ({ app }) => {
   await app.getByRole("link", { name: "Reading thread: long novels" }).first().click();
@@ -57,10 +61,14 @@ test("a member logs in, saves the same key again, and logs out", async ({ page, 
   await expect(button(app, "Import ID")).toBeVisible();
   await expect(app.locator(".login .author")).toHaveCount(0);
 
-  const bytes = Buffer.from(secret, "base64").toString("latin1");
+  expect(at).toBeGreaterThan(4);
+  expect(lines.length).toBeGreaterThan(3);
   expect(sent.length).toBeGreaterThan(0);
-  expect(sent.filter((each) => each.includes(secret) || each.includes(bytes))).toEqual([]);
-  for (const frame of page.frames()) expect(await frame.content()).not.toContain(secret);
+  expect(sent.filter((each) => secrets.some((secret) => each.includes(secret)))).toEqual([]);
+  for (const frame of page.frames()) {
+    const content = await frame.content();
+    expect(secrets.filter((secret) => content.includes(secret))).toEqual([]);
+  }
 });
 
 test("the copy button copies the whole key", async ({ page, app }) => {
@@ -95,12 +103,14 @@ test("a key can come from a file", async ({ app }) => {
 });
 
 test("a wrong key does not log in, and says why", async ({ app }) => {
-  const other = Buffer.alloc(32, 7).toString("base64");
   await login(app, "hello");
   await expect(app.getByRole("alert")).toContainText("not a complete SkeletonKey");
-  await box(app).fill(key.replace(secret, other));
+  await box(app).fill(key.replace(lines[3], [...lines[3]].reverse().join("")));
   await button(app, "Import").click();
-  await expect(app.getByRole("alert")).toContainText("damaged, or it is for another board");
+  await expect(app.getByRole("alert")).toContainText("The secret part of this SkeletonKey is damaged");
+  await box(app).fill(key.slice(0, key.indexOf("-----BEGIN SKELETONKEY CERTIFICATE")));
+  await button(app, "Import").click();
+  await expect(app.getByRole("alert")).toContainText("The certificate is missing");
   await expect(app.locator(".login .author")).toHaveCount(0);
   await button(app, "Cancel").click();
   await expect(app.getByRole("dialog")).toHaveCount(0);

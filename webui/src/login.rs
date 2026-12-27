@@ -66,7 +66,7 @@ fn Import(board: Board, done: EventHandler<Option<Member>>) -> Element {
             aria_label: "SkeletonKey",
             spellcheck: false,
             autocomplete: "off",
-            placeholder: "-----BEGIN SKELETONKEY-----",
+            placeholder: "-----BEGIN OPENSSH PRIVATE KEY-----",
             value: "{text}",
             oninput: move |event| text.set(event.value()),
         }

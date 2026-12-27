@@ -1,10 +1,10 @@
 //! What every box does in the same way with what arrives.
 
-use super::ENVELOPE_VERSION;
 use super::{
-    keep, pack, retain, BanRecord, DeltaEnvelope, DeltaPayload, TombstoneRecordV2, Wanted,
+    keep, pack, retain, BanRecord, DeltaEnvelope, DeltaPayload, TombstoneRecordV2, VoteRecord,
+    Wanted, ENVELOPE_VERSION,
 };
-use ed25519_dalek::VerifyingKey;
+use crate::{Admin, Id};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -213,15 +213,15 @@ macro_rules! contract_of {
 /// What the admin did about members and posts. Every kind of box but the files holds this.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Moderation {
-    pub bans: BTreeMap<[u8; 32], BanRecord>,
+    pub bans: BTreeMap<Id, BanRecord>,
     /// Hidden posts.
-    pub hidden: BTreeMap<[u8; 32], TombstoneRecordV2>,
+    pub hidden: BTreeMap<Id, TombstoneRecordV2>,
 }
 
 impl Moderation {
     pub fn from_ban(ban: BanRecord) -> Self {
         Self {
-            bans: [(ban.author, ban)].into(),
+            bans: [(ban.key, ban)].into(),
             ..Self::default()
         }
     }
@@ -233,12 +233,29 @@ impl Moderation {
         }
     }
 
-    pub fn is_banned(&self, member: &[u8; 32]) -> bool {
-        self.bans.contains_key(member)
+    /// A member is also out when their issuer is, unless that ban keeps them.
+    pub fn is_banned(&self, issuer: &Id, member: &Id) -> bool {
+        let issuer = self.bans.get(issuer);
+        self.bans.contains_key(member) || issuer.is_some_and(|ban| !ban.keep.contains(member))
     }
 
-    pub fn is_hidden(&self, post: &[u8; 32]) -> bool {
+    pub fn is_hidden(&self, post: &Id) -> bool {
         self.hidden.contains_key(post)
+    }
+
+    /// Adds votes that passed `check`. Those that are banned go first: a member can have two
+    /// issuers, and a vote through the banned one must not take the place of the other.
+    pub fn add_votes<K: Ord>(
+        &self,
+        held: &mut BTreeMap<K, VoteRecord>,
+        mut new: BTreeMap<K, VoteRecord>,
+    ) {
+        for votes in [&mut *held, &mut new] {
+            votes.retain(|_, v| !self.is_banned(&v.issuer, &v.voter));
+        }
+        for (key, vote) in new {
+            keep(held, key, vote, VoteRecord::rank);
+        }
     }
 
     pub fn retain(&mut self, wanted: Wanted) {
@@ -246,9 +263,9 @@ impl Moderation {
         retain(&mut self.hidden, wanted);
     }
 
-    pub fn check(&self, admin: &VerifyingKey) -> Result<(), String> {
-        for (member, ban) in &self.bans {
-            filed(ban.author == *member)?;
+    pub fn check(&self, admin: &Admin) -> Result<(), String> {
+        for (key, ban) in &self.bans {
+            filed(ban.key == *key)?;
             ban.verify(admin)?;
         }
         for (post, record) in &self.hidden {
@@ -259,8 +276,8 @@ impl Moderation {
     }
 
     pub fn add(&mut self, new: Self) {
-        for (member, ban) in new.bans {
-            keep(&mut self.bans, member, ban, |b| b.timestamp);
+        for (key, ban) in new.bans {
+            keep(&mut self.bans, key, ban, |b| b.timestamp);
         }
         for (post, record) in new.hidden {
             keep(&mut self.hidden, post, record, |t| t.timestamp);

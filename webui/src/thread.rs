@@ -28,7 +28,7 @@ pub fn Thread(board: Board, thread: Id, page: ThreadPage, wanted: Option<[u8; 8]
         }
         for post in page.posts {
             Post {
-                key: "{hex(&post.at.post_id)}",
+                key: "{hex(&post.at.post_id[..])}",
                 wanted: found == Some(post.at),
                 answers: !page.closed && session.member.read().is_some(),
                 post,
@@ -125,8 +125,8 @@ fn Line(line: TextLine) -> Element {
 #[component]
 pub fn By(author: Author) -> Element {
     let own = name(&author.id);
-    let since = author.since.and_then(freechan_client::day);
-    let since = since.map_or(String::new(), |day| format!(", has this key since {day}"));
+    let since = freechan_client::day(author.since)
+        .map_or(String::new(), |day| format!(", has this key since {day}"));
     rsx! {
         span { class: "by", title: "{own}{since}",
             span { class: "author", style: "background: {color(&author.id)}",

@@ -117,7 +117,7 @@ async fn read_until_lost(
             Some(Want::Post(post)) => {
                 let known = match shown.threads.peek().get(&post.thread_id) {
                     Some(Lookup::Reading) => true,
-                    Some(Lookup::Found(page)) => page.find(&post.post_id).is_some(),
+                    Some(Lookup::Found(page)) => page.find(&post.post_id[..]).is_some(),
                     _ => false,
                 };
                 (!known).then_some(post.thread_id)

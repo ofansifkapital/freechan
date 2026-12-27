@@ -88,20 +88,20 @@ Our history before 25 December 2026 is private. Never bring its commits in here;
 ## The code
 
 - `contracts/`: the programs that run on Freenet, in Rust. One holds a thread, one the
-  front page, a tag page or a month of the archive, and one a member's profile. The one for
-  files is not ours, and is in `client/`.
+  front page, a tag page or a month of the archive, one a member's profile, and one the webUI. The one
+  for files is not ours, and is in `client/`.
 - `common/`: what the contracts share.
 - `client/`: what every client does in the same way: find the boxes of a board, read them,
   work out what to show, and send posts. It also has a small command line, to try it without a browser.
 - `webui/`: the new webUI, with Dioxus. It only shows things and takes input.
-- `tools/`: the programs that make keys and run a board, each written when a session needs
-  it. `docs/launch.md` says how to use them. `tools/test-board.sh` sets up a test board on a private
-  network on this computer.
+- `tools/`: the programs that run a board, each written when a session needs it.
+  `docs/launch.md` says how to use them. `tools/test-board.sh` sets up a test board on a
+  private network on this computer.
 - `web/`: the old webUI, in TypeScript. It no longer runs from here, and stays only to be
   read until `webui/` replaces it. Do not fix or extend it. Where
   the new one cannot avoid JavaScript, write TypeScript.
 - `docs/design.md`: how the contracts work today, and why.
-- `docs/keys.md`: the next design of the keys, with OpenSSH. Decided, not built yet.
+- `docs/keys.md`: the keys, signatures and certificates, which are those of OpenSSH.
 
 The webUI is only one client; others, such as one for Emacs, will follow. So:
 

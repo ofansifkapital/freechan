@@ -3,10 +3,10 @@
 //! With FREECHAN_COPIES set to a folder, the copies that must agree are also written there,
 //! for `fdev verify-merge`.
 
-use crate::{admit, certify, public};
+use crate::{admit, approve, public};
 use ed25519_dalek::SigningKey;
-use freechan_client::{Board, Id, Member};
-use freechan_common::{v2::*, IssuerCert};
+use freechan_client::{Board, Member};
+use freechan_common::{v2::*, Id, Issuer};
 use serde::Serialize;
 
 pub fn key(seed: u8) -> SigningKey {
@@ -21,8 +21,9 @@ pub fn issuer() -> SigningKey {
     key(2)
 }
 
-pub fn cert() -> IssuerCert {
-    certify(&admin(), &issuer(), 0)
+/// Approved since the first day of 1970.
+pub fn approved(issuer: &SigningKey) -> Issuer {
+    approve(&admin(), public(issuer), 0)
 }
 
 /// Its boxes have no real programs.
@@ -33,7 +34,8 @@ pub fn board() -> Board {
         motto: String::new(),
         tag: "test".into(),
         admin: public(&admin()),
-        issuer: cert(),
+        began: 0,
+        issuers: vec![approved(&issuer())],
         index_code: code.clone(),
         thread_code: code.clone(),
         profile_code: code,
@@ -41,34 +43,54 @@ pub fn board() -> Board {
 }
 
 pub fn member(seed: u8) -> Member {
-    let key = key(seed);
-    Member {
-        credential: admit(&issuer(), &key, 0),
-        key,
-    }
+    member_of(&issuer(), seed)
 }
 
-/// Has a stamp of their own, because they never bought a key.
-pub fn stranger() -> Member {
-    let key = key(66);
-    Member {
-        credential: admit(&key, &key, 0),
-        key,
-    }
+/// The same key can have more than one issuer.
+pub fn member_of(issuer: &SigningKey, seed: u8) -> Member {
+    let approval = approved(issuer).approval;
+    admit(public(&admin()), issuer, &approval, key(seed), 0)
 }
 
-/// Has a stamp that the issuer gave to someone else.
-pub fn borrower() -> Member {
-    Member {
-        key: key(66),
-        credential: member(10).credential,
-    }
+/// With another certificate for the same key, from another day.
+pub fn admitted_again(member: &Member) -> Member {
+    let approval = &member.credential.approval;
+    admit(member.board, &issuer(), approval, member.key.clone(), 86400)
+}
+
+/// All who never got a key: each with something that is not genuine.
+pub fn cheats() -> Vec<(&'static str, Member)> {
+    let (honest, own) = (member(66), key(66));
+    let mut borrowed = honest.clone();
+    borrowed.credential.certificate = member(10).credential.certificate;
+    let mut renamed = member_of(&own, 66);
+    renamed.issuer = honest.issuer;
+    let mut unapproved = member_of(&own, 66);
+    unapproved.credential.approval = honest.credential.approval.clone();
+    let mut own_approval = unapproved.clone();
+    own_approval.credential.approval = approve(&own, public(&own), 0).approval;
+    let mut other_day = honest.clone();
+    other_day.credential.certificate.since = 86400;
+    let mut other_approval = honest.clone();
+    other_approval.credential.approval.since = 86400;
+    let mut other_board = honest;
+    other_board.board = Id::new([9; 32]);
+    vec![
+        ("the certificate of another member", borrowed),
+        ("a certificate by themselves", renamed),
+        ("an issuer that nobody approved", unapproved),
+        ("an issuer that approved themselves", own_approval),
+        ("another day in the certificate", other_day),
+        ("another day in the approval", other_approval),
+        ("a signature for another board", other_board),
+    ]
 }
 
 pub fn text(content: &str, timestamp: i64) -> SigningBodyV2 {
     SigningBodyV2 {
         thread_id: None,
-        author: [0; 32],
+        issuer: Id::default(),
+        author: Id::default(),
         timestamp,
         content: content.into(),
         title: None,

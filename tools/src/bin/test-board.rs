@@ -1,4 +1,4 @@
-//! Makes throwaway keys for a test board, and fills it. `tools/test-board.sh` runs this.
+//! Fills a test board. `tools/test-board.sh` runs this.
 //!
 //! Every third thread has a picture, and a thread has 0 to 24 replies. The first member has a
 //! nickname. Some threads are special, for the browser tests:
@@ -16,12 +16,11 @@
 //! - 24: it claims to have the picture of thread 6, but links to something else. 27: its preview
 //!   has 3 MB.
 
-use ed25519_dalek::SigningKey;
 use freechan_client::{contract, send_file, short, Board, List, Member, Month, Node};
-use freechan_common::v2::*;
+use freechan_common::{ssh::midnight, v2::*, Id};
 use freechan_index::{IndexContract, Page};
 use freechan_thread_shard::{ThreadShard, ThreadShardState};
-use freechan_tools::{keys::Keys, *};
+use freechan_tools::{agent::Agent, *};
 use freechan_user_shard::UserShardContract;
 use std::path::Path;
 
@@ -72,7 +71,7 @@ struct Made {
 fn thread(
     t: usize,
     now: i64,
-    admin: &SigningKey,
+    admin: &Agent,
     members: &[Member],
     files: &[File],
     board: &Board,
@@ -109,7 +108,7 @@ fn thread(
             (4, 0) => {
                 let thread_id = first_post(6, now, members, files).post_id();
                 let quote = |post_id| PostRef { post_id, thread_id };
-                body.post_refs = vec![quote(thread_id), quote([0; 32])];
+                body.post_refs = vec![quote(thread_id), quote(Id::default())];
                 body.content = format!(">>{} and >>00000000", short(&thread_id));
             }
             (8, _) => body.content = "\n".repeat(16_000),
@@ -153,8 +152,8 @@ fn attachment(t: usize, files: &[File]) -> Option<Attachment> {
     };
     let (mut file, mut preview) = (files[file].clone(), files[6].clone());
     match t {
-        3 => file.hash = [0; 32],
-        21 => preview.hash = [0; 32],
+        3 => file.hash = Id::default(),
+        21 => preview.hash = Id::default(),
         24 => (file.address, file.name) = (preview.address, preview.name.clone()),
         27 => preview = files[7].clone(),
         _ => {}
@@ -170,6 +169,7 @@ fn first_post(t: usize, now: i64, members: &[Member], files: &[File]) -> PostV2 
     let author = &members[t % members.len()];
     author.write(SigningBodyV2 {
         thread_id: None,
+        issuer: author.issuer,
         author: author.id(),
         nickname: nickname(author, members),
         timestamp: now - 3600 * (t as i64 * 7 + 1),
@@ -184,27 +184,35 @@ fn first_post(t: usize, now: i64, members: &[Member], files: &[File]) -> PostV2 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [step, folder, threads] = &args[..] else {
-        return Err("usage: test-board keys|fill <folder of the board> <number of threads>".into());
+    let [folder, threads] = &args[..] else {
+        return Err("usage: test-board <folder of the board> <number of threads>".into());
     };
     let folder = Path::new(folder);
     let threads: usize = threads.parse()?;
     let now = now();
-    if step == "keys" {
-        // The board is as old as its oldest thread.
-        Keys::make(&folder.join("keys"), now - 3600 * 7 * threads as i64)?;
-        return Ok(());
-    }
-
     let code = |name: &str| std::fs::read(folder.join("contracts").join(name));
     let (index_code, thread_code) = (code("index.wasm")?, code("thread.wasm")?);
     let profile_code = code("profile.wasm")?;
-    let keys = Keys::read(&folder.join("keys"))?;
-    let members: Vec<Member> = (0..10)
-        .map(|_| keys.admit(now).map(|(_, member)| member))
-        .collect::<Result<_, _>>()?;
-    let admin = keys.admin;
-    let board = Board::from_json(&std::fs::read_to_string(folder.join("board.json"))?)?;
+    let settings = folder.join("board.json");
+    let mut board = Board::from_json(&std::fs::read_to_string(&settings)?)?;
+    // The board is as old as its oldest thread.
+    board.began = now - 3600 * 7 * threads as i64;
+    std::fs::write(&settings, serde_json::to_string(&board)?)?;
+    let (admin, issuer) = (
+        Agent::open(folder, "admin")?,
+        Agent::open(folder, "issuer")?,
+    );
+    let approved = board.issuers.first().ok_or("approve the issuer first")?;
+    let admit = || {
+        admit(
+            board.admin,
+            &issuer,
+            &approved.approval,
+            new_key(),
+            midnight(now),
+        )
+    };
+    let members: Vec<Member> = (0..10).map(|_| admit()).collect();
 
     let node = std::fs::read_to_string(folder.join("node"))?;
     let mut node = Node::connect(&format!("http://{node}")).await?;
@@ -254,9 +262,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .await?;
     }
     // Anyone can make a box without contents. It must not stop a client that comes across it.
-    let empty = pack(&board.thread_params([0x11; 32]));
+    let nobody = Id::new([0x11; 32]);
+    let empty = pack(&board.thread_params(nobody));
     node.put(contract(&thread_code, empty), vec![]).await?;
-    let held: Option<ThreadShardState> = node.read(board.thread([0x11; 32]).id()).await?;
+    let held: Option<ThreadShardState> = node.read(board.thread(nobody).id()).await?;
     assert_eq!(held, None);
     for (list, notes) in lists.into_iter().filter(|(_, notes)| !notes.is_empty()) {
         let params = board.index_params(list.page());

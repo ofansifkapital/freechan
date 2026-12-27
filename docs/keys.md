@@ -1,7 +1,6 @@
 # Keys, signatures and certificates
 
-**Decided on 27 December 2026, not built yet.** Until then `docs/design.md`, "Keys", says how it works
-today. This comes before the launch, because it changes every address.
+Decided and built on 27 December 2026. `docs/design.md`, "Keys", says where it is in the code.
 
 The principle: use what OpenSSH has, and add nothing of our own that we would have to maintain. All
 commands here were tried with OpenSSH 10.0 and throwaway keys.
@@ -44,10 +43,12 @@ qubes.SshAgent +freechan_issuer <online qube> <vault> ask default_target=<vault>
 qubes.SshAgent +freechan_page   <online qube> <vault> ask default_target=<vault>
 ```
 
+Not tried yet with a real split-ssh, only with three agents on one computer.
+
 Qubes does not show what is being signed, so `freechan-admin` belongs on a computer that is used for
 nothing else. The admin accepts this risk. Three agents, and not one, so that a yes for a ban cannot be
 used to sign a webUI: one with the highest possible version could never be replaced. `freechan-admin`
-counts the versions of the webUI, and `freechan-keys` goes away.
+counts the versions of the webUI.
 
 Members can do the same: a client in a terminal or in Emacs can sign posts through an agent, and never
 sees the secret key.
@@ -68,20 +69,25 @@ fixed words. A box stores the 64, and rebuilds the rest to check it.
 
 The hash is always SHA-512. A signature that was made with another one is refused.
 
-What is signed stays ours, because no standard says what a post is. It starts with two keys:
+What is signed stays ours, because no standard says what a post is. It starts like this:
 
 ```
-board     the public key of the admin
-issuer    the public key of the issuer who admitted the author
-then      author, date, title, tags, text and so on, in a fixed order
+board        the public key of the admin
+approval     the day when the admin approved the issuer, and the admin's signature
+certificate  the 104 bytes that travel with the post, see below
+issuer       the public key of the issuer who admitted the author
+then         author, date, title, tags, text and so on, in a fixed order
 ```
 
 Votes start in the same way. Without `board`, a post would also be genuine on any other board whose admin
 approves the same issuer. Without `issuer`, a thief with one stolen issuer key could put certificates of
-their own on the posts of everybody. A ban of that key would then remove those posts too.
+their own on the posts of everybody. A ban of that key would then remove those posts too. Without
+`certificate`, such a thief could change since when the members of that issuer have their keys, on every post
+of theirs, also after the ban. Without `approval`, anyone could do the same if the admin ever approved an
+issuer twice.
 
-The page key is the exception. It signs bare bytes, because the contract that Freenet has for websites
-wants that. An agent can do this too.
+The webUI is signed in the same way: its version, then the packed files. An agent takes at most 256 KB, but
+such a signature covers only a hash of the text, so its size does not matter.
 
 ## Certificates
 
@@ -103,8 +109,8 @@ when a member logs in, so that nobody finds out only at their first post.
 A certificate has about 300 bytes, of which a post must carry 104: a random number (32), the day (8) and the
 signature (64). The rest is always the same, or known from the post.
 
-For the 64, 104 and so on to be true in a box, keys and signatures must be written as bytes. Today they are
-lists of numbers, which take twice the room (measured).
+In a box, keys and signatures are written as bytes. As lists of numbers they would take twice the room
+(measured).
 
 To check a post with OpenSSH alone, knowing only the issuer, the signature must contain the certificate
 (`-Y sign -f member-cert.pub`). The 64 bytes are the same with it and without it.
@@ -112,7 +118,19 @@ To check a post with OpenSSH alone, knowing only the issuer, the signature must 
 ## The SkeletonKey
 
 The member's secret key, and the certificate for it. As files these are two, as OpenSSH wants them. For
-the webUI they are one text, to paste.
+the webUI they are one text, to paste:
+
+```
+-----BEGIN OPENSSH PRIVATE KEY-----
+...
+-----END OPENSSH PRIVATE KEY-----
+-----BEGIN SKELETONKEY CERTIFICATE-----
+ssh-ed25519-cert-v01@openssh.com AAAA... zhoosughzuul.c6de3d
+-----END SKELETONKEY CERTIFICATE-----
+```
+
+`ssh-keygen` and `ssh-add` accept the whole text as a secret key, because the frame of our own is below it. Above
+it, they would refuse the file. A `-cert.pub` file for OpenSSH has only the line inside the frame.
 
 A new member needs the issuer once:
 
@@ -139,11 +157,14 @@ keep    the public keys that this issuer really admitted
 
 The thief's members are out, and the others stay, with all their posts. This works only if the admin has a
 list of the public keys that were certified, in a place where the thief cannot change it. `freechan-admin`
-writes that list for the keys that the admin certifies. For a bot, copy its list now and then. The list
+keeps that list for the keys that it certifies, in the folder `issued`. For a bot, copy its list now and then. The list
 costs each box 32 bytes for each member, but only once such a ban exists.
 
 A thief can write any day into a certificate. So a client shows the later one of the certificate and the
 approval as "member since".
+
+Clients take the approvals from the settings in the webUI. So after approving an issuer, publish the webUI
+again: before that, its members cannot log in there. Their posts are genuine in every box at once.
 
 An SSH certificate cannot certify another one, so the approval is a text that the admin signs with
 `ssh-keygen -Y`, in a namespace of its own.
@@ -174,7 +195,6 @@ users, and that would tell who a member is.
 
 ## Open
 
-- Not tried: a real split-ssh, checking any of this in a contract, and how much it adds to the webUI.
-- Checking takes longer when every author is new: 4,000 notes with as many certificates took twice as long
-  as with a few (measured in Node). Remember every certificate that was checked, not one for each member.
-  Votes have no limit yet, which is worse. Settle that with voting, before the launch.
+- Not tried: a real split-ssh.
+- A full page where every one of the 4,000 notes has another author takes 3.0 s to check, against 1.3 s with
+  few authors (measured). Votes have no limit yet, which is worse. Settle that with voting, before the launch.

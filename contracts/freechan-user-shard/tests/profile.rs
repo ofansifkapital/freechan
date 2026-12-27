@@ -1,12 +1,16 @@
 //! Tests of the profile contract.
 
 use freechan_client::Member;
-use freechan_common::v2::*;
-use freechan_tools::{ban, hide, testing::*, vote};
+use freechan_common::{v2::*, Id};
+use freechan_tools::{ban, ban_issuer, hide, testing::*, vote};
 use freechan_user_shard::*;
 use DeltaPayload::{Ban, Tombstone, Vote};
 
 type Profile = UserShardState;
+
+fn id(byte: u8) -> Id {
+    Id::new([byte; 32])
+}
 
 fn alice() -> Member {
     member(10)
@@ -22,7 +26,6 @@ fn carol() -> Member {
 fn profile() -> TestBox<UserShardParams> {
     TestBox(UserShardParams {
         admin_pubkey: freechan_tools::public(&admin()),
-        genesis_issuer_cert: cert(),
         board_tag: "test".into(),
         member: alice().id(),
     })
@@ -33,7 +36,7 @@ fn thread_by(by: &Member, text: &str, timestamp: i64) -> Note {
 }
 
 fn reply_by(by: &Member, text: &str, timestamp: i64) -> Note {
-    reply(by, [7; 32], text, timestamp).note()
+    reply(by, id(7), text, timestamp).note()
 }
 
 fn note(note: &Note) -> DeltaPayload {
@@ -91,8 +94,8 @@ fn forged_records_are_refused() {
     let mut x = thread_by(&alice(), "honest", 1);
     x.credential = bob().credential;
     p.refuses(&s, "borrowed credential", note(&x));
-    for by in [stranger(), borrower()] {
-        p.refuses(&s, "never paid", vote_by(&by, &alice(), true, 1));
+    for (why, by) in cheats() {
+        p.refuses(&s, why, vote_by(&by, &alice(), true, 1));
     }
     p.refuses(&s, "about another", vote_by(&carol(), &bob(), true, 1));
     let x = vote(&carol(), VoteTarget::Post(thread.post_id()), true, 1);
@@ -106,7 +109,7 @@ fn forged_records_are_refused() {
     p.refuses(&s, "hidden by a member", Tombstone(x));
 
     let mut bad = s.clone();
-    bad.notes.insert([9; 32], thread);
+    bad.notes.insert(id(9), thread);
     p.refuses_copy(&s, "note in the wrong place", &bad);
     let mut bad = s.clone();
     let v = bad.votes[&bob().id()].clone();
@@ -131,6 +134,43 @@ fn a_ban_removes_votes_and_replies() {
 }
 
 #[test]
+fn a_banned_issuer_takes_votes_and_replies_along() {
+    let stolen = key(77);
+    let ban_all = |keep: &[Id]| {
+        let issuer = freechan_tools::public(&stolen);
+        Ban(ban_issuer(&admin(), issuer, keep, 1, "stolen"))
+    };
+    let (p, (s, [thread, reply])) = (profile(), filled());
+    // Alice wrote once more, through the other issuer.
+    let theirs = reply_by(&member_of(&stolen, 10), "by the thief", 3);
+    let s = p.send(&s, note(&theirs));
+    let s = p.send(&s, vote_by(&member_of(&stolen, 12), &alice(), true, 1));
+    let after = p.send(&s, ban_all(&[]));
+    assert!(after
+        .notes
+        .keys()
+        .all(|id| [thread.post_id(), reply.post_id()].contains(id)));
+    assert_eq!((after.notes.len(), after.votes.len()), (2, 1));
+    // A copy that still holds the vote is not settled.
+    let mut copy = after;
+    copy.votes = s.votes.clone();
+    assert!(!p.accepts(&copy));
+    let kept = p.send(&s, ban_all(&[alice().id(), carol().id()]));
+    assert_eq!((kept.notes.len(), kept.votes.len()), (3, 2));
+}
+
+#[test]
+fn a_vote_through_a_banned_issuer_never_replaces_another() {
+    let stolen = key(77);
+    let (p, (s, _)) = (profile(), filled());
+    let newer = slip_in(&s, vote_by(&member_of(&stolen, 11), &alice(), false, 2));
+    let ban = ban_issuer(&admin(), freechan_tools::public(&stolen), &[], 1, "stolen");
+    let banned = p.send(&s, Ban(ban));
+    assert_eq!(banned.votes.len(), 1);
+    assert!(p.exchange(&banned, &newer) == banned);
+}
+
+#[test]
 fn copies_agree_on_two_records_for_the_same_thing() {
     let (p, (s, [thread, _])) = (profile(), filled());
     let with = |payload| p.send(&s, payload);
@@ -139,10 +179,7 @@ fn copies_agree_on_two_records_for_the_same_thing() {
     assert!(!both.votes[&bob().id()].approve);
     p.exchange(&votes(true, 5), &votes(false, 5));
     p.exchange(&with(hidden(&thread, "a")), &with(hidden(&thread, "b")));
-    let again = Member {
-        credential: freechan_tools::admit(&issuer(), &alice().key, 1),
-        ..alice()
-    };
+    let again = admitted_again(&alice());
     let empty = Profile::default();
     let [a, b] = [alice(), again].map(|by| p.send(&empty, note(&thread_by(&by, "x", 1))));
     assert!(a != b);

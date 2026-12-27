@@ -83,7 +83,7 @@ impl fmt::Display for Month {
 impl Board {
     /// Every month since the board began, the newest first.
     pub fn months(&self, now: i64) -> Vec<Month> {
-        let (first, last) = (self.issuer.since().and_then(Month::of), Month::of(now));
+        let (first, last) = (Month::of(self.began), Month::of(now));
         let mut months: Vec<Month> = std::iter::successors(first, |month| Some(month.next()))
             .take_while(|month| last.is_some_and(|last| *month <= last))
             .collect();
@@ -122,7 +122,7 @@ pub struct Author {
     /// The name that they chose, for this post.
     pub nickname: Option<String>,
     /// Since when they have their key.
-    pub since: Option<i64>,
+    pub since: i64,
 }
 
 #[derive(Clone, Debug, PartialEq)]

@@ -1,112 +1,73 @@
 # Handoff
 
-Written on commit: 9cf707e
+Written on commit: 6827da1
 Date: 27 December 2026
-Branch: claude/launch-recipe
+Branch: claude/ssh-keys
 
-Sessions 1 to 8 are done. Session 9 wrote the recipe and the tools for a launch, and then designed the
-keys anew with the user. **Next: build `docs/keys.md`**, on a new branch once the user has merged this
-one. Everything in it is decided, and the user said to go ahead. After that come the user's own tests
-with split-ssh, and the trial on the real Freenet, on 29 December.
+Sessions 1 to 9 are done, and the new keys of `docs/keys.md` are built. **Next: the user tries
+`freechan-admin` with their real split-ssh on a private network, and then comes the trial on the real
+Freenet**, aim 29 December. The user must merge this branch first.
 
-## What to build next
+What freechan is: `docs/what-freechan-is.md`. How we work: `AGENTS.md`. We finish it with the user, one topic
+per session, in the order below. First a trial board for friends with throwaway keys, then the launch with
+the real keys (aim: 1 January).
 
-Read `docs/keys.md` first. The parts:
+## Questions for the user
 
-1. **`common/` and the contracts.** Check SSH signatures, certificates and approvals by rebuilding them. The
-   settings name only the admin, not the issuer. `board` and `issuer` go into what a member signs. The ban
-   gets its list of members to keep. Keys and signatures are written as bytes. The old prefixes such as
-   `freechan:ban:v2:` go, because the namespaces do their work. Then build `contracts/built` again.
-2. **`client/`.** Sign in the new form, and take the bans along. Read and write the SkeletonKey: one text
-   with the OpenSSH private key and the certificate below it. `ssh-keygen` and `ssh-add` accept such a
-   file, but not with the certificate above the key (tested). The day when the board began comes from the
-   issuer's certificate today (`Board::months`), so the settings that clients read need a day of their own.
-3. **`tools/`.** `freechan-admin` signs through agents, one for each key, so requests and signed files are
-   no longer needed. New: approve an issuer, certify a member, and keep the list of those. It keeps count
-   of the versions of the webUI, which `freechan-keys` did in `page.version`. Keep what the reviews of session 9
-   taught: show what a ban deletes and ask, read every box again afterwards, say "NOT FINISHED" when
-   something failed, print posts safely. Then `freechan-keys` and most of `tools/src/request.rs` go.
-4. **`webui/`.** "Import ID" and "Export ID" with the new text. Making a key in the browser can follow
-   later (session 12): the user can certify a public key, or make the whole SkeletonKey.
-5. `tools/test-board.sh` starts agents of its own. Never use the one in `$SSH_AUTH_SOCK`, which is the
-   user's. `docs/design.md` and `docs/launch.md` follow.
+One at a time, before the launch. Each changes the addresses, so they are cheap now.
 
-Before writing any of the SSH formats, look at the package `ssh-key` of RustCrypto and at how much it adds
-to the wasm. Nobody has looked at it yet.
+1. **How many notes may a page hold?** Freenet stops a check after 5 s. A full front page takes 1.3 s with few
+   authors, and 3.0 s when all 4,000 notes have different ones (measured here, on a Core Ultra 7 155H). The
+   user finds 3.0 s fast enough, and says that their Raspberry Pi is not the computer to design for: think of
+   a Raspberry Pi 5 at least. So the limit stays for the trial. But a Pi 5 is slower than this computer too, so
+   measure on a Pi during the trial, and then ask once more. Building the cryptography for speed makes a
+   check a fifth faster. A thief of an issuer key could make so many authors on purpose.
+2. **A limit for votes, and for quotes,** in a thread: session 11.
 
-Tested on 27 December with OpenSSH 10.0 and throwaway keys: a signature from `ssh-keygen -Y` can be cut down
-to 64 bytes and rebuilt, and a certificate to 104, and `ssh-keygen` accepts both. A changed certificate and
-one from a stranger are refused. An agent signs bare bytes just as our old program does, which the webUI
-needs, and also certificates (`-U`) and posts. A signature by an agent speaks its simple protocol: the
-request is byte 13, the public key, the bytes and four zero bytes.
+## The new keys, as built
 
-A fresh agent designed keys from the needs alone, and then attacked ours. All it found is in
-`docs/keys.md`. It would rather have plain signed texts than SSH certificates, which saves 32 bytes in each
-post. The user prefers what OpenSSH has ready.
+`docs/keys.md` says how they work, `docs/design.md` where they are, `docs/launch.md` how to use them.
 
-## What we are doing
+- The webUI is in a contract of our own, `contracts/freechan-page`, and not in Freenet's. The user chose this,
+  because OpenSSH's agent signs at most 256 KB (tested), and our webUI has 480 KB. **It can never change after
+  the launch.**
+- A member signs the board, the approval of their issuer, their whole certificate and the post. Approval and
+  certificate were not in the plan: reviews found that others could otherwise change "member since" on honest
+  posts.
+- The certificate in a SkeletonKey stands in a frame of our own, `BEGIN SKELETONKEY CERTIFICATE`, and its line
+  ends with the member's name. The user chose this. Above the secret key, OpenSSH would refuse it.
+- A new issuer needs a new webUI, because clients take the approvals from it.
+- `ssh-key` (0.6.7) is only in the client. It would make a contract four times as large (measured), so the
+  contracts rebuild the few fixed bytes themselves. Version 0.7 needs a second copy of the cryptography.
+- A SkeletonKey with a passphrase is refused, with the command that removes it.
+- The front page of the test board shrank from 959 to 837 KB. A note with a short text has 593 bytes.
 
-Finishing freechan with the user, one topic per session, in the order below. First a
-trial board for friends on the real Freenet with throwaway keys (aim: 29 December),
-then the launch with the real keys (aim: 1 January).
+Tested on 27 December, on private networks with Freenet 1.0.0: all 122 Rust tests, 44 browser tests, every
+action of the admin with a second issuer whose key was "stolen", Freenet's merge check on 262 sets of
+copies, and that OpenSSH 10.0 reads our certificates and SkeletonKeys and we read those that it made.
 
-What freechan is: `docs/what-freechan-is.md`. How we work: `AGENTS.md`.
+Not tested: a real split-ssh, the real network, another computer, and a locked agent.
 
-Outside this repository, on this computer:
+Three fresh reviews: the first two found 1 fault in the contracts and 12 points in `freechan-admin` and its
+recipe, and the third, of the fixes, 8 more points. The worst two could make the admin delete honest posts for
+good: banning a "member" whose key was the stolen issuer key, and sending an old ban of an issuer again after
+a corrected one. All that matter are fixed, and the attacks of the third review were run again and fail. Nobody
+has reviewed these last fixes. Left alone: two commands at the very same moment can lose a change to
+`board.json`, and tests put a few small files in `/tmp`.
 
-- `~/freechan-private-notes.md`: what must not be public, with the state of our VPS and of the
-  user's Raspberry Pi. Never copy it in here.
-- `~/freechan-webui-work`: tools for tests. `. env.sh` sets the paths, `bin1` has Freenet 1.0.0 and
-  its `fdev`, `t.sh` runs all Rust tests at once, `pw.sh` the browser tests, and `full.sh` makes a
-  fresh board first.
-- `~/freechan-node-work`: from session 8. The source of Freenet 1.0.0, the networks of 5 and of 14
-  nodes (`t/five.sh`, `t/many.sh`), and a small program that posts (`t/post`). Can be deleted after
-  the trial.
-- `~/freechan-survey.md`, and its tests in `~/freechan-survey-work`: keep them until the faults are
-  fixed. The cards (`t_...`) are the notes of Hermes, an earlier agent, in
-  `watch/freenet-watch/kanban.db` there. Keep that file until the launch.
-- `~/freechan-programs`: the finished programs with the old keys, only for a trial without the new ones.
-- `~/freechan-audit-work`: `cargo mutants` and its scripts. Can be deleted after the launch.
+If a hash in `common/tests/signed_bytes.rs` ever fails, find out why. Do not simply write the new one there:
+for some fields of a vote it is the only test that notices.
 
-Freenet runs here as a user service that updates itself, connected to the real network on
-port 7509. Never test on that node. Before a round of tests, copy `~/.local/bin/freenet` and `fdev`
-into the test folder and use the copies, so that an update cannot change them halfway. Give every
-test node its own `--ws-api-port`, or a restart of the service may stop it. `~/.cargo/bin/freenet`
-is an older copy that riverjabber's tests use: leave it alone.
+## The trial
 
-This computer has 8 processors and 16 GB of memory. Agents may use all of it.
-
-The user is here most of the day until 1 January. Use that time to talk and decide.
-
-## What session 9 did
-
-`docs/launch.md` is the recipe for starting a board and running it, still with the old keys.
-`freechan-keys` signs offline, and `freechan-admin` runs online.
-
-- `tools/build.sh` builds the contracts, the webUI and the programs. Tested: the same files from two
-  folders with two cargo folders. Not tested: two different computers. What changed the files was only
-  the place where cargo keeps downloaded packages: the compiler writes it into the program, for error
-  messages. Now it writes `/cargo` instead.
-- `contracts/built` holds the contract files that boards use.
-- `fdev` is no longer needed for a board. The webUI still goes into Freenet's own unchanged contract
-  for websites, kept in `tools/website-contract.wasm`, and we sign it ourselves.
-- Tested on private networks: the whole recipe with an empty board, then a thread with a picture, a
-  reply, and every action of the admin. All Rust tests and all 44 browser tests pass.
-- Two fresh reviews found 24 points, five of them serious. The worst: a box without contents, which
-  anyone can make, stopped every ban for good. All are fixed or explained, except these: a ban does not
-  look in a thread that the member only quoted, if no list has that thread. And `freechan-admin` remembers
-  every thread it ever heard of, also invented ones, and Freenet searches a minute for each 32 of them
-  (session 17). Nobody has reviewed the fixes of the second review (`335cc2d`, `d30aa78`).
-- The user has not tried `freechan-keys`, and need not any more.
-
-### The trial, after the keys
-
-1. The user tries `freechan-admin` with their real split-ssh on a private network, one step at a time.
+1. The user tries `freechan-admin` with their real split-ssh on a private network, one step at a time, with
+   `docs/launch.md`. Steps 2 and 4 there come from the user's notes and the scripts of the package
+   `qubes-split-ssh` 1.1.0 (read, not tried). Each signature opens a connection of its own, so Qubes asks each
+   time: `members 10` asks ten times.
 2. Settle with the user, one question at a time: the name, the short name (it can never change), the
    tags, and how many SkeletonKeys. The motto is in the private notes.
 3. Publish the trial on the real Freenet with `docs/launch.md`, with the user there and saying yes.
-   Look at it through another node, but not through the Raspberry Pi. If the new keys are not ready on the
-   29th, the trial can run on the old ones: its keys and posts are thrown away in any case.
+   Look at it through another node, but not through the Raspberry Pi.
 4. The user installs `freechan-annals` on our VPS. The first lines of `tools/freechan-annals.service`
    say where each file goes. Give commands that show what they do.
 5. **The comparison**, some days later. The Raspberry Pi runs Freenet without `freechan-annals`, to
@@ -128,6 +89,35 @@ The user is here most of the day until 1 January. Use that time to talk and deci
    list of the node says nothing about whether a copy is up to date. The two lists were compared on a
    private network (tested); `journalctl` was not. Before the launch, decide with the user whether
    the Pi gets `freechan-annals` too.
+
+Outside this repository, on this computer:
+
+- `~/freechan-private-notes.md`: what must not be public, with the state of our VPS and of the
+  user's Raspberry Pi. Never copy it in here.
+- `~/freechan-webui-work`: tools for tests. `. env.sh` sets the paths, `bin1` has Freenet 1.0.0 and
+  its `fdev`, `t.sh` runs all Rust tests at once, `pw.sh` the browser tests, and `full.sh` makes a
+  fresh board first.
+- `~/freechan-node-work`: from session 8. The source of Freenet 1.0.0, the networks of 5 and of 14
+  nodes (`t/five.sh`, `t/many.sh`), and a small program that posts (`t/post`). Can be deleted after
+  the trial.
+- `~/freechan-survey.md`, and its tests in `~/freechan-survey-work`: keep them until the faults are
+  fixed. The cards (`t_...`) are the notes of Hermes, an earlier agent, in
+  `watch/freenet-watch/kanban.db` there. Keep that file until the launch.
+- `~/freechan-programs`: programs with the old keys. Useless now: build them again with `tools/build.sh`.
+- `~/freechan-ssh-work`: scratch work of the session on keys. `board.sh` makes a fresh test board in `net`,
+  `actions.sh` tries every action of the admin on it, `merge.sh` runs Freenet's merge check, and
+  `review-a/mut.py` removes 80 safety checks one at a time. The user can delete the folder after the launch.
+- `~/freechan-audit-work`: `cargo mutants` and its scripts. Can be deleted after the launch.
+
+Freenet runs here as a user service that updates itself, connected to the real network on
+port 7509. Never test on that node. Before a round of tests, copy `~/.local/bin/freenet` and `fdev`
+into the test folder and use the copies, so that an update cannot change them halfway. Give every
+test node its own `--ws-api-port`, or a restart of the service may stop it. `~/.cargo/bin/freenet`
+is an older copy that riverjabber's tests use: leave it alone.
+
+This computer has 8 processors and 16 GB of memory. Agents may use all of it.
+
+The user is here most of the day until 1 January. Use that time to talk and decide.
 
 ## What session 8 did
 
@@ -177,8 +167,7 @@ writing. `docs/design.md` describes all of it. The code is in `client/src/file.r
 - The webUI keeps opened files until the tab closes. 100 files of 4 MB took 450 MB of memory
   (measured), so this can stay.
 - Measured before the archive existed: a node takes about 0.33 ms for each note that it checks, so
-  1.3 s for the worst case of 4,000. Freenet stops a contract after 5 s. Not measured on a slow
-  computer.
+  1.3 s for 4,000. For the new keys, see "Questions for the user".
 - `~/freechan-webui-work/mutate/run.py` removes one safety check at a time, to see
   whether the tests notice. It has not been run on the new code.
 - Left alone: a picture of 4 MB can also unfold into a huge one. It loads only when someone points
@@ -297,17 +286,15 @@ Before the trial, except 7's ideas:
 
 7. **Attachments, and posting.** Done; see above. Two ideas are left, both only possible before the
    launch:
-   - A note takes about 830 bytes (measured), partly because keys and signatures are written as
-     lists of numbers, and names of fields are repeated. Packing them tighter would make a first
-     visit faster.
-     The user was told in session 9 that both wait until after the trial, and did not object. So does
-     building the cryptography for speed, which makes checking a fifth faster and the file 4% larger
-     (measured).
+   - The names of fields are repeated in each note. Packing them tighter would make a first visit faster.
+     The user was told in session 9 that this and the next idea wait until after the trial, and did not
+     object. So does building the cryptography for speed, which makes checking a fifth faster and the file
+     4% larger (measured).
    - The user's idea: could tag pages and profiles be one kind of contract? They share the notes and
      the steps. Fewer kinds means less to move, but kinds that share rules also move together.
 8. **An always-on node.** Done; see above.
-9. **Launch recipe and trial.** The recipe and the tools are done. Then come the new keys, and then the
-   trial: see the start of this file.
+9. **Launch recipe and trial.** The recipe, the tools and the new keys are done. Then comes the trial: see
+   the start of this file.
 
 Before the launch:
 
@@ -344,8 +331,8 @@ Before the launch:
     - Votes have no limit, and every one carries a signature to check. In a full thread, 10,000
       votes took nearly 5 s, and with 20,000 Freenet refused the thread (tested): 40 members who
       each vote on every post. Settle this first. Quotes have a limit for each member, but none
-      in total.
-12. **Keys made in the browser.** What is left after `docs/keys.md` is built: the webUI makes a key, shows
+      in total: about 15,000, by 480 keys, would reach the 5 s too (calculated).
+12. **Keys made in the browser.** The webUI makes a key, shows
     its public half to send to the admin, and takes the certificate. Losing a key loses years of
     reputation, so keeping a safe copy must be easy.
 13. **The read-only website**, for readers without Freenet. A small program writes each
@@ -358,6 +345,13 @@ Before the launch:
 15. **A freechan delegate for SkeletonKeys**, to stay logged in after a reload and keep
     posts that were not sent yet. Delegates do not need Freenet's Ghost Keys (read in
     the source; prove it on a local node first).
+    - The new keys fit this (read in Freenet 1.0.0 and in the Ghost Key delegate, not tried): the delegate
+      keeps the key and signs, as an agent does for the admin. No post or contract changes for it, so it can
+      follow the launch.
+    - It should sign only posts and votes, only for our webUI, whose address Freenet tells it, and ask the
+      member before every export. A false webUI could still ask for signatures.
+    - It must be our own: the one for Ghost Keys is made for their certificates. A changed delegate is a new
+      one, and the keys must be carried across. The Ghost Key project has a list of its old ones for this.
 16. **Faster posting.** On the old webUI, a thread with an image took 7 s on a fast
     connection and 11 s on a slow one. Show the user's own post at once, show the
     progress of an upload, and make the sending itself faster. Retry when a node is busy
@@ -397,6 +391,10 @@ After the launch:
 If time runs out, 15, 16 and 17 can follow the launch, but only once 10 works.
 
 ## Decided by the user
+
+In the session on keys, 27 December:
+
+- The webUI goes into a small contract of our own.
 
 In session 9:
 
@@ -501,7 +499,7 @@ In session 2:
 - We carry posts across the way River does.
 - Keeping the admin's own keys safe is the admin's concern. freechan does not deal with
   their loss or theft.
-- Use existing tools where they fit, such as Freenet's own website contract.
+- Use existing tools where they fit.
 
 In session 1:
 

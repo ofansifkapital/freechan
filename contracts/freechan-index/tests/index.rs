@@ -1,9 +1,9 @@
 //! Tests of the front page and the tag pages.
 
 use freechan_client::Member;
-use freechan_common::v2::*;
+use freechan_common::{v2::*, Id};
 use freechan_index::*;
-use freechan_tools::{ban, hide, tag_list, testing::*};
+use freechan_tools::{ban, ban_issuer, hide, tag_list, testing::*};
 use DeltaPayload::{Ban, Tags, Tombstone};
 
 type Box = TestBox<IndexParams>;
@@ -11,7 +11,6 @@ type Box = TestBox<IndexParams>;
 fn page(page: Page) -> Box {
     TestBox(IndexParams {
         admin_pubkey: freechan_tools::public(&admin()),
-        genesis_issuer_cert: cert(),
         board_tag: "test".into(),
         page,
     })
@@ -23,6 +22,10 @@ fn front() -> Box {
 
 fn craft() -> Box {
     page(Page::Tag("craft".into()))
+}
+
+fn id(byte: u8) -> Id {
+    Id::new([byte; 32])
 }
 
 fn alice() -> Member {
@@ -45,9 +48,9 @@ fn answer(by: &Member, thread: &Note, text: &str, timestamp: i64) -> Note {
 
 fn file(name: &str) -> File {
     File {
-        address: [1; 32],
+        address: id(1),
         name: name.into(),
-        hash: [2; 32],
+        hash: id(2),
     }
 }
 
@@ -105,14 +108,15 @@ fn forged_records_are_refused() {
         let (alice, bob) = (alice(), bob());
 
         // By somebody who never bought a key.
-        for by in [stranger(), borrower()] {
-            p.refuses(&s, "thread", note(&start(&by, "never paid", 1)));
-            p.refuses(&s, "reply", note(&answer(&by, &thread, "never paid", 1)));
+        for (why, by) in cheats() {
+            p.refuses(&s, why, note(&start(&by, "never paid", 1)));
+            p.refuses(&s, why, note(&answer(&by, &thread, "never paid", 1)));
         }
 
         // Every part of a note is signed.
         type Change<'a> = (&'a str, &'a dyn Fn(&mut Head));
-        let changes: [Change; 9] = [
+        let changes: [Change; 10] = [
+            ("issuer", &|h| h.issuer = id(3)),
             ("author", &|h| h.author = bob.id()),
             ("nickname", &|h| h.nickname = Some("changed".into())),
             ("date", &|h| h.timestamp += 1),
@@ -131,7 +135,7 @@ fn forged_records_are_refused() {
                 })
             }),
             ("start", &|h| h.start.push('!')),
-            ("text", &|h| h.text_hash = [0; 32]),
+            ("text", &|h| h.text_hash = id(0)),
         ];
         for (what, change) in changes {
             let mut x = start(&alice, "honest", 1);
@@ -140,7 +144,7 @@ fn forged_records_are_refused() {
         }
         // A reply cannot move to another thread.
         let mut x = reply.clone();
-        x.head.thread_id = Some([9; 32]);
+        x.head.thread_id = Some(id(9));
         p.refuses(&s, "moved", note(&x));
 
         // Only the admin decides these.
@@ -161,7 +165,7 @@ fn forged_records_are_refused() {
 }
 
 fn reply_with_text() -> PostV2 {
-    reply(&bob(), [1; 32], "text", 1)
+    reply(&bob(), id(1), "text", 1)
 }
 
 #[test]
@@ -189,7 +193,7 @@ fn a_note_keeps_to_the_limits_of_a_post() {
     // The author signed this start, but it is longer than any honest one.
     let mut x = start(&by, "text", 1);
     x.head.start = "x".repeat(10_000);
-    x.signature = ed25519_dalek::Signer::sign(&by.key, &x.head.signing_bytes());
+    x.signature = by.sign(POST_NAMESPACE, &x.head.signing_bytes());
     p.refuses(&s, "long start", note(&x));
     let x = tag_list(&admin(), 1, &["Not a tag"]);
     p.refuses(&s, "bad tag of the admin", Tags(x));
@@ -200,7 +204,7 @@ fn records_filed_in_the_wrong_place_are_refused() {
     let p = front();
     let (s, [thread, ..]) = board(&p);
     let mut bad = s.clone();
-    bad.notes.insert([9; 32], thread);
+    bad.notes.insert(id(9), thread);
     p.refuses_copy(&s, "note", &bad);
 
     let craft = craft();
@@ -264,6 +268,51 @@ fn a_ban_removes_the_notes_of_a_member() {
         let nobody = p.send(&both, banned(&bob(), 9));
         assert!(nobody.notes.is_empty());
         p.exchange(&nobody, &s);
+    }
+}
+
+/// Bob and Carol came through an issuer whose key was stolen. Only Bob was really admitted.
+#[test]
+fn a_banned_issuer_takes_everyone_along_but_those_who_were_really_admitted() {
+    let stolen = key(77);
+    let [bob, carol] = [11, 12].map(|seed| member_of(&stolen, seed));
+    let ban = |keep: &[Id], ts| {
+        let (admin, issuer) = (admin(), freechan_tools::public(&stolen));
+        Ban(ban_issuer(&admin, issuer, keep, ts, "stolen"))
+    };
+    for p in [front(), craft(), page(Page::Archive(0, 1_000))] {
+        let first = start(&alice(), "first", 100);
+        let notes = [
+            answer(&bob, &first, "really admitted", 101),
+            answer(&carol, &first, "by the thief", 102),
+            start(&bob, "really admitted", 103),
+            start(&carol, "by the thief", 104),
+        ];
+        let s = p.send(&IndexState::default(), note(&first));
+        let s = p.send_all(&s, notes.each_ref().map(note));
+        assert_eq!(s.notes.len(), 5);
+        let after = p.send(&s, ban(&[bob.id()], 1));
+        let left: Vec<_> = after.notes.values().map(|n| &n.head.start[..]).collect();
+        assert_eq!(left.len(), 3);
+        assert!(!left.contains(&"by the thief"));
+        assert!(p.send(&after, note(&notes[1])) == after);
+        assert!(p.exchange(&after, &s) == after);
+        // The list can be corrected, and an old copy does not undo that.
+        let nobody = p.send(&s, ban(&[], 1));
+        assert_eq!(nobody.notes.len(), 1);
+        let corrected = p.send(&nobody, ban(&[bob.id()], 2));
+        assert!(p.exchange(&corrected, &nobody) == corrected);
+        assert_eq!(p.exchange(&corrected, &s).notes.len(), 3);
+        // Another issuer can admit Carol again.
+        let again = member(12);
+        let sent = p.send(&after, note(&start(&again, "admitted again", 105)));
+        assert_eq!(sent.notes.len(), 4);
+        // Nobody can add a name to the list.
+        let Ban(mut forged) = ban(&[bob.id()], 3) else {
+            unreachable!()
+        };
+        forged.keep.insert(carol.id());
+        p.refuses(&s, "changed list", Ban(forged));
     }
 }
 
@@ -391,7 +440,11 @@ fn the_archive_holds_the_threads_started_in_its_period() {
     }
     let tags = Tags(tag_list(&admin(), 1, &["books"]));
     p.refuses(&s, "tags", tags);
-    p.refuses(&s, "stranger", note(&start(&stranger(), "never paid", 150)));
+    p.refuses(
+        &s,
+        "stranger",
+        note(&start(&cheats()[0].1, "never paid", 150)),
+    );
 
     // A thread stays by itself, unless the admin hides it or bans its author.
     assert_eq!(p.send(&s, hidden(&first)).notes.len(), 1);
@@ -505,10 +558,7 @@ fn a_new_note_does_not_send_the_whole_page() {
 #[test]
 fn copies_agree_when_a_member_has_two_credentials() {
     let p = front();
-    let again = Member {
-        credential: freechan_tools::admit(&issuer(), &alice().key, 1),
-        ..alice()
-    };
+    let again = admitted_again(&alice());
     let with = |by: &Member| p.send(&IndexState::default(), note(&start(by, "first", 1)));
     let (a, b) = (with(&alice()), with(&again));
     assert!(a != b);

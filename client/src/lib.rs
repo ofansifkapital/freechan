@@ -18,7 +18,7 @@ pub use file::{
     MAX_PREVIEW, MAX_PREVIEW_SIDE,
 };
 pub use list::{ago, day, known, listing, posts, Author, Line, List, Listing, Month, Row};
-pub use member::Member;
+pub use member::{certificate_text, Member};
 pub use name::name;
 pub use node::{read, Node};
 pub use route::{from_hex, hex, short, Route};

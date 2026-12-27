@@ -90,7 +90,7 @@ pub fn HoverBox(shown: Shown) -> Element {
             let threads = shown.threads.read();
             let found = match threads.get(&at.thread_id) {
                 Some(Lookup::Found(page)) => {
-                    page.find(&at.post_id).cloned().ok_or("Post not found.")
+                    page.find(&at.post_id[..]).cloned().ok_or("Post not found.")
                 }
                 Some(Lookup::Missing) => Err("Post not found."),
                 _ => Err("Loading ..."),

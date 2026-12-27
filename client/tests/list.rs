@@ -3,7 +3,7 @@
 use freechan_client::*;
 use freechan_common::v2::{Contents, DeltaPayload, Note};
 use freechan_index::{IndexState, Page};
-use freechan_tools::{certify, public, tag_list, testing::*};
+use freechan_tools::{tag_list, testing::*};
 
 fn thread(name: &str, timestamp: i64, tags: &[&str]) -> Note {
     first_post(&member(10), name, timestamp, tags).note()
@@ -134,16 +134,7 @@ fn each_thread_is_in_the_archive_of_its_month_in_utc() {
 
 #[test]
 fn the_archive_starts_with_the_board() {
-    let board = |start| Board {
-        name: String::new(),
-        motto: String::new(),
-        tag: "test".into(),
-        admin: public(&admin()),
-        issuer: certify(&admin(), &issuer(), start),
-        index_code: String::new(),
-        thread_code: String::new(),
-        profile_code: String::new(),
-    };
+    let board = |began| Board { began, ..board() };
     let months = |start, now| -> Vec<String> {
         let months = board(start).months(now);
         months.iter().map(ToString::to_string).collect()

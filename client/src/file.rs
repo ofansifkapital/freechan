@@ -2,6 +2,7 @@
 //! what is in it, so nobody can replace it.
 
 use freechan_common::v2::{valid_file_name, File};
+use freechan_common::Id;
 use freenet_stdlib::prelude::*;
 use std::sync::Arc;
 
@@ -190,9 +191,9 @@ pub fn pack_file(file: &[u8], name: &str) -> Result<(WrappedContract, Vec<u8>, F
     let settings = blake3::hash(&contents).as_bytes().to_vec();
     let new = contract(CONTRACT, settings);
     let file = File {
-        address: **new.key().id(),
+        address: Id::new(**new.key().id()),
         name: name.into(),
-        hash: *blake3::hash(file).as_bytes(),
+        hash: Id::new(blake3::hash(file).into()),
     };
     Ok((new, contents, file))
 }
@@ -206,24 +207,21 @@ pub fn contract(code: &[u8], settings: Vec<u8>) -> WrappedContract {
 }
 
 /// Where a node serves a file.
-pub fn path(address: &[u8; 32], name: &str) -> String {
-    format!(
-        "/v1/contract/web/{}/{name}",
-        ContractInstanceId::new(*address)
-    )
+pub fn path(address: &Id, name: &str) -> String {
+    format!("/v1/contract/web/{}/{name}", box_of(address))
+}
+
+fn box_of(address: &Id) -> ContractInstanceId {
+    ContractInstanceId::new(address.into_array())
 }
 
 /// A link to a file for other people: it opens on their own node.
 pub fn link(file: &File) -> String {
-    format!(
-        "freenet:{}/{}",
-        ContractInstanceId::new(file.address),
-        file.name
-    )
+    format!("freenet:{}/{}", box_of(&file.address), file.name)
 }
 
 /// The address and the name from a link to a file: `freenet:...`, or as in the address bar.
-pub fn read_link(link: &str) -> Option<([u8; 32], &str)> {
+pub fn read_link(link: &str) -> Option<(Id, &str)> {
     let link = link.trim();
     let rest = match link.strip_prefix("freenet:") {
         Some(rest) => rest.trim_start_matches("//"),
@@ -232,5 +230,5 @@ pub fn read_link(link: &str) -> Option<([u8; 32], &str)> {
     let (text, name) = rest.split_once('/')?;
     let address = ContractInstanceId::from_base58(text).ok()?;
     // Reading does not notice when an address is too short.
-    (address.to_string() == text && valid_file_name(name)).then_some((*address, name))
+    (address.to_string() == text && valid_file_name(name)).then_some((Id::new(*address), name))
 }

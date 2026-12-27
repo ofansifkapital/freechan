@@ -1,72 +1,93 @@
 //! What the admin signs: bans, hidden posts, closed threads, and the tags of the board.
 
-use ed25519_dalek::Signature;
+use super::valid_tag;
+use crate::{Admin, ByAdmin, Id, Sig};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-/// Bans a key for good. It names no box, so it is valid in all of them.
-pub struct BanRecord {
-    pub author: [u8; 32],
-    pub timestamp: i64,
-    pub reason: String,
-    pub signature: Signature,
+/// Why a member was banned or a post hidden, in bytes.
+pub const MAX_REASON: usize = 256;
+
+fn check_reason(reason: &str) -> Result<(), String> {
+    let short = reason.len() <= MAX_REASON;
+    short
+        .then_some(())
+        .ok_or(format!("a reason has at most {MAX_REASON} bytes"))
 }
 
-impl BanRecord {
-    pub const DOMAIN: &[u8] = b"freechan:ban:v2:";
-    pub const MAX_REASON: usize = 256;
+/// The signature is always a field of this name.
+macro_rules! signature {
+    () => {
+        fn signature(&self) -> &Sig {
+            &self.signature
+        }
 
-    pub fn signing_bytes(&self) -> Vec<u8> {
-        let mut b = Vec::with_capacity(16 + 40 + self.reason.len());
-        b.extend_from_slice(Self::DOMAIN);
-        b.extend_from_slice(&self.author);
-        b.extend_from_slice(&self.timestamp.to_le_bytes());
-        b.extend_from_slice(self.reason.as_bytes());
+        fn set_signature(&mut self, signature: Sig) {
+            self.signature = signature;
+        }
+    };
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+/// Bans a member for good, or an issuer whose key was stolen. It names no box, so it is valid in
+/// all of them.
+pub struct BanRecord {
+    pub key: Id,
+    /// Only for an issuer: the members that they really admitted, who stay.
+    pub keep: BTreeSet<Id>,
+    pub timestamp: i64,
+    pub reason: String,
+    pub signature: Sig,
+}
+
+impl ByAdmin for BanRecord {
+    const NAMESPACE: &'static str = "freechan-ban";
+
+    fn signing_bytes(&self) -> Vec<u8> {
+        let mut b = self.key.to_vec();
+        b.extend(self.timestamp.to_le_bytes());
+        b.extend((self.keep.len() as u32).to_le_bytes());
+        b.extend(self.keep.iter().flat_map(|member| **member));
+        b.extend(self.reason.as_bytes());
         b
     }
 
-    pub fn verify(&self, admin: &ed25519_dalek::VerifyingKey) -> Result<(), String> {
-        if self.reason.len() > Self::MAX_REASON {
-            return Err(format!("ban reason exceeds {} bytes", Self::MAX_REASON));
-        }
-        admin
-            .verify_strict(&self.signing_bytes(), &self.signature)
-            .map_err(|e| format!("invalid ban signature: {e}"))
+    signature!();
+}
+
+impl BanRecord {
+    pub fn verify(&self, admin: &Admin) -> Result<(), String> {
+        check_reason(&self.reason)?;
+        admin.check(self)
     }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 /// Hides a post, in its thread and wherever a note of it is.
 pub struct TombstoneRecordV2 {
-    pub post_id: [u8; 32],
+    pub post_id: Id,
     pub timestamp: i64,
     pub reason: String,
-    pub signature: Signature,
+    pub signature: Sig,
 }
 
-impl TombstoneRecordV2 {
-    pub const DOMAIN: &[u8] = b"freechan:tombstone:v2:";
-    pub const MAX_REASON: usize = crate::MAX_TOMBSTONE_REASON;
+impl ByAdmin for TombstoneRecordV2 {
+    const NAMESPACE: &'static str = "freechan-hide";
 
-    pub fn signing_bytes(&self) -> Vec<u8> {
-        let mut b = Vec::with_capacity(16 + 44 + self.reason.len());
-        b.extend_from_slice(Self::DOMAIN);
-        b.extend_from_slice(&self.post_id);
-        b.extend_from_slice(&self.timestamp.to_le_bytes());
-        b.extend_from_slice(self.reason.as_bytes());
+    fn signing_bytes(&self) -> Vec<u8> {
+        let mut b = self.post_id.to_vec();
+        b.extend(self.timestamp.to_le_bytes());
+        b.extend(self.reason.as_bytes());
         b
     }
 
-    pub fn verify(&self, admin: &ed25519_dalek::VerifyingKey) -> Result<(), String> {
-        if self.reason.len() > Self::MAX_REASON {
-            return Err(format!(
-                "tombstone reason exceeds {} bytes",
-                Self::MAX_REASON
-            ));
-        }
-        admin
-            .verify_strict(&self.signing_bytes(), &self.signature)
-            .map_err(|e| format!("invalid tombstone signature: {e}"))
+    signature!();
+}
+
+impl TombstoneRecordV2 {
+    pub fn verify(&self, admin: &Admin) -> Result<(), String> {
+        check_reason(&self.reason)?;
+        admin.check(self)
     }
 }
 
@@ -74,63 +95,54 @@ impl TombstoneRecordV2 {
 /// Closes a thread. Only the replies in `kept` stay: the date of a reply comes from its
 /// author, so nothing else can tell whether it was sent in time.
 pub struct CloseRecord {
-    pub kept: std::collections::BTreeSet<[u8; 32]>,
+    pub thread_id: Id,
+    pub kept: BTreeSet<Id>,
     pub timestamp: i64,
-    pub signature: Signature,
+    pub signature: Sig,
 }
 
-impl CloseRecord {
-    pub const DOMAIN: &[u8] = b"freechan:close:v3:";
+impl ByAdmin for CloseRecord {
+    const NAMESPACE: &'static str = "freechan-close";
 
-    pub fn signing_bytes(&self, thread_id: &[u8; 32]) -> Vec<u8> {
-        let mut b = Self::DOMAIN.to_vec();
-        b.extend_from_slice(thread_id);
-        b.extend_from_slice(&self.timestamp.to_le_bytes());
-        for id in &self.kept {
-            b.extend_from_slice(id);
-        }
+    fn signing_bytes(&self) -> Vec<u8> {
+        let mut b = self.thread_id.to_vec();
+        b.extend(self.timestamp.to_le_bytes());
+        b.extend(self.kept.iter().flat_map(|reply| **reply));
         b
     }
 
-    pub fn verify(
-        &self,
-        admin: &ed25519_dalek::VerifyingKey,
-        thread_id: &[u8; 32],
-    ) -> Result<(), String> {
-        admin
-            .verify_strict(&self.signing_bytes(thread_id), &self.signature)
-            .map_err(|e| format!("invalid close signature: {e}"))
-    }
+    signature!();
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 /// Every tag of the board. The newest list counts.
 pub struct TagList {
-    pub tags: std::collections::BTreeSet<String>,
+    pub tags: BTreeSet<String>,
     pub timestamp: i64,
-    pub signature: Signature,
+    pub signature: Sig,
 }
 
-impl TagList {
-    pub const DOMAIN: &[u8] = b"freechan:tags:v1:";
+impl ByAdmin for TagList {
+    const NAMESPACE: &'static str = "freechan-tags";
 
-    pub fn signing_bytes(&self) -> Vec<u8> {
-        let mut b = Self::DOMAIN.to_vec();
-        b.extend_from_slice(&self.timestamp.to_le_bytes());
+    fn signing_bytes(&self) -> Vec<u8> {
+        let mut b = self.timestamp.to_le_bytes().to_vec();
         for tag in &self.tags {
             // No tag has a space in it.
-            b.extend_from_slice(tag.as_bytes());
+            b.extend(tag.as_bytes());
             b.push(b' ');
         }
         b
     }
 
-    pub fn verify(&self, admin: &ed25519_dalek::VerifyingKey) -> Result<(), String> {
-        if !self.tags.iter().all(|t| super::valid_tag(t)) {
+    signature!();
+}
+
+impl TagList {
+    pub fn verify(&self, admin: &Admin) -> Result<(), String> {
+        if !self.tags.iter().all(|t| valid_tag(t)) {
             return Err("a tag is not allowed".into());
         }
-        admin
-            .verify_strict(&self.signing_bytes(), &self.signature)
-            .map_err(|e| format!("invalid signature of the tags: {e}"))
+        admin.check(self)
     }
 }

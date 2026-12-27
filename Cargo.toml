@@ -4,6 +4,7 @@ members = [
     "contracts/freechan-thread-shard",
     "contracts/freechan-index",
     "contracts/freechan-user-shard",
+    "contracts/freechan-page",
     "client",
     "tools",
     "webui",
@@ -17,9 +18,10 @@ default-members = ["common", "contracts/freechan-*", "client", "tools"]
 # Serialization
 ciborium = "0.2.2"
 serde = { version = "1.0.130", features = ["derive"] }
+serde_bytes = "0.11.19"
 
 # Cryptography
-ed25519-dalek = { version = "2.1.1", default-features = false, features = ["alloc", "serde"] }
+ed25519-dalek = { version = "2.1.1", default-features = false, features = ["alloc"] }
 blake3 = { version = "1.5.3", features = ["serde"] }
 
 [workspace.package]
