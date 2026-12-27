@@ -1,46 +1,62 @@
-//! Runs a board, without its keys. It writes requests for the computer that has them, and sends
-//! what comes back.
+//! Runs a board. It shows what will happen, asks, lets an agent sign, sends the result to every box
+//! that needs it, and reads each again. It never sees a secret key of the board.
 
 use freechan_client::{
-    day, deliver, from_hex, hex, lists_with, read, Board, Id, List, Node, Route,
+    certificate_text, day, deliver, from_hex, hex, lists_with, name, read, Board, List, Member,
+    Node, Route,
 };
-use freechan_common::v2::*;
+use freechan_common::{ssh::midnight, v2::*, Approval, ByAdmin, Credential, Id, Issuer};
 use freechan_index::IndexState;
+use freechan_page::Page;
 use freechan_thread_shard::ThreadShardState;
 use freechan_tools::{
-    ban, end,
-    keys::Public,
-    new_key, now,
-    request::{Action, Page, Request, Signed},
+    agent::{public_key, public_text, read_public, Agent},
+    by_admin, certify, end, new_key, now, public, words, Signs, UNSIGNED,
 };
 use freechan_user_shard::UserShardState;
 use freenet_stdlib::prelude::{ContractCode, ContractInstanceId, WrappedContract};
-use serde::de::DeserializeOwned;
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
-use std::{fs, path::Path, path::PathBuf, process::ExitCode};
+use std::io::{ErrorKind, Write};
+use std::{fs, os::unix::fs::OpenOptionsExt, path::Path, path::PathBuf, process::ExitCode};
 
 const USAGE: &str = "usage:
-  freechan-admin start <folder> <node> <public.json> <contracts> <name> <motto> <short name>
-      writes the settings of a new board. <node> is like 127.0.0.1:7509, and <contracts> is the
-      folder with the built contracts
+  freechan-admin start <folder> <node> <keys> <contracts> <name> <motto> <short name>
+      writes the settings of a new board. <node> is like 127.0.0.1:7509, <keys> is a folder with
+      admin.pub, issuer.pub and page.pub, and <contracts> one with the built contracts
+  freechan-admin approve <folder> <issuer.pub>        lets an issuer admit members
+  freechan-admin certify <folder> <public key>        admits a member, and prints the certificate
+  freechan-admin members <folder> <number>            makes whole SkeletonKeys, to hand out
   freechan-admin tags <folder> <tag>...               all tags of the board, not only the new ones
   freechan-admin hide <folder> <link> <reason>        hides a post
   freechan-admin ban <folder> <link> <reason>         bans the author of a post
+  freechan-admin ban-issuer <folder> <issuer.pub> <members to keep> <reason>
+      after an issuer key was stolen. <members to keep> is a file like those in <folder>/issued
   freechan-admin close <folder> <link>                closes a thread, and keeps the replies it has now
   freechan-admin page <folder>                        a new webUI, from page.tar.xz in the folder
-  freechan-admin send <folder> <signed request>...    can be repeated";
+  freechan-admin send <folder> <file>...              sends what was signed before, again
 
-/// From `freenet-core`, `crates/fdev/resources/website_contract.wasm`, unchanged. Another build of
-/// it would give the webUI a new address.
-const WEBSITE: &[u8] = include_bytes!("../../website-contract.wasm");
+The agent that has the admin key listens at <folder>/admin.agent, and so for issuer and page.";
 
-const PROGRAMS: [&str; 3] = ["index", "thread", "profile"];
+const PROGRAMS: [&str; 4] = ["index", "thread", "profile", "page"];
+const KEYS: [&str; 3] = ["admin", "issuer", "page"];
 
-/// The folder of a board, on the computer that is online.
+/// What was signed, and may have to be sent again.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+enum Signed {
+    Tags(TagList),
+    Hide(Box<Note>, TombstoneRecordV2),
+    Ban(BanRecord),
+    Close(CloseRecord),
+    /// As the box of the webUI holds it.
+    #[serde(with = "serde_bytes")]
+    Page(Vec<u8>),
+}
+
+/// The folder of a board.
 struct Folder {
     path: PathBuf,
     board: Board,
-    public: Public,
     /// The address of the Freenet node, so that a test board never meets the real network.
     node: String,
 }
@@ -49,8 +65,53 @@ fn text(file: &Path) -> Result<String, String> {
     fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))
 }
 
+/// Never leaves half a file, also when the computer stops.
 fn write(file: &Path, contents: impl AsRef<[u8]>) -> Result<(), String> {
-    fs::write(file, contents).map_err(|e| format!("{}: {e}", file.display()))
+    let new = file.with_added_extension("new");
+    let written = fs::write(&new, contents).and_then(|()| fs::rename(&new, file));
+    written.map_err(|e| format!("{}: {e}", file.display()))
+}
+
+fn make(folder: PathBuf) -> Result<PathBuf, String> {
+    fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    Ok(folder)
+}
+
+/// Shows what will happen, and goes on only after a yes.
+fn ask(what: &str) -> Result<(), String> {
+    print!("{what}\nDo this? Type yes: ");
+    std::io::stdout().flush().map_err(|e| e.to_string())?;
+    let mut answer = String::new();
+    let read = std::io::stdin().read_line(&mut answer);
+    read.map_err(|e| e.to_string())?;
+    match answer.trim() {
+        "yes" => Ok(()),
+        _ => Err("nothing was done".into()),
+    }
+}
+
+fn check_reason(reason: &str) -> Result<(), String> {
+    match reason.len() {
+        1..=MAX_REASON => Ok(()),
+        _ => Err(format!("a reason has 1 to {MAX_REASON} bytes")),
+    }
+}
+
+/// For the next webUI. Freenet keeps the one with the highest version, so this never goes back,
+/// even when the clock does.
+fn next_version(file: &Path, now: i64) -> Result<u32, String> {
+    let failed = |e: String| format!("{}: {e}", file.display());
+    let last = match fs::read_to_string(file) {
+        Ok(last) => last
+            .trim()
+            .parse()
+            .map_err(|_| failed("not a number".into()))?,
+        Err(e) if e.kind() == ErrorKind::NotFound => 0i64,
+        Err(e) => return Err(failed(e.to_string())),
+    };
+    let next = u32::try_from(now.max(last + 1)).map_err(|_| "the clock is wrong")?;
+    write(file, next.to_string())?;
+    Ok(next)
 }
 
 fn bytes(file: &Path) -> Result<Vec<u8>, String> {
@@ -62,10 +123,15 @@ impl Folder {
         let path = PathBuf::from(path);
         Ok(Self {
             board: Board::from_json(&text(&path.join("board.json"))?)?,
-            public: Public::read(&path.join("public.json"))?,
             node: text(&path.join("node"))?.trim().into(),
             path,
         })
+    }
+
+    /// Writes the settings that clients read. They get into the webUI with the next one.
+    fn save(&self) -> Result<(), String> {
+        let json = serde_json::to_string(&self.board).map_err(|e| e.to_string())?;
+        write(&self.path.join("board.json"), json)
     }
 
     async fn connect(&self) -> Result<Node, String> {
@@ -83,24 +149,55 @@ impl Folder {
     }
 
     /// The box of the webUI.
-    fn website(&self) -> WrappedContract {
-        freechan_client::contract(WEBSITE, self.public.page.to_vec())
+    fn website(&self) -> Result<WrappedContract, String> {
+        let key = read_public(&self.path.join("page.pub"))?;
+        Ok(freechan_client::contract(&self.code("page")?, key.to_vec()))
     }
 
-    /// Shows a request, and writes it to a file.
-    fn ask(&self, name: &str, action: Action) -> Result<(), String> {
-        let admin = self.board.admin;
-        let request = Request { admin, action };
-        request.check(&self.public)?;
-        // Each has a name of its own, so that nobody sends an old one by mistake.
-        let folder = self.path.join("requests");
-        fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
-        let file = folder.join(format!("{name}-{}.request", now()));
-        write(&file, pack(&request))?;
-        println!("{}", request.describe());
-        println!("Nothing has changed yet. Take this to the computer with the keys:");
-        println!("  {}", file.display());
-        Ok(())
+    fn agent(&self, name: &str) -> Result<Agent, String> {
+        Agent::open(&self.path, name)
+    }
+
+    fn by_admin<R: ByAdmin>(&self, record: R) -> Result<R, String> {
+        let agent = self.agent("admin")?;
+        if agent.key != self.board.admin {
+            return Err("admin.pub is not the key of this board".into());
+        }
+        by_admin(&agent, record)
+    }
+
+    /// Admits a member. The list of those who were admitted decides who stays when the issuer key
+    /// is stolen, so it comes first.
+    fn admit(&self, member: &Id) -> Result<Credential, String> {
+        let issuer = self.agent("issuer")?;
+        let approved = self.board.issuers.iter().find(|i| i.key == issuer.key);
+        let approved =
+            approved.ok_or("the issuer key is not approved yet: freechan-admin approve")?;
+        let (today, nonce) = (midnight(now()), public(&new_key()));
+        let certificate = certify(&issuer, member, today, nonce)?;
+        let list = make(self.path.join("issued"))?.join(hex(&issuer.key[..8]) + ".pub");
+        let comment = format!("{} {}", name(member), day(today).unwrap_or_default());
+        let mut file = fs::OpenOptions::new();
+        let written = file
+            .create(true)
+            .append(true)
+            .open(&list)
+            .and_then(|mut f| {
+                f.write_all(public_text(member, &comment).as_bytes())?;
+                f.sync_all()
+            });
+        written.map_err(|e| format!("{}: {e}", list.display()))?;
+        Ok(Credential {
+            approval: approved.approval.clone(),
+            certificate,
+        })
+    }
+
+    /// Keeps what was signed, to send it again after a failure, and then sends it.
+    async fn send_new(&self, name: &str, signed: Signed) -> Result<(), String> {
+        let file = make(self.path.join("sent"))?.join(format!("{name}-{}", now()));
+        write(&file, pack(&signed))?;
+        self.send_file(&file).await
     }
 
     async fn front(&self, node: &mut Node) -> Result<Option<IndexState>, String> {
@@ -165,11 +262,14 @@ impl Folder {
         Ok((held, note.ok_or("Freenet cannot find this post")?))
     }
 
-    /// Every list, and every thread that they, this member's profile or an earlier ban name.
-    async fn everything(&self, node: &mut Node, member: Id) -> Result<Everything, String> {
+    /// Every list, and every thread that they, the profile of this member or an earlier ban name.
+    async fn everything(&self, node: &mut Node, member: Option<Id>) -> Result<Everything, String> {
         let mut lists = self.lists(node).await?;
-        let profile: Option<UserShardState> = node.read(self.board.profile(member).id()).await?;
-        if profile.is_none() {
+        let profile: Option<UserShardState> = match member {
+            Some(member) => node.read(self.board.profile(member).id()).await?,
+            None => None,
+        };
+        if member.is_some() && profile.is_none() {
             println!("not found: the profile of this member");
         }
         let notes = lists.iter().flat_map(|(_, held)| held.notes.values());
@@ -179,9 +279,9 @@ impl Folder {
         // A ban removes notes, and with them the only trace of a thread that it did not reach.
         let file = self.path.join("threads");
         if file.exists() {
-            ids.extend(text(&file)?.lines().filter_map(from_hex::<32>));
+            ids.extend(text(&file)?.lines().filter_map(from_hex).map(Id::new));
         }
-        let all: String = ids.iter().map(|id| hex(id) + "\n").collect();
+        let all: String = ids.iter().map(|id| hex(&id[..]) + "\n").collect();
         write(&file, all)?;
 
         let addresses: Vec<_> = ids.iter().map(|id| *self.board.thread(*id).id()).collect();
@@ -206,9 +306,9 @@ impl Folder {
 
     /// The replies that a ban deletes, and the first posts of the threads that leave a list. The
     /// rules of the contracts say which.
-    fn lost(&self, all: &Everything, member: Id) -> (Vec<Note>, Vec<Note>) {
-        // Only for this. It is not signed with the key of the admin.
-        let ban = DeltaPayload::Ban(ban(&new_key(), member, 0, ""));
+    fn lost(&self, all: &Everything, record: &BanRecord) -> (Vec<Note>, Vec<Note>) {
+        let out = Moderation::from_ban(record.clone());
+        let ban = DeltaPayload::Ban(record.clone());
         let mut gone: BTreeMap<Id, Note> = BTreeMap::new();
         for (list, held) in &all.lists {
             let after = settled(held, &ban, &self.board.index_params(list.page()));
@@ -226,7 +326,7 @@ impl Folder {
         gone.sort_by_key(|n| n.head.timestamp);
         let (unlisted, mut replies): (Vec<_>, Vec<_>) = gone.into_iter().partition(Note::is_op);
         // Replies by others only leave the list with their thread.
-        replies.retain(|n| n.head.author == member);
+        replies.retain(|n| out.is_banned(&n.head.issuer, &n.head.author));
         (replies, unlisted)
     }
 
@@ -299,19 +399,13 @@ impl Folder {
         Ok(())
     }
 
-    /// Sends a signed request, and keeps bans and hidden posts in the folder `sent`, for boxes that
-    /// are new or come back.
     async fn send_file(&self, file: &Path) -> Result<(), String> {
-        let contents = bytes(file)?;
-        let signed: Signed = read(&contents).map_err(|_| "this is not a signed request")?;
-        println!("{}", signed.describe());
-        if let Signed::Ban(_) | Signed::Hide(..) = signed {
-            let folder = self.path.join("sent");
-            fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
-            let copy = folder.join(file.file_name().ok_or("this is not a file")?);
-            write(&copy, contents)?;
-        }
-        self.send(signed).await
+        let signed = read(&bytes(file)?).map_err(|_| "this is not a file from the folder sent")?;
+        let sent = self.send(signed).await;
+        sent.map_err(|why| {
+            let (folder, file) = (self.path.display(), file.display());
+            format!("{why}\nNOT FINISHED. If Freenet was the reason, run this again:\n  freechan-admin send {folder} {file}")
+        })
     }
 
     async fn send(&self, signed: Signed) -> Result<(), String> {
@@ -366,21 +460,29 @@ impl Folder {
                 );
             }
             Signed::Ban(record) => {
-                let member = record.author;
-                let change = DeltaPayload::Ban(record);
+                // The members of a banned issuer can be too many to look at each profile. Clients
+                // bring the ban there.
+                let issuer = self.board.issuers.iter().any(|i| i.key == record.key);
+                let member = Some(record.key).filter(|_| !issuer);
+                let id = record.key;
+                let change = DeltaPayload::Ban(record.clone());
                 let all = self.everything(node, member).await?;
                 for (thread, _) in &all.threads {
-                    let done = |held: &ThreadShardState| held.moderation.is_banned(&member);
+                    let done =
+                        |held: &ThreadShardState| held.moderation.bans.get(&id) == Some(&record);
                     note(self.change_thread(node, *thread, &change, done).await);
                 }
                 for (list, _) in &all.lists {
-                    let done = |held: &IndexState| held.moderation.is_banned(&member);
+                    let done = |held: &IndexState| held.moderation.bans.get(&id) == Some(&record);
                     note(self.change_list(node, list, &change, done).await);
                 }
-                let done = |held: &UserShardState| held.moderation.is_banned(&member);
-                note(self.change_profile(node, member, &change, done).await);
+                let done = |held: &UserShardState| held.moderation.bans.get(&id) == Some(&record);
+                if let Some(member) = member {
+                    note(self.change_profile(node, member, &change, done).await);
+                }
             }
-            Signed::Close(thread, record) => {
+            Signed::Close(record) => {
+                let thread = record.thread_id;
                 let done = |held: &ThreadShardState| held.closed.as_ref() == Some(&record);
                 let change = DeltaPayload::CloseThread(record.clone());
                 note(self.change_thread(node, thread, &change, done).await);
@@ -393,11 +495,11 @@ impl Folder {
         }
     }
 
-    async fn publish(&self, node: &mut Node, page: &Page) -> Result<(), String> {
-        let new = self.website();
+    async fn publish(&self, node: &mut Node, page: &[u8]) -> Result<(), String> {
+        let new = self.website()?;
         let address = *new.key().id();
-        node.put(new, page.contents()).await?;
-        if node.contents(&[address]).await? != [Some(page.contents())] {
+        node.put(new, page.to_vec()).await?;
+        if node.contents(&[address]).await? != [Some(page.to_vec())] {
             return Err("Freenet holds another version of the webUI".into());
         }
         write(&self.path.join("address"), address.to_string())?;
@@ -434,21 +536,22 @@ fn settled<C: Contents>(held: &C, change: &DeltaPayload, settings: &C::Settings)
 }
 
 fn start(args: [&str; 7]) -> Result<(), String> {
-    let [folder, node, public, contracts, name, motto, tag] = args;
+    let [folder, node, keys, contracts, name, motto, tag] = args;
     let path = PathBuf::from(folder);
-    let public = Public::read(Path::new(public))?;
-    // The date is part of every address, and the archive has a page for each month since then.
-    let since = public.issuer.since().ok_or("public.json has no date")?;
-    let date = day(since).ok_or("public.json has no date")?;
-    if since > now() + 86400 {
-        return Err(format!(
-            "the keys are from the future: {date}. One clock is wrong"
-        ));
-    }
     if path.join("board.json").exists() {
         return Err(format!("{folder} already has a board"));
     }
-    fs::create_dir_all(path.join("contracts")).map_err(|e| format!("{folder}: {e}"))?;
+    make(path.join("contracts"))?;
+    let mut public = vec![];
+    for name in KEYS {
+        let file = Path::new(name).with_extension("pub");
+        let key = read_public(&Path::new(keys).join(&file))?;
+        if public.contains(&key) {
+            return Err("the three keys must be different".into());
+        }
+        write(&path.join(file), public_text(&key, name))?;
+        public.push(key);
+    }
     let mut hashes = vec![];
     for program in PROGRAMS {
         let file = Path::new(program).with_extension("wasm");
@@ -456,32 +559,32 @@ fn start(args: [&str; 7]) -> Result<(), String> {
         write(&path.join("contracts").join(file), &code)?;
         hashes.push(ContractCode::from(code).hash_str());
     }
-    let [index_code, thread_code, profile_code] = hashes.try_into().expect("one of each");
-    let board = Board {
-        name: name.into(),
-        motto: motto.into(),
-        tag: tag.into(),
-        admin: public.admin,
-        issuer: public.issuer.clone(),
-        index_code,
-        thread_code,
-        profile_code,
+    let [index_code, thread_code, profile_code, _] = hashes.try_into().expect("one of each");
+    let folder = Folder {
+        board: Board {
+            name: name.into(),
+            motto: motto.into(),
+            tag: tag.into(),
+            admin: public[0],
+            began: now(),
+            issuers: vec![],
+            index_code,
+            thread_code,
+            profile_code,
+        },
+        node: node.into(),
+        path,
     };
-    let json = |r: serde_json::Result<String>| r.map_err(|e| e.to_string());
-    write(
-        &path.join("board.json"),
-        json(serde_json::to_string(&board))?,
-    )?;
-    write(
-        &path.join("public.json"),
-        json(serde_json::to_string(&public))?,
-    )?;
-    write(&path.join("node"), node)?;
-    let address = *Folder::open(folder)?.website().key().id();
-    println!("made {folder}. Nothing is on Freenet yet. The webUI will be at");
+    write(&folder.path.join("node"), node)?;
+    folder.save()?;
+    let (path, address) = (folder.path.display(), *folder.website()?.key().id());
+    println!("made {path}. Nothing is on Freenet yet. The webUI will be at");
     println!("  http://{node}/v1/contract/web/{address}/");
-    println!("The board begins on {date}. For a new board that must be the day when you made its");
-    println!("keys. If it is not, set the clock there, make new keys and start again.");
+    println!(
+        "The board begins today, {}.",
+        day(now()).unwrap_or_default()
+    );
+    println!("Next: freechan-admin approve {path} {path}/issuer.pub");
     Ok(())
 }
 
@@ -493,39 +596,135 @@ async fn main() -> ExitCode {
 async fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let unsigned = |key, keep, reason: &str| BanRecord {
+        key,
+        keep,
+        timestamp: now(),
+        reason: reason.into(),
+        signature: UNSIGNED,
+    };
     match args[..] {
         ["start", a, b, c, d, e, f, g] => start([a, b, c, d, e, f, g]),
+        ["approve", folder, issuer] => {
+            let mut folder = Folder::open(folder)?;
+            let key = read_public(Path::new(issuer))?;
+            if key == folder.board.admin {
+                return Err("this is the key of the admin, not of an issuer".into());
+            }
+            ask(&words::approve(&key))?;
+            let approval = Approval {
+                since: midnight(now()),
+                signature: UNSIGNED,
+            };
+            let approved = folder.by_admin(Issuer { key, approval })?;
+            folder.board.issuers.retain(|known| known.key != key);
+            folder.board.issuers.push(approved);
+            folder.save()?;
+            println!("approved. Members of this issuer can log in with the next webUI:");
+            println!("  tools/build.sh page, and then freechan-admin page");
+            Ok(())
+        }
+        ["certify", folder, key] => {
+            let (folder, member) = (Folder::open(folder)?, public_key(key)?);
+            let issuer = folder.agent("issuer")?.key;
+            if [folder.board.admin, issuer].contains(&member) {
+                return Err("this is a key of the board, not of a member".into());
+            }
+            let credential = folder.admit(&member)?;
+            print!(
+                "{}",
+                certificate_text(&credential.certificate, &issuer, &member)
+            );
+            Ok(())
+        }
+        ["members", folder, number] => {
+            let folder = Folder::open(folder)?;
+            let number: usize = number.parse().map_err(|_| USAGE)?;
+            let keys = make(folder.path.join("skeletonkeys"))?;
+            for _ in 0..number {
+                let key = new_key();
+                let member = Member {
+                    credential: folder.admit(&public(&key))?,
+                    issuer: folder.agent("issuer")?.key,
+                    board: folder.board.admin,
+                    key,
+                };
+                let file = keys.join(name(&member.id()) + ".skeletonkey");
+                // Only its owner can read it, and it never replaces another.
+                let mut new = fs::OpenOptions::new();
+                let new = new.write(true).create_new(true).mode(0o600).open(&file);
+                let written = new.and_then(|mut f| f.write_all(member.export().as_bytes()));
+                written.map_err(|e| format!("{}: {e}", file.display()))?;
+                println!("{}", file.display());
+            }
+            Ok(())
+        }
         ["tags", folder, ref tags @ ..] if !tags.is_empty() => {
             let folder = Folder::open(folder)?;
-            let mut node = folder.connect().await?;
-            let old = folder.front(&mut node).await?;
-            if old.is_none() {
-                println!("Freenet cannot find this board. That is right only for a new one.\n");
+            let new: BTreeSet<String> = tags.iter().map(|t| t.to_string()).collect();
+            if let Some(wrong) = new.iter().find(|tag| !valid_tag(tag)) {
+                return Err(format!(
+                    "\"{wrong}\" is not allowed: a tag has 1 to {MAX_TAG_LEN} of a to z, 0 to 9 and -"
+                ));
             }
-            let new = tags.iter().map(|t| t.to_string()).collect();
+            let old = folder.front(&mut folder.connect().await?).await?;
             let old = old.and_then(|front| front.tags);
-            folder.ask("tags", Action::Tags { old, new })
+            ask(&words::tags(old.as_ref(), &new))?;
+            let list = TagList {
+                tags: new,
+                timestamp: later(old.as_ref(), now()),
+                signature: UNSIGNED,
+            };
+            let list = folder.by_admin(list)?;
+            folder.send_new("tags", Signed::Tags(list)).await
         }
         ["hide", folder, link, reason] => {
             let folder = Folder::open(folder)?;
+            check_reason(reason)?;
             let (_, post) = folder.find(&mut folder.connect().await?, link).await?;
-            let reason = reason.into();
-            folder.ask("hide", Action::Hide { post, reason })
+            ask(&words::hide(&post, reason))?;
+            let record = folder.by_admin(TombstoneRecordV2 {
+                post_id: post.post_id(),
+                timestamp: now(),
+                reason: reason.into(),
+                signature: UNSIGNED,
+            })?;
+            folder
+                .send_new("hide", Signed::Hide(post.into(), record))
+                .await
         }
         ["ban", folder, link, reason] => {
             let folder = Folder::open(folder)?;
+            check_reason(reason)?;
             let mut node = folder.connect().await?;
             let (_, post) = folder.find(&mut node, link).await?;
-            let all = folder.everything(&mut node, post.head.author).await?;
-            let (lost, unlisted) = folder.lost(&all, post.head.author);
-            let reason = reason.into();
-            let ban = Action::Ban {
-                post,
-                reason,
-                lost,
-                unlisted,
-            };
-            folder.ask("ban", ban)
+            let member = post.head.author;
+            let all = folder.everything(&mut node, Some(member)).await?;
+            let record = unsigned(member, BTreeSet::new(), reason);
+            let (lost, unlisted) = folder.lost(&all, &record);
+            ask(&words::ban(&post, reason, &lost, &unlisted))?;
+            let record = folder.by_admin(record)?;
+            folder.send_new("ban", Signed::Ban(record)).await
+        }
+        ["ban-issuer", folder, issuer, keep, reason] => {
+            let folder = Folder::open(folder)?;
+            check_reason(reason)?;
+            let key = read_public(Path::new(issuer))?;
+            if folder.board.issuers.iter().all(|known| known.key != key) {
+                return Err("this board never approved this issuer".into());
+            }
+            let list = text(Path::new(keep))?;
+            let lines = list.lines().filter(|line| !line.trim().is_empty());
+            let keep: Result<_, String> = lines.map(public_key).collect();
+            let keep = keep.map_err(|why| format!("a line of the list: {why}"))?;
+            let all = folder
+                .everything(&mut folder.connect().await?, None)
+                .await?;
+            let record = unsigned(key, keep, reason);
+            let (lost, unlisted) = folder.lost(&all, &record);
+            ask(&words::ban_issuer(&record, &lost, &unlisted))?;
+            let record = folder.by_admin(record)?;
+            folder.send_new("ban", Signed::Ban(record)).await
         }
         ["close", folder, link] => {
             let folder = Folder::open(folder)?;
@@ -534,28 +733,36 @@ async fn run() -> Result<(), String> {
             let first = held.op.as_ref().ok_or("this thread has no first post")?;
             let mut kept: Vec<Note> = held.replies.values().map(PostV2::note).collect();
             kept.sort_by_key(|n| n.head.timestamp);
-            let first = first.note();
-            folder.ask("close", Action::Close { first, kept })
+            ask(&words::close(&first.note(), &kept))?;
+            let record = folder.by_admin(CloseRecord {
+                thread_id: first.post_id(),
+                kept: kept.iter().map(Note::post_id).collect(),
+                timestamp: now(),
+                signature: UNSIGNED,
+            })?;
+            folder.send_new("close", Signed::Close(record)).await
         }
         ["page", folder] => {
             let folder = Folder::open(folder)?;
-            let page = bytes(&folder.path.join("page.tar.xz"))?;
-            folder.ask("page", Action::Page(page))
+            let archive = bytes(&folder.path.join("page.tar.xz"))?;
+            ask(&words::page(&archive))?;
+            let version = next_version(&folder.path.join("page.version"), now())?;
+            let agent = folder.agent("page")?;
+            let page = Page::sign(version, archive, |bytes| agent.sign_bytes(bytes))?;
+            folder.send_new("page", Signed::Page(page.to_bytes())).await
         }
         ["send", folder, ref files @ ..] if !files.is_empty() => {
             let folder = Folder::open(folder)?;
             let mut failed = false;
             for file in files {
-                let sent = folder.send_file(Path::new(file)).await;
-                failed |= sent.is_err();
-                if let Err(why) = sent {
-                    eprintln!("{file}: {why}");
+                println!("{file}");
+                if let Err(why) = folder.send_file(Path::new(file)).await {
+                    failed = true;
+                    eprintln!("{why}");
                 }
             }
             match failed {
-                true => {
-                    Err("NOT FINISHED. If Freenet was the reason, send the same file again.".into())
-                }
+                true => Err("NOT FINISHED: see above.".into()),
                 false => Ok(()),
             }
         }
@@ -563,11 +770,16 @@ async fn run() -> Result<(), String> {
     }
 }
 
+/// The newest list counts, whatever this computer thinks that the time is.
+fn later(old: Option<&TagList>, now: i64) -> i64 {
+    old.map_or(now, |old| now.max(old.timestamp.saturating_add(1)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use freechan_client::Month;
-    use freechan_tools::{public, testing::*};
+    use freechan_tools::{ban, ban_issuer, tag_list, testing::*};
 
     #[test]
     fn a_ban_reaches_months_that_have_not_come_yet() {
@@ -581,20 +793,18 @@ mod tests {
         assert_eq!(others, [month("2028-12")].into());
     }
 
+    /// Nothing here connects, and there is no agent.
+    fn folder() -> Folder {
+        Folder {
+            path: PathBuf::new(),
+            board: board(),
+            node: String::new(),
+        }
+    }
+
     #[test]
     fn a_member_can_be_banned_after_the_one_they_answered() {
         let (one, two) = (member(1), member(2));
-        let board = board();
-        let folder = Folder {
-            path: PathBuf::new(),
-            public: Public {
-                admin: board.admin,
-                issuer: board.issuer.clone(),
-                page: public(&key(9)),
-            },
-            board,
-            node: String::new(),
-        };
         let first = first_post(&one, "first", 1, &["books"]).note();
         let answer = reply(&two, first.post_id(), "answer", 2).note();
         let mut front = IndexState {
@@ -606,18 +816,44 @@ mod tests {
             lists: vec![(List::Front, front)],
             threads: vec![],
         };
-        let (lost, unlisted) = folder.lost(&all, two.id());
-        assert_eq!(
-            (&lost[..], &unlisted[..]),
-            (&[answer.clone()][..], &[first][..])
-        );
-        let action = Action::Ban {
-            post: answer,
-            reason: "a test".into(),
-            lost,
-            unlisted,
+        let lost = folder().lost(&all, &ban(&admin(), two.id(), 4, ""));
+        assert_eq!(lost, (vec![answer], vec![first]));
+    }
+
+    #[test]
+    fn a_banned_issuer_loses_only_who_is_not_in_the_list() {
+        let stolen = key(77);
+        let [kept, thief] = [11, 12].map(|seed| member_of(&stolen, seed));
+        let first = first_post(&member(1), "first", 1, &["books"]).note();
+        let notes = [
+            reply(&kept, first.post_id(), "kept", 2).note(),
+            reply(&thief, first.post_id(), "lost", 3).note(),
+            first_post(&thief, "lost too", 4, &["books"]).note(),
+            first,
+        ];
+        let front = IndexState {
+            notes: notes.each_ref().map(|n| (n.post_id(), n.clone())).into(),
+            ..Default::default()
         };
-        let admin = folder.board.admin;
-        Request { admin, action }.check(&folder.public).unwrap();
+        let all = Everything {
+            lists: vec![(List::Front, front)],
+            threads: vec![],
+        };
+        let ban = ban_issuer(&admin(), public(&stolen), &[kept.id()], 5, "");
+        let [_, lost, unlisted, _] = notes;
+        assert_eq!(folder().lost(&all, &ban), (vec![lost], vec![unlisted]));
+    }
+
+    #[test]
+    fn a_new_list_of_tags_or_webui_always_counts() {
+        let old = tag_list(&admin(), 1_000, &["books"]);
+        // This clock is behind.
+        assert_eq!(later(Some(&old), 500), 1_001);
+        assert_eq!(later(Some(&old), 2_000), 2_000);
+        let file = std::env::temp_dir().join(format!("freechan-version-{}", std::process::id()));
+        let _ = fs::remove_file(&file);
+        let versions = [1_000, 10, 10, 2_000].map(|now| next_version(&file, now).unwrap());
+        fs::remove_file(&file).unwrap();
+        assert_eq!(versions, [1_000, 1_001, 1_002, 2_000]);
     }
 }

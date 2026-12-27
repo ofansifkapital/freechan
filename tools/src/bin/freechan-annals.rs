@@ -137,7 +137,10 @@ impl Annals<'_> {
                     let shown = !thread.moderation.is_hidden(&post.post_id());
                     for file in post.body.attachment.iter().filter(|_| shown) {
                         for file in [&file.file].into_iter().chain(&file.preview) {
-                            self.add(Kind::File, ContractInstanceId::new(file.address));
+                            self.add(
+                                Kind::File,
+                                ContractInstanceId::new(file.address.into_array()),
+                            );
                         }
                     }
                 }
@@ -279,6 +282,7 @@ async fn main() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use freechan_client::Id;
     use freechan_common::v2::{pack, Attachment, File};
     use freechan_tools::{hide, tag_list, testing::*};
 
@@ -286,9 +290,9 @@ mod tests {
     fn it_finds_every_box_but_the_files_of_hidden_posts() {
         let board = board();
         let file = |n| File {
-            address: [n; 32],
+            address: Id::new([n; 32]),
             name: "image.avif".into(),
-            hash: [n; 32],
+            hash: Id::new([n; 32]),
         };
         let with_file = |mut post: freechan_common::v2::PostV2, by: u8, n| {
             post.body.attachment = Some(Attachment {
@@ -360,7 +364,7 @@ mod tests {
             boxes: HashMap::new(),
             waiting: VecDeque::new(),
         };
-        let thread = *board.thread([7; 32]).id();
+        let thread = *board.thread(Id::new([7; 32])).id();
         annals.add(Kind::File, thread);
         annals.learn(thread, Some(&[])).unwrap();
         annals.waiting.clear();
@@ -385,7 +389,7 @@ mod tests {
         for n in 0..100 {
             annals.add(Kind::File, file(n));
         }
-        let thread = *board.thread([7; 32]).id();
+        let thread = *board.thread(Id::new([7; 32])).id();
         annals.add(Kind::Thread, thread);
         assert_eq!(annals.waiting.front(), Some(&thread));
 

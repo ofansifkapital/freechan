@@ -22,5 +22,4 @@ logs/
 webui/tests/node_modules/
 webui/tests/test-results/
 !client/file-contract.wasm
-!tools/website-contract.wasm
 !contracts/built/*.wasm

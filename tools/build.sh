@@ -2,9 +2,9 @@
 # Builds what goes to other computers. The same source gives the same files in any folder and
 # under any account, and they do not name either.
 #
-#   build.sh contracts <folder>    the contracts, as index.wasm, thread.wasm and profile.wasm
+#   build.sh contracts <folder>    the contracts: index.wasm, thread.wasm, profile.wasm and page.wasm
 #   build.sh page <board>          the webUI of the board in this folder, as page.tar.xz there
-#   build.sh tools <folder>        freechan-annals (also for a Raspberry Pi), -admin and -keys
+#   build.sh tools <folder>        freechan-annals (also for a Raspberry Pi) and freechan-admin
 #
 # contracts/built holds the contracts that boards use. Another file there gives every box a new
 # address. CARGO_TARGET_DIR works as usual. "page" needs wasm-bindgen.
@@ -20,8 +20,8 @@ export RUSTFLAGS="--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap
 case "$command" in
 contracts)
     cargo build -q --release --target $wasm \
-        -p freechan-index -p freechan-thread-shard -p freechan-user-shard
-    for name in index:index thread_shard:thread user_shard:profile; do
+        -p freechan-index -p freechan-thread-shard -p freechan-user-shard -p freechan-page
+    for name in index:index thread_shard:thread user_shard:profile page:page; do
         cp "$built/$wasm/release/freechan_${name%:*}.wasm" "$folder/${name#*:}.wasm"
     done ;;
 page)
@@ -30,7 +30,9 @@ page)
     wasm-bindgen --target web --no-typescript --remove-name-section \
         --remove-producers-section --out-dir "$page" --out-name webui \
         "$built/$wasm/webui/freechan-webui.wasm"
-    cp webui/style.css logo.png "$folder"/contracts/*.wasm "$page/"
+    cp webui/style.css logo.png "$page/"
+    # A client makes new boxes from these.
+    for name in index thread profile; do cp "$folder/contracts/$name.wasm" "$page/"; done
     python3 -I -c 'import sys; page, board = (open(f).read() for f in sys.argv[1:]); print(
         page.replace("BOARD", board.replace("<", "\\u003c")), end="")' \
         webui/index.html "$folder/board.json" > "$page/index.html"
@@ -41,9 +43,8 @@ tools)
     export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
     export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
     cargo build -q --release -p freechan-tools --bin freechan-annals --target $pi --target $server
-    cargo build -q --release -p freechan-tools --bin freechan-admin --bin freechan-keys \
-        --target $server
+    cargo build -q --release -p freechan-tools --bin freechan-admin --target $server
     cp "$built/$pi/release/freechan-annals" "$folder/freechan-annals-pi"
-    for name in annals admin keys; do cp "$built/$server/release/freechan-$name" "$folder/"; done ;;
+    for name in annals admin; do cp "$built/$server/release/freechan-$name" "$folder/"; done ;;
 *) sed -n 's/^#   //p' "$0"; exit 1 ;;
 esac
