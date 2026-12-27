@@ -1,26 +1,23 @@
 //! Tests of links, of the text of posts, and of what a thread shows.
 
-use ed25519_dalek::Signature;
 use freechan_client::*;
 use freechan_common::v2::{CloseRecord, PostRef, PostV2, SigningBodyV2, TombstoneRecordV2};
-use freechan_common::SkeletonKeyCredential;
+use freechan_common::Sig;
 use freechan_thread_shard::ThreadShardState;
+use freechan_tools::testing::member;
 
-fn nobody() -> Signature {
-    Signature::from_bytes(&[0; 64])
+fn nobody() -> Sig {
+    Sig::new([0; 64])
 }
 
-fn credential() -> SkeletonKeyCredential {
-    SkeletonKeyCredential {
-        body: String::new(),
-        signature_b64: String::new(),
-    }
+fn id(byte: u8) -> Id {
+    Id::new([byte; 32])
 }
 
 fn at(thread: u8, post: u8) -> PostRef {
     PostRef {
-        post_id: [post; 32],
-        thread_id: [thread; 32],
+        post_id: id(post),
+        thread_id: id(thread),
     }
 }
 
@@ -28,7 +25,8 @@ fn post(text: &str, timestamp: i64, title: Option<&str>, post_refs: &[PostRef]) 
     PostV2 {
         body: SigningBodyV2 {
             thread_id: None,
-            author: [7; 32],
+            issuer: id(6),
+            author: id(7),
             timestamp,
             content: text.into(),
             title: title.map(Into::into),
@@ -38,7 +36,7 @@ fn post(text: &str, timestamp: i64, title: Option<&str>, post_refs: &[PostRef]) 
             post_refs: post_refs.to_vec(),
         },
         signature: nobody(),
-        credential: credential(),
+        credential: member(7).credential,
     }
 }
 
@@ -49,22 +47,22 @@ fn thread() -> ThreadShardState {
         op: Some(post("first", 10, Some("Title"), &[])),
         ..Default::default()
     };
-    thread.replies.insert([2; 32], post("two", 30, None, &[]));
-    thread.replies.insert([3; 32], post("three", 20, None, &[]));
+    thread.replies.insert(id(2), post("two", 30, None, &[]));
+    thread.replies.insert(id(3), post("three", 20, None, &[]));
     let quotes = [at(1, 1), at(1, 3)];
     let four = post(">>01010101 yes", 40, None, &quotes);
-    thread.replies.insert([4; 32], four);
+    thread.replies.insert(id(4), four);
     thread
 }
 
 fn hide(thread: &mut ThreadShardState, post: u8) {
     let record = TombstoneRecordV2 {
-        post_id: [post; 32],
+        post_id: id(post),
         timestamp: 0,
         reason: "spam".into(),
         signature: nobody(),
     };
-    thread.moderation.hidden.insert([post; 32], record);
+    thread.moderation.hidden.insert(id(post), record);
 }
 
 fn quoted_by(page: &ThreadPage, place: usize) -> Vec<PostRef> {
@@ -73,20 +71,20 @@ fn quoted_by(page: &ThreadPage, place: usize) -> Vec<PostRef> {
 
 #[test]
 fn posts_come_by_date_after_the_first_one() {
-    let page = thread_page([1; 32], &thread()).unwrap();
+    let page = thread_page(id(1), &thread()).unwrap();
     let order: Vec<_> = page.posts.iter().map(|p| p.at.post_id[0]).collect();
     assert_eq!(order, [1, 3, 2, 4]);
     assert_eq!((page.title.as_deref(), page.closed), (Some("Title"), false));
-    assert_eq!(thread_page([1; 32], &ThreadShardState::default()), None);
+    assert_eq!(thread_page(id(1), &ThreadShardState::default()), None);
 }
 
 #[test]
 fn a_post_lists_the_posts_that_quote_it() {
     let mut thread = thread();
     let mut quoting = post(">>03030303", 35, None, &[at(1, 3)]);
-    quoting.body.thread_id = Some([8; 32]);
-    thread.quotes.insert([9; 32], quoting.note());
-    let page = thread_page([1; 32], &thread).unwrap();
+    quoting.body.thread_id = Some(id(8));
+    thread.quotes.insert(id(9), quoting.note());
+    let page = thread_page(id(1), &thread).unwrap();
     assert_eq!(quoted_by(&page, 0), [at(1, 4)]);
     assert_eq!(quoted_by(&page, 1), [at(8, 9), at(1, 4)]);
     assert_eq!(quoted_by(&page, 2), []);
@@ -96,13 +94,13 @@ fn a_post_lists_the_posts_that_quote_it() {
 fn a_hidden_post_leaves_only_its_place_and_the_reason() {
     let mut thread = thread();
     hide(&mut thread, 4);
-    let page = thread_page([1; 32], &thread).unwrap();
+    let page = thread_page(id(1), &thread).unwrap();
     assert_eq!(page.posts[3].body, Body::Hidden("spam".into()));
     assert_eq!(quoted_by(&page, 0), []);
     assert_eq!(page.title.as_deref(), Some("Title"));
     thread.op.as_mut().unwrap().body.tags = vec!["bad".into()];
     hide(&mut thread, 1);
-    let page = thread_page([1; 32], &thread).unwrap();
+    let page = thread_page(id(1), &thread).unwrap();
     assert_eq!(page.posts[0].body, Body::Hidden("spam".into()));
     assert_eq!((page.title, page.tags), (None, vec![]));
 }
@@ -111,11 +109,12 @@ fn a_hidden_post_leaves_only_its_place_and_the_reason() {
 fn a_closed_thread_says_so() {
     let mut thread = thread();
     thread.closed = Some(CloseRecord {
+        thread_id: id(1),
         kept: Default::default(),
         timestamp: 0,
         signature: nobody(),
     });
-    assert!(thread_page([1; 32], &thread).unwrap().closed);
+    assert!(thread_page(id(1), &thread).unwrap().closed);
 }
 
 fn list(list: List, page: usize) -> Route {
@@ -133,7 +132,7 @@ fn links_lead_back_to_the_same_place() {
         list(List::Archive(Month::read("2026-12").unwrap()), 2),
         Route::New,
         Route::Thread {
-            thread: [0xab; 32],
+            thread: id(0xab),
             post: None,
         },
         Route::to_post(&at(1, 0xcd)),

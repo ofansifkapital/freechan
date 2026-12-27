@@ -4,7 +4,7 @@
 use crate::hover::{Hover, Hoverable, Under};
 use crate::{window, Go, Note};
 use dioxus::{prelude::*, web::WebEventExt};
-use freechan_client::{is_preview, kind, link, path, Kind, Route, MAX_FILE, MAX_PREVIEW};
+use freechan_client::{is_preview, kind, link, path, Id, Kind, Route, MAX_FILE, MAX_PREVIEW};
 use freechan_common::v2::{Attachment, File};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -127,8 +127,8 @@ enum Failure {
 
 thread_local! {
     /// The files that were loaded and checked, by their hash, with their addresses in this tab.
-    static FILES: RefCell<HashMap<[u8; 32], (String, Kind)>> = RefCell::default();
-    static PREVIEWS: RefCell<HashMap<[u8; 32], String>> = RefCell::default();
+    static FILES: RefCell<HashMap<Id, (String, Kind)>> = RefCell::default();
+    static PREVIEWS: RefCell<HashMap<Id, String>> = RefCell::default();
 }
 
 async fn load(file: &File) -> Result<(String, Kind), Failure> {
@@ -158,7 +158,7 @@ async fn load_preview(file: &File) -> Result<String, Failure> {
 async fn fetch_checked(file: &File, limit: usize) -> Result<Vec<u8>, Failure> {
     let bytes = fetch(&path(&file.address, &file.name), limit).await;
     let bytes = bytes.map_err(|_| Failure::Missing)?;
-    match *blake3::hash(&bytes).as_bytes() == file.hash {
+    match *blake3::hash(&bytes).as_bytes() == *file.hash {
         true => Ok(bytes),
         false => Err(Failure::Wrong),
     }

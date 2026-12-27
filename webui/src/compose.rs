@@ -299,7 +299,7 @@ async fn linked(link: &str) -> Result<Picked, String> {
     let file = Source::Old(File {
         address,
         name: name.into(),
-        hash: blake3::hash(&bytes).into(),
+        hash: Id::new(blake3::hash(&bytes).into()),
     });
     let checked = picked(bytes).await;
     Ok(match checked {
@@ -379,9 +379,8 @@ async fn send_writing(
     };
     session.change(thread, |w| w.signed = Some(post.clone()));
 
-    let tags: Vec<_> = shown.tags().into_iter().map(|(tag, _)| tag).collect();
     let code = |name: &'static str| async move { fetch(&format!("{name}.wasm"), usize::MAX).await };
-    send(&mut node, board, code, &post, &tags).await?;
+    send(&mut node, board, code, &post).await?;
     let post_id = post.post_id();
     Ok(PostRef {
         post_id,

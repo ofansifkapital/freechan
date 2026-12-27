@@ -129,7 +129,7 @@ fn a_damaged_file_is_harmless() {
 fn the_same_file_always_has_the_same_address() {
     let pack = |file: &[u8], name| pack_file(file, name).unwrap();
     let (new, contents, file) = pack(b"a file", "image.avif");
-    assert_eq!(**new.key().id(), file.address);
+    assert_eq!(**new.key().id(), *file.address);
     assert_eq!(new.params().as_ref(), blake3::hash(&contents).as_bytes());
     // If this changes, a file that is sent again gets a second address.
     let address = "3JjphE2hxWRYQLyxTk2LMRe1Mjp326HYcWt5L7cbwdZg";

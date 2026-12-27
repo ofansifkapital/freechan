@@ -1,7 +1,7 @@
 //! Tests of writing posts, and of why a thread leaves one out.
 
 use freechan_client::*;
-use freechan_common::{authorities, v2::*};
+use freechan_common::{v2::*, Admin};
 use freechan_thread_shard::{ThreadShardState, MAX_REPLIES_PER_AUTHOR};
 use freechan_tools::{ban, close, public, testing::*};
 
@@ -17,16 +17,16 @@ fn draft() -> Draft {
 
 fn at(thread: u8, post: u8) -> PostRef {
     PostRef {
-        post_id: [post; 32],
-        thread_id: [thread; 32],
+        post_id: Id::new([post; 32]),
+        thread_id: Id::new([thread; 32]),
     }
 }
 
 #[test]
 fn a_draft_becomes_a_post_that_every_contract_takes() {
-    let (_, issuer) = authorities(&public(&admin()), &cert()).unwrap();
+    let admin = Admin::new(&public(&admin()));
     let post = draft().sign(&member(10), None, &[], 5).unwrap();
-    post.verify(&issuer).unwrap();
+    post.verify(&admin).unwrap();
     assert!(post.is_op());
     assert_eq!(post.body.nickname.as_deref(), Some("some_name"));
     assert_eq!(post.body.title.as_deref(), Some("A title"));
@@ -42,8 +42,10 @@ fn a_draft_becomes_a_post_that_every_contract_takes() {
         ..draft()
     };
     let known = [at(1, 0xab), at(2, 0xcd), at(1, 0xef)];
-    let reply = written.sign(&member(10), Some([1; 32]), &known, 5).unwrap();
-    reply.verify(&issuer).unwrap();
+    let reply = written
+        .sign(&member(10), Some(Id::new([1; 32])), &known, 5)
+        .unwrap();
+    reply.verify(&admin).unwrap();
     assert_eq!((&reply.body.title, reply.body.tags.len()), (&None, 0));
     assert_eq!(reply.body.nickname, None);
     assert_eq!(reply.body.post_refs, [at(1, 0xab), at(2, 0xcd)]);
@@ -95,13 +97,13 @@ fn a_post_that_was_left_out_gets_a_reason() {
 
     let mut full = held.clone();
     for i in 0..499u16 {
-        let mut id = [0; 32];
+        let mut id = Id::new([0; 32]);
         id[..2].copy_from_slice(&i.to_le_bytes());
         full.replies.insert(id, reply(&alice, thread, "old", 1));
     }
     assert!(why(&full).contains("full"));
     for i in 0..MAX_REPLIES_PER_AUTHOR {
-        let mut id = [1; 32];
+        let mut id = Id::new([1; 32]);
         id[0] = i as u8;
         full.replies.insert(id, reply(&bob, thread, "old", 1));
     }

@@ -1,38 +1,50 @@
-//! A member's SkeletonKey: the secret key, and the proof that the issuer admitted it. As a
-//! text, it is what "Export ID" gives and "Import ID" takes.
+//! A member's SkeletonKey: their secret key as OpenSSH writes it, and below it the certificate
+//! that they got from an issuer. As a text, it is what "Export ID" gives and "Import ID" takes.
 
 use crate::{Board, Id};
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use ed25519_dalek::{Signer, SigningKey};
-use freechan_common::v2::{PostV2, SigningBodyV2};
-use freechan_common::{authorities, SkeletonKeyCredential};
+use freechan_common::v2::{PostV2, SigningBodyV2, POST_NAMESPACE};
+use freechan_common::{on_board, ssh::envelope, Admin, Certificate, Credential, Sig};
+use ssh_key::private::{Ed25519Keypair, Ed25519PrivateKey, KeypairData, PrivateKey};
+use ssh_key::{public::Ed25519PublicKey, LineEnding};
 
-const START: &str = "-----BEGIN SKELETONKEY-----";
-const SIGNATURE: &str = "-----BEGIN SKELETONKEY SIGNATURE-----";
-const END: &str = "-----END SKELETONKEY SIGNATURE-----";
-/// The line with the secret. The issuer does not sign it.
-const SECRET: &str = "Seed: ";
+const START: &str = "-----BEGIN OPENSSH PRIVATE KEY-----";
+const END: &str = "-----END OPENSSH PRIVATE KEY-----";
+const CERTIFICATE: &str = "ssh-ed25519-cert-v01@openssh.com";
+/// Characters of a certificate. All of ours have the same length.
+const LENGTH: usize = 424;
 
 /// Has no `Debug` or `Display`, so that the secret cannot end up in a message by accident.
 #[derive(Clone, PartialEq)]
 pub struct Member {
     pub key: SigningKey,
-    pub credential: SkeletonKeyCredential,
+    /// The public key of the admin.
+    pub board: Id,
+    pub issuer: Id,
+    pub credential: Credential,
 }
 
 impl Member {
     pub fn id(&self) -> Id {
-        self.key.verifying_key().to_bytes()
+        self.key.verifying_key().to_bytes().into()
+    }
+
+    /// Signs a post or a vote, whose bytes these are.
+    pub fn sign(&self, namespace: &str, body: &[u8]) -> Sig {
+        let signed = envelope(namespace, &on_board(&self.board, body));
+        self.key.sign(&signed).to_bytes().into()
     }
 
     /// Signs a post in the name of this member.
     pub fn write(&self, body: SigningBodyV2) -> PostV2 {
         let body = SigningBodyV2 {
+            issuer: self.issuer,
             author: self.id(),
             ..body
         };
         PostV2 {
-            signature: self.key.sign(&body.signing_bytes()),
+            signature: self.sign(POST_NAMESPACE, &body.signing_bytes()),
             credential: self.credential.clone(),
             body,
         }
@@ -41,49 +53,81 @@ impl Member {
     /// Reads a SkeletonKey, and checks that this board admits it. The errors are for the
     /// member to read.
     pub fn read(text: &str, board: &Board) -> Result<Self, String> {
-        let between = |from: &str, to: &str| text.split_once(from)?.1.split_once(to).map(|t| t.0);
-        let (Some(fields), Some(signature)) = (between(START, SIGNATURE), between(SIGNATURE, END))
-        else {
+        let after = text.split_once(START).map(|(_, after)| after);
+        let Some((secret, below)) = after.and_then(|after| after.split_once(END)) else {
             return Err(format!(
-                "This is not a complete SkeletonKey. It starts with {START} and ends with {END}."
+                "This is not a complete SkeletonKey. It starts with {START}."
             ));
         };
-        // Mail and editors may add spaces and empty lines, which nobody signed.
-        let lines = || {
-            fields
-                .lines()
-                .map(str::trim)
-                .filter(|line| !line.is_empty())
-        };
-        let secret = lines().find_map(|line| line.strip_prefix(SECRET));
-        let secret = secret.ok_or("The secret part of this SkeletonKey is missing.")?;
-        let secret: Option<[u8; 32]> = B64.decode(secret).ok().and_then(|s| s.try_into().ok());
-        let member = Self {
-            key: SigningKey::from_bytes(&secret.ok_or("The secret part is damaged.")?),
-            credential: SkeletonKeyCredential {
-                body: lines()
-                    .filter(|line| !line.starts_with(SECRET))
-                    .map(|line| format!("{line}\n"))
-                    .collect(),
-                signature_b64: signature.split_whitespace().collect(),
-            },
-        };
-        let (_, issuer) = authorities(&board.admin, &board.issuer)?;
-        match issuer.check(&member.credential, &member.id()) {
-            Ok(()) => Ok(member),
-            Err(_) => Err("This SkeletonKey is damaged, or it is for another board.".into()),
+        let key = read_secret(secret)?;
+        let id: Id = key.verifying_key().to_bytes().into();
+        let (certificate, issuer, member) = read_certificate(below)?;
+        if member != id {
+            return Err("The certificate below this key belongs to another key.".into());
         }
+        let approved = board.issuers.iter().find(|known| known.key == issuer);
+        let approved = approved.ok_or("This SkeletonKey is for another board.")?;
+        Admin::new(&board.admin).check_issuer(approved)?;
+        let genuine = certificate.check(&issuer, &id);
+        genuine.map_err(|_| "The certificate of this SkeletonKey is damaged.")?;
+        Ok(Self {
+            key,
+            board: board.admin,
+            issuer,
+            credential: Credential {
+                approval: approved.approval.clone(),
+                certificate,
+            },
+        })
+    }
+
+    /// The whole SkeletonKey, with the secret.
+    pub fn export(&self) -> String {
+        let pair = KeypairData::from(Ed25519Keypair {
+            public: Ed25519PublicKey(self.id().into_array()),
+            private: Ed25519PrivateKey::from_bytes(self.key.as_bytes()),
+        });
+        let secret =
+            PrivateKey::new(pair, "freechan").and_then(|key| key.to_openssh(LineEnding::LF));
+        let secret = secret.expect("an Ed25519 key can always be written");
+        let certificate = &self.credential.certificate;
+        let certificate = certificate_text(certificate, &self.issuer, &self.id());
+        format!("{}{certificate}", *secret)
     }
 }
 
-impl Member {
-    /// The whole SkeletonKey, with the secret.
-    pub fn export(&self) -> String {
-        let secret = B64.encode(self.key.to_bytes());
-        let SkeletonKeyCredential {
-            body,
-            signature_b64,
-        } = &self.credential;
-        format!("{START}\n{body}{SECRET}{secret}\n{SIGNATURE}\n{signature_b64}\n{END}\n")
+fn read_secret(text: &str) -> Result<SigningKey, String> {
+    // Mail and editors may add spaces and empty lines.
+    let text: String = text.split_whitespace().collect();
+    let read = B64
+        .decode(text)
+        .ok()
+        .map(|bytes| PrivateKey::from_bytes(&bytes));
+    let Some(Ok(key)) = read else {
+        return Err("The secret part of this SkeletonKey is damaged.".into());
+    };
+    if key.is_encrypted() {
+        return Err("This key has a passphrase. Make a copy of the file, and remove the passphrase from the copy with: ssh-keygen -p -f <copy>".into());
     }
+    let pair = key.key_data().ed25519();
+    let pair = pair.ok_or("This is another kind of key. A SkeletonKey is an Ed25519 key.")?;
+    Ok(SigningKey::from_bytes(&pair.private.to_bytes()))
+}
+
+/// A certificate as `ssh-keygen` writes it, on one line.
+pub fn certificate_text(certificate: &Certificate, issuer: &Id, member: &Id) -> String {
+    let bytes = certificate.to_bytes(issuer, member);
+    format!("{CERTIFICATE} {} freechan\n", B64.encode(bytes))
+}
+
+/// Finds a certificate in a text, with its issuer and its member. It checks no signature.
+fn read_certificate(text: &str) -> Result<(Certificate, Id, Id), String> {
+    let (_, after) = text.split_once(CERTIFICATE).ok_or(format!(
+        "The certificate is missing. It belongs below the key, and starts with {CERTIFICATE}."
+    ))?;
+    // Mail may break the long line. A comment can follow.
+    let certificate = after.chars().filter(|c| !c.is_whitespace());
+    let bytes = B64.decode(certificate.take(LENGTH).collect::<String>());
+    let read = bytes.ok().and_then(|bytes| Certificate::read(&bytes));
+    read.ok_or("The certificate of this SkeletonKey is damaged, or not made for freechan.".into())
 }

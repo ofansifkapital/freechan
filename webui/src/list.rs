@@ -2,7 +2,7 @@
 
 use crate::{attachment::Attached, compose::Session, thread::By, Go, Heading, Note, Tags, Time};
 use dioxus::prelude::*;
-use freechan_client::{hex, posts, Board, List, Listing, Route, Row};
+use freechan_client::{hex, posts, Board, Id, List, Listing, Route, Row};
 use freechan_common::v2::PostRef;
 
 const THREADS_ON_A_PAGE: usize = 40;
@@ -29,14 +29,14 @@ pub fn Threads(board: Board, list: List, found: Option<Listing>, page: usize) ->
                 }
             }
             for row in here {
-                Old { key: "{hex(&row.thread)}", row }
+                Old { key: "{hex(&row.thread[..])}", row }
             }
         } else {
             if session.member.read().is_some() {
                 p { class: "new", Go { to: Route::New, "+ new thread" } }
             }
             for row in here {
-                Entry { key: "{hex(&row.thread)}", row }
+                Entry { key: "{hex(&row.thread[..])}", row }
             }
         }
         if threads.is_empty() {
@@ -59,7 +59,7 @@ pub fn Title(board: String, list: List) -> Element {
     rsx! { Heading { text } }
 }
 
-fn to_thread(thread: [u8; 32]) -> Route {
+fn to_thread(thread: Id) -> Route {
     Route::Thread { thread, post: None }
 }
 

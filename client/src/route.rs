@@ -44,11 +44,11 @@ impl Route {
             _ if page > 1 => None,
             ["new"] => Some(Self::New),
             ["p", thread] => Some(Self::Thread {
-                thread: from_hex(thread)?,
+                thread: Id::new(from_hex(&thread[..])?),
                 post: None,
             }),
             ["p", thread, post] => Some(Self::Thread {
-                thread: from_hex(thread)?,
+                thread: Id::new(from_hex(&thread[..])?),
                 post: Some(from_hex(post)?),
             }),
             _ => None,
@@ -71,11 +71,11 @@ impl Display for Route {
                 Ok(())
             }
             Self::New => f.write_str("#/new"),
-            Self::Thread { thread, post: None } => write!(f, "#/p/{}", hex(thread)),
+            Self::Thread { thread, post: None } => write!(f, "#/p/{}", hex(&thread[..])),
             Self::Thread {
                 thread,
                 post: Some(post),
-            } => write!(f, "#/p/{}/{}", hex(thread), hex(post)),
+            } => write!(f, "#/p/{}/{}", hex(&thread[..]), hex(post)),
         }
     }
 }

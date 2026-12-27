@@ -1,14 +1,14 @@
 //! What a client must know about a board to find its boxes.
 
 use crate::List;
-use freechan_common::{v2::pack, IssuerCert};
+use freechan_common::{v2::pack, Issuer};
 use freechan_index::{IndexParams, Page};
 use freechan_thread_shard::ThreadShardParams;
 use freechan_user_shard::UserShardParams;
 use freenet_stdlib::prelude::{ContractKey, Parameters};
 use serde::{Deserialize, Serialize};
 
-pub type Id = [u8; 32];
+pub use freechan_common::Id;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Board {
@@ -17,8 +17,12 @@ pub struct Board {
     /// Shown at the bottom of every page.
     pub motto: String,
     pub tag: String,
-    pub admin: [u8; 32],
-    pub issuer: IssuerCert,
+    /// The public key of the admin, which names the board.
+    pub admin: Id,
+    /// When the board began, in seconds. The archive starts with this month.
+    pub began: i64,
+    /// Who may admit members. A box does not need to know: each post proves it.
+    pub issuers: Vec<Issuer>,
     /// Hash of the program of the front page, the tag pages and the archive, in base58.
     pub index_code: String,
     /// Hash of the program of the threads, in base58.
@@ -36,7 +40,6 @@ impl Board {
     pub fn index_params(&self, page: Page) -> IndexParams {
         IndexParams {
             admin_pubkey: self.admin,
-            genesis_issuer_cert: self.issuer.clone(),
             board_tag: self.tag.clone(),
             page,
         }
@@ -45,7 +48,6 @@ impl Board {
     pub fn thread_params(&self, thread_id: Id) -> ThreadShardParams {
         ThreadShardParams {
             admin_pubkey: self.admin,
-            genesis_issuer_cert: self.issuer.clone(),
             thread_id,
             board_tag: self.tag.clone(),
         }
@@ -54,7 +56,6 @@ impl Board {
     pub fn profile_params(&self, member: Id) -> UserShardParams {
         UserShardParams {
             admin_pubkey: self.admin,
-            genesis_issuer_cert: self.issuer.clone(),
             board_tag: self.tag.clone(),
             member,
         }

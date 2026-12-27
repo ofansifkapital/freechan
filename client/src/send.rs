@@ -56,6 +56,7 @@ impl Draft {
         } else {
             return Ok(by.write(SigningBodyV2 {
                 thread_id,
+                issuer: by.issuer,
                 author: by.id(),
                 nickname: (!nickname.is_empty()).then(|| nickname.into()),
                 timestamp: now,
@@ -77,21 +78,41 @@ pub async fn send_file(node: &mut Node, file: &[u8], name: &str) -> Result<File,
     Ok(file)
 }
 
-/// Sends a signed post. `tags` are the tags of the board. `code` gives the built contract with
-/// this name, for a box that does not exist yet. When this returns an error, the post may be in
-/// its thread already, but not on every page that should list it.
+/// Sends a signed post. `code` gives the built contract with this name, for a box that does not
+/// exist yet. When this returns an error, the post may be in its thread already, but not on every
+/// page that should list it.
 pub async fn send(
     node: &mut Node,
     board: &Board,
     code: impl AsyncFn(&'static str) -> Result<Vec<u8>, String>,
     post: &PostV2,
-    tags: &[String],
 ) -> Result<(), String> {
-    // Without them, the post would miss its tag pages.
-    if tags.is_empty() {
-        return Err("The tags of the board have not arrived yet. Try again.".into());
+    let front = node
+        .read::<IndexState>(board.list(&List::Front).id())
+        .await?;
+    let front = front.ok_or("Freenet cannot find the front page of this board. Try again.")?;
+    if front
+        .moderation
+        .is_banned(&post.body.issuer, &post.body.author)
+    {
+        return Err(BANNED.into());
     }
-    let mut to = Sender { node, code };
+    // No box knows of the others, so clients carry the bans to each that they write to.
+    let bans = Moderation {
+        bans: front.moderation.bans,
+        ..Default::default()
+    };
+    // Without them, the post would miss its tag pages.
+    let tags = front
+        .tags
+        .ok_or("The tags of the board have not arrived yet. Try again.")?;
+    let mut to = Sender {
+        node,
+        code,
+        board,
+        bans,
+        tags: tags.tags.into_iter().collect(),
+    };
     let (note, id) = (post.note(), post.post_id());
     let thread_id = note.thread_id();
     let thread = board.thread(thread_id);
@@ -102,16 +123,14 @@ pub async fn send(
         let held = to.node.read::<ThreadShardState>(thread.id()).await?;
         held.and_then(|held| held.op).ok_or(missing)?;
     }
-    let new = match post.is_op() {
-        true => ThreadShardState {
-            op: Some(post.clone()),
-            ..Default::default()
-        },
-        false => ThreadShardState {
-            replies: [(id, post.clone())].into(),
-            ..Default::default()
-        },
+    let mut new = ThreadShardState {
+        moderation: to.bans.clone(),
+        ..Default::default()
     };
+    match post.is_op() {
+        true => new.op = Some(post.clone()),
+        false => drop(new.replies.insert(id, post.clone())),
+    }
     let params = board.thread_params(thread_id);
     deliver(to.node, &to.code, "thread", thread, &params, &new).await?;
 
@@ -122,7 +141,7 @@ pub async fn send(
         return Err(why);
     }
     let first = held.op.as_ref().ok_or(missing)?.note();
-    let listed = to.list(board, post, first, tags).await;
+    let listed = to.list(post, first).await;
     listed.map_err(|why| {
         format!("Your post is in the thread, but not on every page yet. Try again. ({why})")
     })
@@ -131,27 +150,25 @@ pub async fn send(
 struct Sender<'a, C> {
     node: &'a mut Node,
     code: C,
+    board: &'a Board,
+    bans: Moderation,
+    /// Those of the board.
+    tags: Vec<String>,
 }
 
 impl<C: AsyncFn(&'static str) -> Result<Vec<u8>, String>> Sender<'_, C> {
     /// Puts a post that is in its thread on every page that should list it. `first` is the
     /// first post of the thread.
-    async fn list(
-        &mut self,
-        board: &Board,
-        post: &PostV2,
-        first: Note,
-        tags: &[String],
-    ) -> Result<(), String> {
-        let note = post.note();
+    async fn list(&mut self, post: &PostV2, first: Note) -> Result<(), String> {
+        let (note, board) = (post.note(), self.board);
 
-        let notes = |notes: &[&Note]| IndexState {
-            notes: notes.iter().map(|n| (n.post_id(), (*n).clone())).collect(),
+        // Together, or a page that has forgotten the thread would forget the reply too.
+        let both = IndexState {
+            notes: [&first, &note].map(|n| (n.post_id(), n.clone())).into(),
+            moderation: self.bans.clone(),
             ..Default::default()
         };
-        // Together, or a page that has forgotten the thread would forget the reply too.
-        let both = notes(&[&first, &note]);
-        for list in lists_with(&first, tags) {
+        for list in lists_with(&first, &self.tags) {
             let (address, params) = (board.list(&list), board.index_params(list.page()));
             deliver(self.node, &self.code, "index", address, &params, &both).await?;
         }
@@ -159,6 +176,7 @@ impl<C: AsyncFn(&'static str) -> Result<Vec<u8>, String>> Sender<'_, C> {
         let author = note.head.author;
         let profile = UserShardState {
             notes: [(note.post_id(), note.clone())].into(),
+            moderation: self.bans.clone(),
             ..Default::default()
         };
         let params = board.profile_params(author);
@@ -174,6 +192,7 @@ impl<C: AsyncFn(&'static str) -> Result<Vec<u8>, String>> Sender<'_, C> {
         {
             let quote = ThreadShardState {
                 quotes: [(note.post_id(), note.clone())].into(),
+                moderation: self.bans.clone(),
                 ..Default::default()
             };
             // The other thread may be gone, and this post does not need it.
@@ -215,6 +234,8 @@ pub fn lists_with(first: &Note, tags: &[String]) -> Vec<List> {
     lists
 }
 
+const BANNED: &str = "This key is banned.";
+
 /// Why a thread did not take a post. `None` if it did.
 pub fn left_out(thread: &ThreadShardState, post: &PostV2) -> Option<String> {
     let author = &post.body.author;
@@ -226,8 +247,8 @@ pub fn left_out(thread: &ThreadShardState, post: &PostV2) -> Option<String> {
     if held {
         return None;
     }
-    Some(if thread.moderation.is_banned(author) {
-        "This key is banned.".into()
+    Some(if thread.moderation.is_banned(&post.body.issuer, author) {
+        BANNED.into()
     } else if thread.closed.is_some() {
         "This thread is closed.".into()
     } else if thread.replies.values().filter(by_author).count() >= MAX_REPLIES_PER_AUTHOR {
