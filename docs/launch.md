@@ -48,8 +48,8 @@ Nothing before step 6 reaches Freenet, so until then every mistake can be undone
    done
    ```
 
-   A key with a passphrase is not loaded when the vault starts, and nothing says so. Load it by hand each
-   time, with `split-ssh add freechan_admin`.
+   An agent loads its folder once, when it starts. It skips a key that is not there yet or has a passphrase,
+   and does not say so. `split-ssh add freechan_admin` loads it later.
 
    Copy only the three `.pub` files to a folder on the online computer, here `~/board-keys`.
 3. **Online, write the settings.** The name and the motto can change later. The short name is part
@@ -60,17 +60,24 @@ Nothing before step 6 reaches Freenet, so until then every mistake can be undone
        "<name>" "<motto>" <short name>
    ```
 
-4. **Connect the agents.** In the vault, `split-ssh-agent@freechan_admin.service` must run, and the same for
-   `issuer` and `page`. In dom0, add the three lines from `docs/keys.md` to the policy. In the online qube,
-   write the name of the vault in `/rw/config/split-ssh-vault`, and add this to `/rw/config/rc.local`:
+4. **Connect the agents.** In the vault, add this to `/rw/config/rc.local`, and restart the vault:
+
+   ```
+   for key in admin issuer page; do systemctl start split-ssh-agent@freechan_$key.service; done
+   ```
+
+   In dom0, add the three lines from `docs/keys.md` to the policy. In the online qube, write the name of the
+   vault in `/rw/config/split-ssh-vault`, add this to `/rw/config/rc.local`, and restart that qube:
 
    ```
    for key in admin issuer page; do systemctl start split-ssh-forwarder@freechan_$key.service; done
    ```
 
-   After a restart of that qube, its sockets are in `~/.split-ssh`. Tell `freechan-admin` where:
+   Its sockets are now in `~/.split-ssh`. Open a terminal in the clone again, and tell `freechan-admin` where
+   they are:
 
    ```
+   export PATH=~/freechan-programs:$PATH
    for key in admin issuer page; do
        ln --symbolic --verbose ~/.split-ssh/freechan_$key.sock ~/board/$key.agent
        SSH_AUTH_SOCK=~/board/$key.agent ssh-add -l
@@ -137,14 +144,16 @@ freechan-admin page  ~/board                       after tools/build.sh page ~/b
 
 Each shows what will happen and asks. After your `yes` it has the agent sign, keeps the result in
 `~/board/sent`, sends it to every box that needs it, and reads each again. If it says "NOT FINISHED", it also
-prints the command to send the same again. That is always safe.
+prints the command to send the same again. That is always safe: of two bans of the same key, it sends only
+the newer one.
 
 A `<link>` is what the webUI shows in the address bar for a post or a thread. Put it in quotes.
 
 - **"not found"** is no failure. Anyone can put a thread in the lists that does not exist. But if it
   should exist, send the file again later. `freechan-admin` remembers every thread that it has heard
   of.
-- **A ban reaches the boxes that exist today.** Members' webUIs bring it to newer ones when they post
+- **A ban reaches the lists, the threads and the member's own profile, as they are today.** Votes that the
+  member gave in the profiles of others stay for now. Members' webUIs bring it to newer ones when they post
   there. To be sure, and after bringing back a tag that you had removed, send all bans and hidden posts
   again now and then: `freechan-admin send ~/board ~/board/sent/ban-*`, and the same with `hide-*`.
 - **"done"** means that your own node has the change. It passes it on to the others by itself. To be
@@ -154,7 +163,8 @@ A `<link>` is what the webUI shows in the address bar for a post or a thread. Pu
 
 ## When the issuer key is stolen
 
-First the ban, because until then the thief can go on.
+First the ban, because until then the thief can go on. If `freechan-admin ban` says that an author has the
+key of an issuer, that key was stolen too.
 
 1. Put the old key aside: `mv --verbose ~/board/issuer.pub ~/board/stolen.pub`
 2. Find the list of those whom you really admitted: `ls ~/board/issued`. There is one file for each issuer
@@ -166,9 +176,26 @@ First the ban, because until then the thief can go on.
    freechan-admin ban-issuer ~/board ~/board/stolen.pub ~/board/issued/<file> "<reason>"
    ```
 
-   It shows the key, how many members stay, and warns when someone whom you admitted is not in the list.
-4. In the vault, make a new issuer key. Copy its `.pub` file to `~/board/issuer.pub`, and connect its agent.
-   Then approve it, and build and send the webUI, as in steps 4, 5 and 7 above.
+   It shows the key and how many members stay. It warns when someone whom you admitted is not in the list,
+   and when this computer has no list for that key.
+4. In the vault, put the old key aside, and make a new one in its place:
+
+   ```
+   mkdir --verbose ~/stolen
+   mv --verbose ~/.ssh/identities.d/freechan_issuer/issuer* ~/stolen/
+   ssh-keygen -t ed25519 -C issuer -f ~/.ssh/identities.d/freechan_issuer/issuer
+   split-ssh reload freechan_issuer
+   ```
+
+   Copy the new `issuer.pub` to `~/board/issuer.pub` on the online computer. The link to the agent is there
+   already. These two must show the same fingerprint:
+
+   ```
+   SSH_AUTH_SOCK=~/board/issuer.agent ssh-add -l
+   ssh-keygen -l -f ~/board/issuer.pub
+   ```
+
+   Then approve it, and build and send the webUI, as in steps 5 and 7 above.
 
 If the list lacked someone, add their line and do step 3 again. The newest list counts, but posts that were
 deleted come back only when someone sends them again.

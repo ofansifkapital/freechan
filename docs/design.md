@@ -109,10 +109,13 @@ post was written before or after a ban or a closing:
 - A ban is permanent, and removes everything that the member did, except the first posts of their
   threads, because the threads hang on them. The front page and the tag pages list such a thread
   only while others have replies in it. A ban names no box, so the same record is valid in all of
-  them. `freechan-admin` delivers it to each box that exists; in a thread that starts later, the
-  member can still write.
+  them. `freechan-admin` delivers it to the lists, to every thread that it knows of, and to the profile of
+  the member; in a thread that starts later, the member can still write. Their votes in the profiles of
+  others stay until a client brings the ban there.
 - An issuer can be banned like a member, after its key was stolen. The ban names the members to keep, and
   everyone else whom that issuer admitted is out. The newest such ban counts, so the list can be corrected.
+  `freechan-admin` always sends the newest that it knows, because what an older one deletes does not come
+  back. It sends such a ban to no profile.
   A client brings the bans of the front page to every box that it writes to, because a new box knows of none.
 - Closing a thread names the replies that stay. Votes go on.
 - A full thread keeps the replies with the oldest dates. With false dates, someone can push

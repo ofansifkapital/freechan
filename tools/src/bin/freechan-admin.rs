@@ -177,6 +177,10 @@ impl Folder {
         by_admin(&agent, record)
     }
 
+    fn is_issuer(&self, key: &Id) -> bool {
+        self.board.issuers.iter().any(|known| known.key == *key)
+    }
+
     /// The list of those whom this issuer admitted.
     fn issued(&self, issuer: &Id) -> PathBuf {
         let name = hex(&issuer[..8]) + ".pub";
@@ -221,6 +225,53 @@ impl Folder {
         let file = make(self.path.join("sent"))?.join(format!("{name}-{}-{hash}", now()));
         write(&file, signed)?;
         self.send_file(&file).await
+    }
+
+    /// The newest ban of this key, in any box or in the folder of what was signed.
+    fn banned(&self, all: &Everything, key: &Id) -> Result<Option<BanRecord>, String> {
+        let lists = all.lists.iter().map(|(_, held)| &held.moderation);
+        let threads = all.threads.iter().map(|(_, held)| &held.moderation);
+        let bans = lists.chain(threads).filter_map(|held| held.bans.get(key));
+        let mut newest = BTreeMap::new();
+        for ban in bans.cloned().chain(self.signed_bans()?) {
+            keep(&mut newest, ban.key, ban, |b| b.timestamp);
+        }
+        Ok(newest.remove(key))
+    }
+
+    fn signed_bans(&self) -> Result<Vec<BanRecord>, String> {
+        let folder = self.path.join("sent");
+        if !folder.exists() {
+            return Ok(vec![]);
+        }
+        let failed = |e: std::io::Error| format!("{}: {e}", folder.display());
+        let mut bans = vec![];
+        for file in fs::read_dir(&folder).map_err(failed)? {
+            let file = file.map_err(failed)?.path();
+            let name = file.file_name().unwrap_or_default().to_string_lossy();
+            // A file that ends in "new" was never finished.
+            if name.starts_with("ban-") && !name.ends_with(".new") {
+                match read(&bytes(&file)?) {
+                    Ok(Signed::Ban(ban)) => bans.push(ban),
+                    _ => return Err(format!("{}: this is not a ban", file.display())),
+                }
+            }
+        }
+        Ok(bans)
+    }
+
+    /// Signs a ban after the question, and sends it. Another may have been signed meanwhile.
+    async fn ban(&self, all: &Everything, record: BanRecord) -> Result<(), String> {
+        let last = self.banned(all, &record.key)?;
+        let record = self.by_admin(BanRecord {
+            timestamp: later(last.map(|ban| ban.timestamp), now()),
+            ..record
+        })?;
+        self.send_new("ban", Signed::Ban(record.clone())).await?;
+        match self.banned(all, &record.key)? == Some(record) {
+            true => Ok(()),
+            false => Err("a newer ban of this key counts, and not this one".into()),
+        }
     }
 
     async fn front(&self, node: &mut Node) -> Result<Option<IndexState>, String> {
@@ -322,8 +373,12 @@ impl Folder {
         let others = other_months(&lists, first);
         let addresses: Vec<_> = others.iter().map(|l| *self.board.list(l).id()).collect();
         let found = node.read_all::<IndexState>(&addresses).await?;
-        let found = others.into_iter().zip(found);
-        lists.extend(found.filter_map(|(list, held)| Some((list, held?))));
+        for (list, held) in others.into_iter().zip(found) {
+            match held {
+                Some(held) => lists.push((list, held)),
+                None => println!("not found: {}", link(&list)),
+            }
+        }
         Ok(Everything { lists, threads })
     }
 
@@ -485,10 +540,16 @@ impl Folder {
             Signed::Ban(record) => {
                 // The members of a banned issuer can be too many to look at each profile. Clients
                 // bring the ban there.
-                let issuer = self.board.issuers.iter().any(|i| i.key == record.key);
-                let member = Some(record.key).filter(|_| !issuer);
-                let change = DeltaPayload::Ban(record.clone());
+                let member = Some(record.key).filter(|key| !self.is_issuer(key));
                 let all = self.everything(node, member).await?;
+                // An older ban may keep fewer members, and what it deletes does not come back.
+                let newest = self.banned(&all, &record.key)?;
+                let newest = newest.filter(|ban| replaces(ban, &record, |b| b.timestamp));
+                if newest.is_some() {
+                    println!("a newer ban of this key counts, so that one is sent");
+                }
+                let record = newest.unwrap_or(record);
+                let change = DeltaPayload::Ban(record.clone());
                 for (thread, _) in &all.threads {
                     let done = |held: &ThreadShardState| arrived(&held.moderation, &record);
                     note(self.change_thread(node, *thread, &change, done).await);
@@ -529,25 +590,13 @@ impl Folder {
     }
 }
 
-/// This ban, or a newer one of the same key.
 fn arrived(held: &Moderation, ban: &BanRecord) -> bool {
-    let held = held.bans.get(&ban.key);
-    held.is_some_and(|held| held.timestamp >= ban.timestamp)
+    held.bans.get(&ban.key) == Some(ban)
 }
 
 struct Everything {
     lists: Vec<(List, IndexState)>,
     threads: Vec<(Id, ThreadShardState)>,
-}
-
-impl Everything {
-    /// When this key was banned last.
-    fn banned(&self, key: &Id) -> Option<i64> {
-        let lists = self.lists.iter().map(|(_, held)| &held.moderation);
-        let threads = self.threads.iter().map(|(_, held)| &held.moderation);
-        let bans = lists.chain(threads).filter_map(|held| held.bans.get(key));
-        bans.map(|ban| ban.timestamp).max()
-    }
 }
 
 fn link(list: &List) -> Route {
@@ -633,10 +682,10 @@ async fn main() -> ExitCode {
 async fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let unsigned = |all: &Everything, key, keep, reason: &str| BanRecord {
+    let unsigned = |key, keep, reason: &str| BanRecord {
         key,
         keep,
-        timestamp: later(all.banned(&key), now()),
+        timestamp: now(),
         reason: reason.into(),
         signature: UNSIGNED,
     };
@@ -650,10 +699,11 @@ async fn run() -> Result<(), String> {
                     "this is the key of the admin or of the webUI, not of an issuer".into(),
                 );
             }
-            // A new day would make all its members look newer.
-            if folder.board.issuers.iter().any(|known| known.key == key) {
-                return Err("this issuer is approved already".into());
-            }
+            let unknown = |folder: &Folder| match folder.is_issuer(&key) {
+                true => Err("this issuer is approved already"),
+                false => Ok(()),
+            };
+            unknown(&folder)?;
             ask(&words::approve(&key))?;
             let approval = Approval {
                 since: midnight(now()),
@@ -662,6 +712,7 @@ async fn run() -> Result<(), String> {
             let approved = folder.by_admin(Issuer { key, approval })?;
             // It may have changed while the question was open.
             let mut folder = Folder::open(path)?;
+            unknown(&folder)?;
             folder.board.issuers.push(approved);
             folder.save()?;
             println!("approved. Members of this issuer can log in with the next webUI:");
@@ -671,7 +722,7 @@ async fn run() -> Result<(), String> {
         ["certify", folder, key] => {
             let (folder, member) = (Folder::open(folder)?, public_key(key)?);
             let issuer = folder.agent("issuer")?.key;
-            if folder.keys(KEYS)?.contains(&member) {
+            if folder.keys(KEYS)?.contains(&member) || folder.is_issuer(&member) {
                 return Err("this is a key of the board, not of a member".into());
             }
             let credential = folder.admit(&member)?;
@@ -743,39 +794,47 @@ async fn run() -> Result<(), String> {
             let mut node = folder.connect().await?;
             let (_, post) = folder.find(&mut node, link).await?;
             let member = post.head.author;
+            // Whoever stole it can make it a member. Without a list, everyone it admitted would go.
+            if folder.is_issuer(&member) {
+                return Err("the author has the key of an issuer, so it was stolen. \
+                    Use ban-issuer, which keeps the honest members"
+                    .into());
+            }
             let all = folder.everything(&mut node, Some(member)).await?;
-            let record = unsigned(&all, member, BTreeSet::new(), reason);
+            let record = unsigned(member, BTreeSet::new(), reason);
             let (lost, unlisted) = folder.lost(&all, &record);
             ask(&words::ban(&post, reason, &lost, &unlisted))?;
-            let record = folder.by_admin(record)?;
-            folder.send_new("ban", Signed::Ban(record)).await
+            folder.ban(&all, record).await
         }
         ["ban-issuer", folder, issuer, keep, reason] => {
             let folder = Folder::open(folder)?;
             check_reason(reason)?;
             let key = read_public(Path::new(issuer))?;
-            if folder.board.issuers.iter().all(|known| known.key != key) {
+            if !folder.is_issuer(&key) {
                 return Err("this board never approved this issuer".into());
             }
             let list = text(Path::new(keep))?;
             let keep = members(&list).map_err(|why| format!("{keep}, {why}"))?;
             // The wrong list would ban honest members.
-            let known = folder.issued(&key);
-            let known = match known.exists() {
-                true => {
-                    members(&text(&known)?).map_err(|why| format!("{}, {why}", known.display()))?
-                }
-                false => BTreeSet::new(),
+            let file = folder.issued(&key);
+            let admitted = match file.exists() {
+                true => Some(
+                    members(&text(&file)?).map_err(|why| format!("{}, {why}", file.display()))?,
+                ),
+                false => None,
             };
-            let forgotten = known.difference(&keep).count();
             let all = folder
                 .everything(&mut folder.connect().await?, None)
                 .await?;
-            let record = unsigned(&all, key, keep, reason);
+            let record = unsigned(key, keep, reason);
             let (lost, unlisted) = folder.lost(&all, &record);
-            ask(&words::ban_issuer(&record, forgotten, &lost, &unlisted))?;
-            let record = folder.by_admin(record)?;
-            folder.send_new("ban", Signed::Ban(record)).await
+            ask(&words::ban_issuer(
+                &record,
+                admitted.as_ref(),
+                &lost,
+                &unlisted,
+            ))?;
+            folder.ban(&all, record).await
         }
         ["close", folder, link] => {
             let folder = Folder::open(folder)?;
@@ -904,12 +963,41 @@ mod tests {
     }
 
     #[test]
-    fn a_ban_arrived_when_it_or_a_newer_one_is_there() {
-        let [old, new] = [1, 2].map(|day| ban(&admin(), member(1).id(), day, ""));
-        let held = Moderation::from_ban(new.clone());
-        assert!(arrived(&held, &old) && arrived(&held, &new));
-        assert!(!arrived(&Moderation::from_ban(old), &new));
-        assert!(!arrived(&Moderation::default(), &new));
+    fn the_newest_ban_of_a_key_counts_wherever_it_is() {
+        let path = std::env::temp_dir().join(format!("freechan-bans-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&path);
+        let folder = Folder { path, ..folder() };
+        let stolen = public(&key(77));
+        let [short, whole, other] = [
+            (stolen, 5, vec![member(1).id()]),
+            (stolen, 6, vec![member(1).id(), member(2).id()]),
+            (member(3).id(), 9, vec![]),
+        ]
+        .map(|(key, day, keep)| ban_issuer(&admin(), key, &keep, day, ""));
+        let mut all = Everything {
+            lists: vec![(List::Front, IndexState::default())],
+            threads: vec![],
+        };
+        assert_eq!(folder.banned(&all, &stolen), Ok(None));
+        all.lists[0].1.moderation = Moderation::from_ban(short.clone());
+        assert_eq!(folder.banned(&all, &stolen), Ok(Some(short.clone())));
+        // No box has the corrected list yet.
+        let sent = make(folder.path.join("sent")).unwrap();
+        for (i, ban) in [&whole, &short, &other].into_iter().enumerate() {
+            write(
+                &sent.join(format!("ban-{i}")),
+                pack(&Signed::Ban(ban.clone())),
+            )
+            .unwrap();
+        }
+        fs::write(sent.join("ban-3.new"), "half").unwrap();
+        assert_eq!(folder.banned(&all, &stolen), Ok(Some(whole.clone())));
+        fs::write(sent.join("ban-4"), "damaged").unwrap();
+        assert!(folder.banned(&all, &stolen).is_err());
+        fs::remove_dir_all(&folder.path).unwrap();
+        assert!(arrived(&Moderation::from_ban(whole.clone()), &whole));
+        assert!(!arrived(&Moderation::from_ban(short), &whole));
+        assert!(!arrived(&Moderation::default(), &whole));
     }
 
     #[test]

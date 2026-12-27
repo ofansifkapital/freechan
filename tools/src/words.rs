@@ -94,15 +94,19 @@ pub fn ban(post: &Note, why: &str, lost: &[Note], unlisted: &[Note]) -> String {
     )
 }
 
+/// `admitted` holds those whom this computer admitted with the key, if it has a list of them.
 pub fn ban_issuer(
     record: &BanRecord,
-    forgotten: usize,
+    admitted: Option<&BTreeSet<Id>>,
     lost: &[Note],
     unlisted: &[Note],
 ) -> String {
+    let forgotten = admitted.map(|all| all.difference(&record.keep).count());
     let warning = match forgotten {
-        0 => String::new(),
-        n => format!(
+        Some(0) => String::new(),
+        None => "  WARNING: this computer has no list for this issuer, so it cannot check yours.\n"
+            .into(),
+        Some(n) => format!(
             "  WARNING: {n} members whom you admitted with this key are not in your list.\n"
         ),
     };
@@ -143,7 +147,7 @@ pub fn approve(issuer: &Id) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{tag_list, testing::*};
+    use crate::{ban_issuer as signed_ban, public, tag_list, testing::*};
 
     #[test]
     fn the_list_of_tags_shows_what_changes() {
@@ -159,6 +163,16 @@ mod tests {
         }
         assert!(!words.contains("new board"), "{words}");
         assert!(tags(None, &new).contains("right only for a new board"));
+    }
+
+    #[test]
+    fn a_ban_of_an_issuer_says_when_the_list_may_be_wrong() {
+        let [one, two] = [1, 2].map(|seed| member(seed).id());
+        let ban = signed_ban(&admin(), public(&issuer()), &[one], 1, "");
+        let words = |admitted: Option<BTreeSet<Id>>| ban_issuer(&ban, admitted.as_ref(), &[], &[]);
+        assert!(!words(Some([one].into())).contains("WARNING"));
+        assert!(words(Some([one, two].into())).contains("WARNING: 1 members"));
+        assert!(words(None).contains("WARNING: this computer has no list"));
     }
 
     #[test]
