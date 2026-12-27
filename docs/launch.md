@@ -181,11 +181,12 @@ key of an issuer, that key was stolen too.
 
    It shows the key and how many members stay. It warns when someone whom you admitted is not in the list,
    and when this computer has no list for that key.
-4. In the vault, put the old key aside, and make a new one in its place:
+4. In the vault, put the old key aside, and make a new one in its place. The old one stays in `~/.ssh`, so that it
+   is kept as safely as the others, but outside of `identities.d`, where it could get an agent again:
 
    ```
-   mkdir --verbose ~/stolen
-   mv --verbose ~/.ssh/identities.d/freechan_issuer/issuer* ~/stolen/
+   mkdir --verbose --mode=700 ~/.ssh/stolen
+   mv --verbose ~/.ssh/identities.d/freechan_issuer/issuer* ~/.ssh/stolen/
    ssh-keygen -t ed25519 -C issuer -f ~/.ssh/identities.d/freechan_issuer/issuer
    split-ssh reload freechan_issuer
    ```
