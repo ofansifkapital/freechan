@@ -10,8 +10,9 @@ use freechan_client::{
 use freechan_common::v2::{Moderation, PostRef};
 use freenet_stdlib::prelude::ContractInstanceId;
 use futures::{
+    channel::mpsc::{self, UnboundedSender},
     future::{select, Either},
-    StreamExt,
+    stream, StreamExt,
 };
 use std::{collections::HashMap, pin::pin};
 
@@ -24,6 +25,8 @@ pub enum Lookup<T> {
 
 pub enum Want {
     Page(Route),
+    /// The page that is open, once more.
+    Again,
     /// For a look at it, while the page stays.
     Post(PostRef),
 }
@@ -34,6 +37,8 @@ pub struct Shown {
     pub lists: Signal<HashMap<List, Lookup<Listing>>>,
     pub threads: Signal<HashMap<Id, Lookup<ThreadPage>>>,
     pub lost: Signal<bool>,
+    /// Whether new posts appear by themselves.
+    pub live: Signal<bool>,
     /// How often Freenet has told us what the box of the webUI holds.
     pub versions: Signal<usize>,
 }
@@ -44,6 +49,7 @@ impl Shown {
             lists: use_signal(HashMap::new),
             threads: use_signal(HashMap::new),
             lost: use_signal(|| false),
+            live: use_signal(|| true),
             versions: use_signal(|| 0),
         }
     }
@@ -100,6 +106,7 @@ async fn read_until_lost(
 ) -> Result<std::convert::Infallible, String> {
     let mut node = Node::connect(&crate::server()).await?;
     shown.lost.set(false);
+    let (again, mut carried) = mpsc::unbounded();
     let mut pages = Pages {
         board,
         shown,
@@ -107,48 +114,37 @@ async fn read_until_lost(
         threads: HashMap::new(),
         asked: HashMap::new(),
         bans: Moderation::default(),
+        followed: None,
+        again,
     };
     // Every page needs the tags of the board.
-    pages.ask_list(&mut node, List::Front).await?;
+    pages.ask_list(&mut node, List::Front, false).await?;
     let own = version::own_box();
     if let Some(own) = &own {
         node.follow(own).await?;
     }
-    let mut want = route.clone().map(Want::Page);
+    let mut want = Some(Want::Again);
     loop {
-        let thread = match want.take() {
-            Some(Want::Page(page)) => {
-                *route = Some(page.clone());
-                match page {
-                    Route::New => None,
-                    Route::List { list, .. } => {
-                        pages.ask_list(&mut node, list).await?;
-                        None
-                    }
-                    Route::Thread { thread, .. } => Some(thread),
-                }
-            }
+        if let Some(Want::Page(page)) = &want {
+            *route = Some(page.clone());
+        }
+        match want.take() {
+            Some(Want::Page(_) | Want::Again) => pages.visit(&mut node, route.as_ref()).await?,
             Some(Want::Post(post)) => {
                 let known = match shown.threads.peek().get(&post.thread_id) {
                     Some(Lookup::Reading) => true,
                     Some(Lookup::Found(page)) => page.find(&post.post_id[..]).is_some(),
                     _ => false,
                 };
-                (!known).then_some(post.thread_id)
+                if !known {
+                    pages.ask_thread(&mut node, post.thread_id, false).await?;
+                }
             }
-            None => None,
-        };
-        if let Some(thread) = thread {
-            let mut threads = shown.threads.write();
-            let entry = threads.entry(thread).or_insert(Lookup::Reading);
-            if *entry == Lookup::Missing {
-                *entry = Lookup::Reading;
-            }
-            drop(threads);
-            pages.ask_thread(&mut node, thread).await?;
+            None => {}
         }
 
-        let (address, contents) = match select(pin!(node.answer()), wanted.next()).await {
+        let mut wants = stream::select(&mut *wanted, &mut carried);
+        let (address, contents) = match select(pin!(node.answer()), wants.next()).await {
             Either::Left((answer, _)) => answer?,
             Either::Right((next, _)) => {
                 want = Some(next.ok_or("the page is closed")?);
@@ -158,6 +154,10 @@ async fn read_until_lost(
         if own == Some(address) {
             *shown.versions.write() += 1;
         } else {
+            // When a reader leaves at once, Freenet can take the end of following before its start.
+            if pages.followed != Some(address) {
+                node.unfollow(&address).await?;
+            }
             pages.answer(address, contents.as_deref());
         }
     }
@@ -178,27 +178,55 @@ struct Pages<'a> {
     asked: HashMap<ContractInstanceId, Asked>,
     /// Those of the front page.
     bans: Moderation,
+    /// The box of the page that is open, if new posts appear by themselves.
+    followed: Option<ContractInstanceId>,
+    /// To read the page again after something was carried: a box can be followed only once it is there.
+    again: UnboundedSender<Want>,
 }
 
 impl Pages<'_> {
-    async fn ask_list(&mut self, node: &mut Node, list: List) -> Result<(), String> {
+    /// Asks for this page, and follows its box from now on instead of the last one.
+    async fn visit(&mut self, node: &mut Node, page: Option<&Route>) -> Result<(), String> {
+        let live = *self.shown.live.peek();
+        let open = match page {
+            Some(Route::List { list, .. }) => Some(*self.board.list(list).id()),
+            Some(Route::Thread { thread, .. }) => Some(*self.board.thread(*thread).id()),
+            Some(Route::New) | None => None,
+        };
+        let open = open.filter(|_| live);
+        if let Some(last) = self.followed.filter(|last| Some(*last) != open) {
+            node.unfollow(&last).await?;
+        }
+        self.followed = open;
+        match page {
+            Some(Route::List { list, .. }) => self.ask_list(node, list.clone(), live).await,
+            Some(Route::Thread { thread, .. }) => self.ask_thread(node, *thread, live).await,
+            Some(Route::New) | None => Ok(()),
+        }
+    }
+
+    async fn ask_list(&mut self, node: &mut Node, list: List, live: bool) -> Result<(), String> {
         let new = || Gathered::new(self.board, list.clone());
         let boxes = self.lists.entry(list.clone()).or_insert_with(new);
         for address in boxes.addresses() {
             self.asked.insert(address, Asked::List(list.clone()));
-            node.ask(&address).await?;
         }
-        Ok(())
+        ask(node, boxes.addresses(), live).await
     }
 
-    async fn ask_thread(&mut self, node: &mut Node, thread: Id) -> Result<(), String> {
+    async fn ask_thread(&mut self, node: &mut Node, thread: Id, live: bool) -> Result<(), String> {
+        let mut threads = self.shown.threads.write();
+        let entry = threads.entry(thread).or_insert(Lookup::Reading);
+        if *entry == Lookup::Missing {
+            *entry = Lookup::Reading;
+        }
+        drop(threads);
         let new = || Gathered::new(self.board, ThreadBox(thread));
         let boxes = self.threads.entry(thread).or_insert_with(new);
         for address in boxes.addresses() {
             self.asked.insert(address, Asked::Thread(thread));
-            node.ask(&address).await?;
         }
-        Ok(())
+        ask(node, boxes.addresses(), live).await
     }
 
     fn answer(&mut self, from: ContractInstanceId, contents: Option<&[u8]>) {
@@ -206,8 +234,10 @@ impl Pages<'_> {
             Some(Asked::List(list)) => {
                 let boxes = self.lists.get_mut(&list).expect("it was asked for");
                 boxes.answer(&from, contents.and_then(read));
+                let before = (self.knows_bans(), self.bans.clone());
                 self.show_list(&list);
-                if list == List::Front && !self.board.earlier.is_empty() {
+                let changed = before != (self.knows_bans(), self.bans.clone());
+                if changed && !self.board.earlier.is_empty() {
                     // Now that the bans are known.
                     let lists: Vec<List> = self.lists.keys().cloned().collect();
                     lists
@@ -242,7 +272,7 @@ impl Pages<'_> {
             }
             if self.knows_bans() {
                 let boxes = self.lists.get_mut(list).expect("it was just there");
-                carry(self.board, boxes, index, missing);
+                carry(self.board, boxes, index, missing, &self.again);
             }
         }
     }
@@ -261,7 +291,7 @@ impl Pages<'_> {
         self.shown.threads.write().insert(thread, lookup);
         if let Some((held, missing)) = found.filter(|_| self.knows_bans()) {
             let boxes = self.threads.get_mut(&thread).expect("it was just there");
-            carry(self.board, boxes, held, missing);
+            carry(self.board, boxes, held, missing, &self.again);
         }
     }
 
@@ -273,6 +303,21 @@ impl Pages<'_> {
     }
 }
 
+/// Asks for these boxes, and follows the first of them if `live`.
+async fn ask(
+    node: &mut Node,
+    boxes: impl Iterator<Item = ContractInstanceId>,
+    live: bool,
+) -> Result<(), String> {
+    for (i, address) in boxes.enumerate() {
+        match live && i == 0 {
+            true => node.follow(&address).await?,
+            false => node.ask(&address).await?,
+        }
+    }
+    Ok(())
+}
+
 /// Sends what the new box lacks, on a connection of its own. After a failure, the next visit to the
 /// page tries again.
 fn carry<P: Place + Clone + 'static>(
@@ -280,8 +325,10 @@ fn carry<P: Place + Clone + 'static>(
     boxes: &mut Gathered<P>,
     whole: P::Held,
     missing: Option<P::Held>,
+    again: &UnboundedSender<Want>,
 ) {
     let Some(missing) = missing else { return };
+    let again = (!boxes.is_there()).then(|| again.clone());
     let new = boxes.addresses().next().expect("a page has a box");
     boxes.answer(&new, Some(whole));
     let (board, place) = (board.clone(), boxes.place.clone());
@@ -290,8 +337,12 @@ fn carry<P: Place + Clone + 'static>(
             let mut node = Node::connect(&crate::server()).await?;
             deliver(&mut node, &board, &crate::code, &place, &missing).await
         };
-        if let Err(why) = sent.await {
-            web_sys::console::warn_1(&format!("nothing was carried: {why}").into());
+        match (sent.await, again) {
+            (Ok(()), Some(again)) => drop(again.unbounded_send(Want::Again)),
+            (Ok(()), None) => {}
+            (Err(why), _) => {
+                web_sys::console::warn_1(&format!("nothing was carried: {why}").into())
+            }
         }
     });
 }

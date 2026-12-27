@@ -265,6 +265,12 @@ change at a time: an error does not say which change it is about.
 Freenet cannot change several boxes as one step. When something fails, the same signed post is
 sent again to all of them. That is safe, because sending the same record twice changes nothing.
 
+## New posts appear by themselves
+
+The webUI follows the box of the page that is open, and stops when the reader leaves it, so the node keeps no more up
+to date than somebody looks at. Each change brings the whole box again. "Live: on" in the header turns this off and
+on. The tab forgets the choice when it closes, because Freenet lets a page keep nothing.
+
 ## Moving to new contracts
 
 When a contract changes, its boxes get new addresses and start empty. The settings of the board
