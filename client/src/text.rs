@@ -3,6 +3,7 @@
 
 use crate::route::starts_with;
 use freechan_common::v2::PostRef;
+use std::ops::RangeInclusive;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextLine {
@@ -36,6 +37,16 @@ pub fn quoted(text: &str, known: &[PostRef]) -> Vec<PostRef> {
     quoted
 }
 
+/// The start of a text, on one line and safe to print. Without this, a post could give commands to
+/// a terminal, show its letters in another order, or push a line of its own under the first.
+pub fn plain(text: &str, length: usize) -> String {
+    let odd =
+        |c: char| c.is_control() || TURNS.contains(c) || UNSEEN.iter().any(|u| u.contains(&c));
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let start = words.join(" ").chars().take(length).collect::<String>();
+    start.replace(odd, "\u{fffd}")
+}
+
 fn read_line(line: &str, known: &[PostRef]) -> TextLine {
     let mut pieces = Vec::new();
     let mut plain = String::new();
@@ -66,15 +77,37 @@ fn read_line(line: &str, known: &[PostRef]) -> TextLine {
     }
 }
 
-/// Ends an address: quotes, and what would turn around the text after it.
-const STOP: &str = "<>\"\u{61c}\u{200e}\u{200f}\u{202a}\u{202b}\u{202c}\u{202d}\u{202e}\u{2066}\u{2067}\u{2068}\u{2069}";
+/// Turns around the text after it.
+const TURNS: &str = "\u{61c}\u{200e}\u{200f}\u{202a}\u{202b}\u{202c}\u{202d}\u{202e}\u{2066}\u{2067}\u{2068}\u{2069}";
+/// Takes up no room, or looks like a space: what Unicode calls "default ignorable", the marks for
+/// notes between lines, and the empty letter of Braille.
+const UNSEEN: [RangeInclusive<char>; 16] = [
+    '\u{ad}'..='\u{ad}',
+    '\u{34f}'..='\u{34f}',
+    '\u{115f}'..='\u{1160}',
+    '\u{17b4}'..='\u{17b5}',
+    '\u{180b}'..='\u{180f}',
+    '\u{200b}'..='\u{200d}',
+    '\u{2060}'..='\u{206f}',
+    '\u{2800}'..='\u{2800}',
+    '\u{3164}'..='\u{3164}',
+    '\u{fe00}'..='\u{fe0f}',
+    '\u{feff}'..='\u{feff}',
+    '\u{ffa0}'..='\u{ffa0}',
+    '\u{fff0}'..='\u{fffb}',
+    '\u{1bca0}'..='\u{1bca3}',
+    '\u{1d173}'..='\u{1d17a}',
+    '\u{e0000}'..='\u{e0fff}',
+];
 
 /// An address at the start of the text, without the punctuation of the sentence around it.
 fn web(text: &str) -> Option<(Piece, usize)> {
     let scheme = ["https://", "http://"]
         .into_iter()
         .find(|s| text.starts_with(s))?;
-    let end = text.find(|c: char| c.is_whitespace() || c.is_control() || STOP.contains(c));
+    let end = text.find(|c: char| {
+        c.is_whitespace() || c.is_control() || "<>\"".contains(c) || TURNS.contains(c)
+    });
     let mut address = &text[..end.unwrap_or(text.len())];
     let count = |c| address.matches(c).count();
     let (opened, mut closed) = (count('('), count(')'));

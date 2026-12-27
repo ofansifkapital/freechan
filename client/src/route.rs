@@ -100,7 +100,7 @@ pub fn short(id: &Id) -> String {
     hex(&id[..4])
 }
 
-fn from_hex<const N: usize>(text: &str) -> Option<[u8; N]> {
+pub fn from_hex<const N: usize>(text: &str) -> Option<[u8; N]> {
     if text.len() != 2 * N || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }

@@ -1,6 +1,6 @@
 //! Reads a board from the command line.
 
-use freechan_client::{ago, known, listing, posts, Board, List, Node};
+use freechan_client::{ago, known, listing, plain, posts, Board, List, Node};
 
 #[tokio::main]
 async fn main() -> Result<(), String> {
@@ -18,7 +18,7 @@ async fn main() -> Result<(), String> {
     let page = listing(&List::Front, &index, now);
     println!("{}\n", board.name);
     for row in page.threads {
-        println!("{}\n  {}", row.title, row.excerpt.replace('\n', " "));
+        println!("{}\n  {}", plain(&row.title, 256), plain(&row.excerpt, 200));
         let tags = known(&row.tags, &page.tags).join(" / ");
         println!(
             "  {}, {}, / {tags} /",
@@ -26,11 +26,7 @@ async fn main() -> Result<(), String> {
             posts(row.posts)
         );
         for line in row.newest {
-            println!(
-                "    {} ({})",
-                line.text.replace('\n', " "),
-                ago(line.posted, now)
-            );
+            println!("    {} ({})", plain(&line.text, 200), ago(line.posted, now));
         }
     }
     Ok(())

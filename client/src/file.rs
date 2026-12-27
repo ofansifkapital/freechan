@@ -197,7 +197,8 @@ pub fn pack_file(file: &[u8], name: &str) -> Result<(WrappedContract, Vec<u8>, F
     Ok((new, contents, file))
 }
 
-pub(crate) fn contract(code: &[u8], settings: Vec<u8>) -> WrappedContract {
+/// A box, ready to make.
+pub fn contract(code: &[u8], settings: Vec<u8>) -> WrappedContract {
     WrappedContract::new(
         Arc::new(ContractCode::from(code.to_vec())),
         Parameters::from(settings),

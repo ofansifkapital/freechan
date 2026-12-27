@@ -2,7 +2,8 @@
 //!
 //! A node keeps, and keeps up to date, only what somebody follows through it. This follows every
 //! box of the board: the lists, and from them each thread, profile and attached file. It needs no
-//! keys, and changes nothing on the board.
+//! keys, and changes nothing on the board. It prints the address of each box that it finds, so that
+//! another node can be compared with this one.
 
 use freechan_client::{read, Board, List, Node, MAX_FILE};
 use freechan_common::v2::Note;
@@ -37,7 +38,7 @@ const LIFE: Duration = Duration::from_secs(24 * 3600);
 /// A box of a file holds a little more than the file.
 const MAX_BOX: usize = MAX_FILE + 64 * 1024;
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Kind {
     List,
     Profile,
@@ -109,10 +110,14 @@ impl Annals<'_> {
         let Some(followed) = self.boxes.get_mut(&address) else {
             return Ok(());
         };
+        let new = !followed.found;
         followed.found = contents.is_some();
         let Some(contents) = contents else {
             return Ok(());
         };
+        if new {
+            println!("{:?} {address}", followed.kind);
+        }
         match followed.kind {
             Kind::List => {
                 let list: IndexState = read(contents)?;
@@ -260,7 +265,7 @@ async fn follow(server: &str, board: &Board) -> Result<Infallible, String> {
 async fn main() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [host, board] = &args[..] else {
-        return Err("usage: annals <host:port of the node> <board.json>".into());
+        return Err("usage: freechan-annals <host:port of the node> <board.json>".into());
     };
     let board = std::fs::read_to_string(board).map_err(|e| format!("{board}: {e}"))?;
     let board = Board::from_json(&board)?;
@@ -275,21 +280,7 @@ async fn main() -> Result<(), String> {
 mod tests {
     use super::*;
     use freechan_common::v2::{pack, Attachment, File};
-    use freechan_tools::{hide, public, tag_list, testing::*};
-
-    fn board() -> Board {
-        let code = "11111111111111111111111111111111".to_string();
-        Board {
-            name: String::new(),
-            motto: String::new(),
-            tag: "test".into(),
-            admin: public(&admin()),
-            issuer: cert(),
-            index_code: code.clone(),
-            thread_code: code.clone(),
-            profile_code: code,
-        }
-    }
+    use freechan_tools::{hide, tag_list, testing::*};
 
     #[test]
     fn it_finds_every_box_but_the_files_of_hidden_posts() {

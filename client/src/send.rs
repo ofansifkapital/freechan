@@ -113,7 +113,7 @@ pub async fn send(
         },
     };
     let params = board.thread_params(thread_id);
-    to.deliver("thread", thread, &params, &new).await?;
+    deliver(to.node, &to.code, "thread", thread, &params, &new).await?;
 
     // A box says nothing when it leaves a post out.
     let held = to.node.read::<ThreadShardState>(thread.id()).await?;
@@ -151,15 +151,9 @@ impl<C: AsyncFn(&'static str) -> Result<Vec<u8>, String>> Sender<'_, C> {
         };
         // Together, or a page that has forgotten the thread would forget the reply too.
         let both = notes(&[&first, &note]);
-        let mut lists = vec![List::Front];
-        let known = first.head.tags.iter().filter(|tag| tags.contains(tag));
-        lists.extend(known.cloned().map(List::Tag));
-        // A reply too: it can keep the thread there when its author is banned.
-        lists.extend(Month::of(first.head.timestamp).map(List::Archive));
-        for list in &lists {
-            let params = board.index_params(list.page());
-            self.deliver("index", board.list(list), &params, &both)
-                .await?;
+        for list in lists_with(&first, tags) {
+            let (address, params) = (board.list(&list), board.index_params(list.page()));
+            deliver(self.node, &self.code, "index", address, &params, &both).await?;
         }
 
         let author = note.head.author;
@@ -169,7 +163,7 @@ impl<C: AsyncFn(&'static str) -> Result<Vec<u8>, String>> Sender<'_, C> {
         };
         let params = board.profile_params(author);
         let address = board.profile(author);
-        self.deliver("profile", address, &params, &profile).await?;
+        deliver(self.node, &self.code, "profile", address, &params, &profile).await?;
 
         let mut others: Vec<Id> = note.head.post_refs.iter().map(|r| r.thread_id).collect();
         others.sort();
@@ -187,28 +181,38 @@ impl<C: AsyncFn(&'static str) -> Result<Vec<u8>, String>> Sender<'_, C> {
         }
         Ok(())
     }
+}
 
-    /// Adds these contents to a box, and makes it first if Freenet does not have it.
-    async fn deliver(
-        &mut self,
-        program: &'static str,
-        address: ContractKey,
-        settings: &impl Serialize,
-        contents: &impl Serialize,
-    ) -> Result<(), String> {
-        let contents = pack(contents);
-        if self.node.update(address, contents.clone()).await.is_ok() {
-            return Ok(());
-        }
-        let code = (self.code)(program).await?;
-        let hash: CodeHash = *ContractCode::from(&code[..]).hash();
-        if hash != *address.code_hash() {
-            return Err(format!("the file of the contract \"{program}\" is damaged"));
-        }
-        self.node
-            .put(contract(&code, pack(settings)), contents)
-            .await
+/// Adds these contents to a box, and makes it first if Freenet does not have it. `code` gives the
+/// built contract with this name.
+pub async fn deliver(
+    node: &mut Node,
+    code: &impl AsyncFn(&'static str) -> Result<Vec<u8>, String>,
+    program: &'static str,
+    address: ContractKey,
+    settings: &impl Serialize,
+    contents: &impl Serialize,
+) -> Result<(), String> {
+    let contents = pack(contents);
+    if node.update(address, contents.clone()).await.is_ok() {
+        return Ok(());
     }
+    let code = code(program).await?;
+    let hash: CodeHash = *ContractCode::from(&code[..]).hash();
+    if hash != *address.code_hash() {
+        return Err(format!("the file of the contract \"{program}\" is damaged"));
+    }
+    node.put(contract(&code, pack(settings)), contents).await
+}
+
+/// The lists that hold the notes of a thread. `tags` are those of the board.
+pub fn lists_with(first: &Note, tags: &[String]) -> Vec<List> {
+    let mut lists = vec![List::Front];
+    let known = first.head.tags.iter().filter(|tag| tags.contains(tag));
+    lists.extend(known.cloned().map(List::Tag));
+    // Replies too: they can keep the thread there when its author is banned.
+    lists.extend(Month::of(first.head.timestamp).map(List::Archive));
+    lists
 }
 
 /// Why a thread did not take a post. `None` if it did.

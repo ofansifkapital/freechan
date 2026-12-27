@@ -95,11 +95,13 @@ Our history before 25 December 2026 is private. Never bring its commits in here;
   work out what to show, and send posts. It also has a small command line, to try it without a browser.
 - `webui/`: the new webUI, with Dioxus. It only shows things and takes input.
 - `tools/`: the programs that make keys and run a board, each written when a session needs
-  it. `tools/test-board.sh` sets up a test board on a private network on this computer.
+  it. `docs/launch.md` says how to use them. `tools/test-board.sh` sets up a test board on a private
+  network on this computer.
 - `web/`: the old webUI, in TypeScript. It no longer runs from here, and stays only to be
   read until `webui/` replaces it. Do not fix or extend it. Where
   the new one cannot avoid JavaScript, write TypeScript.
 - `docs/design.md`: how the contracts work today, and why.
+- `docs/keys.md`: the next design of the keys, with OpenSSH. Decided, not built yet.
 
 The webUI is only one client; others, such as one for Emacs, will follow. So:
 
@@ -113,14 +115,14 @@ or decision numbers.
 
 Any change to a contract's built file gives it a new address, and leaves the old posts
 behind. Even a comment can do this, and so can updating a package. `rust-toolchain.toml`
-pins the compiler for the same reason.
+pins the compiler for the same reason. `contracts/built/` holds the files that boards use: replace
+them only when a move to new addresses is meant, with `tools/build.sh contracts contracts/built`.
 
 ## Build and test
 
 ```
 cargo test --target x86_64-unknown-linux-gnu    # Rust tests
-cargo make build-wasms                          # the contracts
-cargo make build-annals                         # annals, for other computers
+tools/build.sh                                  # shows how to build what goes to other computers
 ```
 
 The browser tests of the webUI read a test board, which they expect to have 90 threads:

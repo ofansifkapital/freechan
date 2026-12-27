@@ -7,20 +7,6 @@ description = "Run all tests"
 command = "cargo"
 args = ["test", "--target", "x86_64-unknown-linux-gnu"]
 
-[tasks.build-wasms]
-description = "Build the contracts"
-command = "cargo"
-args = ["build", "--release", "--target", "wasm32-unknown-unknown",
-        "-p", "freechan-thread-shard", "-p", "freechan-index",
-        "-p", "freechan-user-shard"]
-
-[tasks.build-annals]
-description = "Build annals for a Raspberry Pi and for an ordinary server"
-command = "cargo"
-args = ["build", "--release", "-p", "freechan-tools", "--bin", "annals",
-        "--target", "aarch64-unknown-linux-musl", "--target", "x86_64-unknown-linux-musl"]
-env = { CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER = "rust-lld", CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER = "rust-lld" }
-
 [tasks.clippy]
 description = "Look for common mistakes"
 command = "cargo"

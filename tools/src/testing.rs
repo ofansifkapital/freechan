@@ -3,9 +3,9 @@
 //! With FREECHAN_COPIES set to a folder, the copies that must agree are also written there,
 //! for `fdev verify-merge`.
 
-use crate::{admit, certify};
+use crate::{admit, certify, public};
 use ed25519_dalek::SigningKey;
-use freechan_client::{Id, Member};
+use freechan_client::{Board, Id, Member};
 use freechan_common::{v2::*, IssuerCert};
 use serde::Serialize;
 
@@ -23,6 +23,21 @@ pub fn issuer() -> SigningKey {
 
 pub fn cert() -> IssuerCert {
     certify(&admin(), &issuer(), 0)
+}
+
+/// Its boxes have no real programs.
+pub fn board() -> Board {
+    let code = "11111111111111111111111111111111".to_string();
+    Board {
+        name: String::new(),
+        motto: String::new(),
+        tag: "test".into(),
+        admin: public(&admin()),
+        issuer: cert(),
+        index_code: code.clone(),
+        thread_code: code.clone(),
+        profile_code: code,
+    }
 }
 
 pub fn member(seed: u8) -> Member {

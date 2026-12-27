@@ -36,6 +36,15 @@ All signatures are Ed25519.
 The admin key also signs tags, bans, hidden posts and closed threads. Because the
 certificate is in the settings, replacing the issuer key gives every box a new address.
 
+A fourth key signs the webUI. It is in no box of ours, but whoever has it can replace the page that
+everyone opens. The webUI is in the contract for websites that comes with Freenet, unchanged
+(`tools/website-contract.wasm`).
+
+These keys, except those of the members, stay on a computer that is never online. `freechan-keys`
+makes them there and signs; `freechan-admin` runs online, writes requests and sends the signed ones.
+A request carries the signed posts that it is about, so `freechan-keys` checks for itself whom and
+what it hits (`tools/src/request.rs`). `docs/launch.md` says how to use both.
+
 A **SkeletonKey** is the member key with its credential, as a text. "Export ID" gives it, and
 "Import ID" takes it. The webUI keeps it in the memory of the tab and nowhere else.
 
@@ -57,9 +66,9 @@ members may choose the same one. So a client must always show the other name wit
 
 ## Posts and notes
 
-A **note** is a signed post without its text. The author does not sign the text itself, but a
-hash of it, together with its first 200 bytes and everything else: the chosen name, thread,
-date, title, tags, attachment, and the posts that it quotes. So the signature also proves the note, and nobody
+A **note** is a signed post without its text. The author does not sign the text itself, but a hash
+of it, together with its first 200 bytes and everything else: the chosen name, thread, date, title,
+tags, attachment, and the posts that it quotes. So the signature also proves the note, and nobody
 can make a false one. The front page, tag pages, archive and profiles hold notes. A thread holds the
 notes of posts elsewhere that quote its own.
 
@@ -98,10 +107,11 @@ thread full does not come back when a ban makes room.
 The date of a post comes from its author, who can lie. So nothing may depend on whether a
 post was written before or after a ban or a closing:
 
-- A ban is permanent, and removes everything that the member did, except the first posts of
-  their threads, because the threads hang on them. The front page and the tag pages list such a
-  thread only while others have replies in it. A ban names no box, so the same record is valid
-  in all of them. Today someone has to deliver it to each box.
+- A ban is permanent, and removes everything that the member did, except the first posts of their
+  threads, because the threads hang on them. The front page and the tag pages list such a thread
+  only while others have replies in it. A ban names no box, so the same record is valid in all of
+  them. `freechan-admin` delivers it to each box that exists; in a thread that starts later, the
+  member can still write.
 - Closing a thread names the replies that stay. Votes go on.
 - A full thread keeps the replies with the oldest dates. With false dates, someone can push
   out newer replies for good. The limit for each member keeps that to 100 a key.
@@ -122,8 +132,9 @@ whether its post is there.
 
 ## Magic numbers
 
-Every number that we picked as well as we could foresee, with its name in the code. None of them
-is a law of nature. Whoever adds or changes one does so here too. An empty reason means that the number seemed sensible and nobody has tested another.
+Every number that we picked as well as we could foresee, with its name in the code. None of them is
+a law of nature. Whoever adds or changes one does so here too. An empty reason means that the number
+seemed sensible and nobody has tested another.
 
 **In the contracts.** A change moves the board to new addresses, so settle these before the launch.
 
@@ -174,7 +185,7 @@ is a law of nature. Whoever adds or changes one does so here too. An empty reaso
 | Lines before a post is folded | 40 | `LINES` | |
 | Characters of a post's ID | 8 shown, 16 in links and in `>>` of the reply button | | a post whose ID starts with the same 8 can be made in under an hour |
 
-**In `annals`.** These can change at any time.
+**In `freechan-annals`.** These can change at any time.
 
 | What | Number | Name | Why |
 | --- | --- | --- | --- |
@@ -194,17 +205,17 @@ thread that nobody reads can vanish when its members switch off their computers,
 merely switched on does not help: of 14 nodes on a private network with few connections, seven had
 none of ten new threads (tested).
 
-`tools/src/bin/annals.rs` runs beside an always-on node and follows every box of the board: the
-lists, and from them each thread, profile and attached file. In the same test, its node had all ten,
-with their replies and files. It needs no keys and only the settings of the board, so it is no
-central server: anyone can run one, and the board goes on without it. `tools/annals.service` starts
-it on Linux.
+`tools/src/bin/freechan-annals.rs` runs beside an always-on node and follows every box of the board:
+the lists, and from them each thread, profile and attached file. In the same test, its node had all
+ten, with their replies and files. It needs no keys and only the settings of the board, so it is no
+central server: anyone can run one, and the board goes on without it.
+`tools/freechan-annals.service` starts it on Linux.
 
 - It does not follow the files of hidden posts and banned members. Those that it followed before,
   it forgets within a day. Freenet then throws them away when it needs the room, not at once.
-- A member can attach the address of anything on Freenet. `annals` lets go of what is larger than a
-  file may be, but it does not limit their number. So watch the number of files in its log, and ban
-  who floods it.
+- A member can attach the address of anything on Freenet. `freechan-annals` lets go of what is
+  larger than a file may be, but it does not limit their number. So watch the number of files in its
+  log, and ban who floods it.
 - One node keeps about 2,000 followed boxes up to date (read in the source of Freenet 1.0.0). More
   than that still stay on the node, but news may come late.
 - Freenet gives all boxes together 5 GB at most, and at most half of the disk. A node for a large
@@ -262,11 +273,11 @@ A post can have one file: an AVIF image, still or moving, or a WebM video with A
   its own. The sender's browser makes it: of a video, at one second. WebP, because no browser that
   we tried can make AVIF.
 - **A client checks everything itself**, since the contract cannot: the hash, the size, and the
-  kind, worked out from the bytes. Of a preview it also checks the sides before showing it,
-  because 38 bytes can unfold into gigabytes. It loads the preview at once, and the file only when the
+  kind, worked out from the bytes. Of a preview it also checks the sides before showing it, because
+  38 bytes can unfold into gigabytes. It loads the preview at once, and the file only when the
   reader looks at it. Without a good preview, or when the file is not what the post says, it shows
-  the link, and loads nothing. Someone can still post a preview that lies about its file. The
-  admin can hide such a post.
+  the link, and loads nothing. Someone can still post a preview that lies about its file. The admin
+  can hide such a post.
 - Hidden data in a file, such as the place in a photo, stays in it. Members see to that
   themselves.
 
