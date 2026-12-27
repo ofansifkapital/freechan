@@ -1,0 +1,102 @@
+# Voting: what to choose
+
+Written on 28 December 2026 for the session on voting. Nothing here is decided or built. When it is, the result goes
+into `docs/design.md`, and this file goes.
+
+Today a member's vote for or against a post is one signed record in the thread. The contracts take votes, and the
+webUI has no buttons for them yet.
+
+## What sofiechan does
+
+Its program is not public, and its operator has never published the formula. This much is known:
+
+- **A post starts at 2.** Its score is 2, plus the weight of all votes for it, minus the weight of all votes against
+  it. This held for all 108 posts that an earlier agent read from the site in October 2026. Not checked again now.
+- **Votes do not weigh the same.** The operator: "we assign voting power according to your merit as a poster (and
+  other factors)", and "the overwhelming contributor to your merit is the consensus quality of your posts"
+  ([thread 4432](https://sofiechan.com/p/4432), read again now).
+- **Replies count too**: "you do in fact get reputation for getting replies. You just also get rep for votes."
+- **Who votes early and as the others do later gains most**: "The early votes take the risk and get the reward."
+- **What the score does**: posts with a low one are hidden at first, and good ones get attention. The operator calls this
+  linear score "suspect", and thinks about one digit on a logarithmic scale.
+- **What goes wrong there**: people use "hide" for "I disagree". The operator: "It's for deleting garbage, not cowardly
+  passive-aggressive disagreement."
+- **Members can be voted on too** ("endorse this user", "blackball this user"), and a second number for each post falls
+  with its age. It probably sorts the front page. Both were read from the pages in October 2026, not checked again now.
+
+Not known: how merit becomes weight, and how exactly that second number falls. So we can copy the idea, but not the
+formula.
+
+## Decision 1: how a vote is stored
+
+This is in the contract, so it must be settled before the launch. The problem today: each vote has a signature of its own,
+and Freenet stops a check after 5 s. 40 members who vote on each of 500 posts make 20,000 votes.
+
+Measured in Freenet 1.0.0 on this computer, in a thread with 500 posts. The ballots came from a throwaway contract.
+
+| | size of the thread | a full check | one more vote |
+| --- | --- | --- | --- |
+| no votes | 0.3 MB | 0.2 s | 0.04 s |
+| 4,000 votes, as today | 2.4 MB | 1.8 s | 0.2 s |
+| 13,000 votes, as today | 7.2 MB | 4.0 to 5.3 s | not measured |
+| 200 ballots of 10 votes | 0.5 MB | 0.4 s | 0.05 s |
+| 200 ballots of 499 votes, nearly 100,000 votes | 3.9 MB | 0.7 s | 0.5 s |
+| 2,000 ballots of 10 votes | 1.9 MB | 1.6 s | 0.2 s |
+| 2,000 ballots of 50 votes | 4.7 MB | 1.8 s | not measured |
+| 5,500 ballots of 10 votes | 4.7 MB | 3.9 s | 0.3 s |
+
+A node makes a full check when it gets the thread, and once more at the first change after it has started. So the limit of
+today is near 13,000 votes. A ballot costs about as much as two votes, however many votes are in it. The numbers
+come from one to four runs, and vary by up to a third.
+
+- **A. One ballot for each member in each thread** (recommended). It lists all votes of the member in that thread,
+  under one signature. A new vote replaces the ballot. Then 40 members are 40 signatures, whatever they vote on. 2,000
+  ballots could be the limit: they take 1.6 s. The price: if a member
+  votes in two tabs at the same moment, only the newer ballot counts. And each
+  vote sends the whole ballot again, 40 bytes for each vote in it.
+- **B. As today, with a limit** for each member and thread, for example 50 votes, and one for all, such as 4,000.
+  Less to build, but in a busy thread the first 80 members use up all votes.
+
+Quotes have the same problem, with about 15,000 in a thread (calculated), and need a limit for all in the same change.
+
+With both, a limit for all needs a rule for who is left out. The date in a vote comes from the voter, who can lie.
+
+## Decision 2: what a vote weighs
+
+Clients work this out, so it can change at any time after the launch, with a new webUI.
+
+- **A. Every vote counts 1.** Everybody understands it, and the thread alone is enough to work it out.
+- **B. One step** (closest to sofiechan that a browser can do quickly). A vote counts 1 to 3, by how well the voter's own
+  posts are rated. For this the profile of each member must also hold the votes about their posts, and the browser
+  reads one profile for each voter. Today a profile takes votes about its member, but not about their posts. This part is
+  in the contract, so it must be settled before the launch. It could be a ballot too: one from each voter, with all
+  their votes about this member's posts.
+- **C. All steps.** The weight of the voters of the voters counts too, and so on, as sofiechan seems to do. A browser would
+  have to read the whole board.
+
+A small simulation (a throwaway script), with 60 made-up members who mostly judge well and 600 posts. 1.000 means
+that every good post is above every bad one:
+
+| | every vote 1 | one step | all steps | all steps, newcomers count 0.1 |
+| --- | --- | --- | --- | --- |
+| honest members only | 0.996 | 0.995 | 0.994 | 0.975 |
+| with 30 bought keys that praise one bad author | 0.974 | 0.973 | 0.972 | 0.952 |
+| with 5 members who hide everything good | 0.888 | 0.893 | 0.894 | 0.914 |
+
+- With bought keys, all bad posts of that author reached the top tenth **with every rule**: keys that praise each other
+  gain merit. The price of a key and a ban protect against that, not the formula.
+- Weights helped only against members who hide good posts, and only a little.
+- The members are invented, so this shows what can go wrong, not what will happen.
+
+`docs/what-freechan-is.md` says that votes from people whose posts are well rated should count for more. That is B or C.
+
+Recommended: B is the aim, but launch with A, and store from the first day what B needs. With few members and few votes
+B has nothing to work with yet, and it can then come later without a move.
+
+## Decision 3: what the score does
+
+- Show it as one whole number.
+- Under a thread on the front page: the best reply and the newest, as decided in session 5. The front page holds notes and no
+  votes, so either the browser reads the 40 threads that it shows, or votes also go to the front page. To be measured.
+- Fold a post with a low score, with one click to open it. Never hide it completely: that is for the admin.
+- Two buttons whose words say what they are for. sofiechan has "endorse good post" and "hide bad post".
