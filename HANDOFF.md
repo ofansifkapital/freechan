@@ -286,21 +286,29 @@ Before the trial, except 7's ideas:
 
 Before the launch:
 
-- **The keys, designed anew** (decided on 27 December; no number yet, and it must come before the
-  launch, because it changes every address). Nothing inherited is fixed, not the formats either. What
-  the user wants:
-  - Standard forms for keys, certificates and signatures, and existing tools that every Linux has, so
-    that we need not maintain a signing program of our own (`freechan-keys`). Their first thought is
-    OpenSSH; GPG with subkeys and split-gpg was their first wish, in the old repository.
-  - Admin, issuer and page keys stay three separate keys, offline.
-  - The person who signs must be able to read what they sign.
-  - Start with a fresh agent that proposes a design from these needs, without seeing ours.
+- **The keys, designed anew**, with OpenSSH (27 December; no number yet, and it must come before the
+  launch, because it changes every address). The principle: rely on tools that others maintain, and
+  use few of them. The trial, on 29 December, may still use the old keys.
 
-  Known so far: `openssl pkeyutl -sign -rawin` makes the same signature as our program (tested on an
-  issuer certificate). Our keys are plain Ed25519 from `ed25519-dalek`, and none is derived from
-  another. The issuer cannot be replaced, because its certificate is in the settings of every box. Not
-  looked into: checking the signatures and certificates of OpenSSH in a contract, and their size,
-  since every post carries a certificate.
+  Decided by the user:
+  - Admin, issuer and page stay three separate keys: ordinary Ed25519 SSH keys in a vault qube.
+  - `freechan-admin` signs through `ssh-agent`, which the user's split-ssh passes on from the vault.
+    Qubes asks before each use, but does not show what is signed. The user accepts that, and will run
+    the real board from a qube of its own. `freechan-keys` goes away.
+  - Posts, votes and everything that the admin signs carry OpenSSH signatures (`ssh-keygen -Y`), each
+    kind with a namespace of its own. A box stores only the 64 bytes and rebuilds the rest.
+  - The page key signs bare bytes, because Freenet's contract for websites wants that.
+
+  Still to discuss, in this order: replacing a stolen issuer key without moving the board; what a
+  member certificate says ("Amount" is a leftover); the form of the SkeletonKey; whether members make
+  their own key and only have it stamped. For the SkeletonKey, the proposal is an OpenSSH private key
+  with our certificate below it. Then a fresh agent looks for holes, before anything is built.
+
+  Tested with OpenSSH 10.0 on this computer, not through split-ssh: an agent signs bare bytes exactly
+  as our program does. An SSH signature cut down to its 64 bytes can be rebuilt, and `ssh-keygen -Y
+  verify` accepts it. `ssh-keygen` and `ssh-add` accept a private key with a certificate of ours below
+  it, but not above it. An SSH certificate has 299 bytes, ours about 200, and every post carries one.
+  Not looked into: how much the format of SSH keys adds to the webUI.
 10. **Moving a board to new contracts** without losing posts (card t_6fa5db9d), as River
     does it. Must be tested before the launch. Read in the source, not tested:
     - `freenet-migrate` has the list of old rules, the search of old addresses, and the
