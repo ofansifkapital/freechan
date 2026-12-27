@@ -1,12 +1,48 @@
 # Handoff
 
-Written on commit: d30aa78
+Written on commit: 9cf707e
 Date: 27 December 2026
 Branch: claude/launch-recipe
 
-Sessions 1 to 8 are done, and session 9 is half done: the recipe and the tools for keys and for the
-admin exist, but nothing is published. **Next: the rest of session 9, with the user**, as listed under
-"What is left of session 9". This branch waits for the user to merge it.
+Sessions 1 to 8 are done. Session 9 wrote the recipe and the tools for a launch, and then designed the
+keys anew with the user. **Next: build `docs/keys.md`**, on a new branch once the user has merged this
+one. Everything in it is decided, and the user said to go ahead. After that come the user's own tests
+with split-ssh, and the trial on the real Freenet, on 29 December.
+
+## What to build next
+
+Read `docs/keys.md` first. The parts:
+
+1. **`common/` and the contracts.** Check SSH signatures, certificates and approvals by rebuilding them. The
+   settings name only the admin, not the issuer. `board` and `issuer` go into what a member signs. The ban
+   gets its list of members to keep. Keys and signatures are written as bytes. The old prefixes such as
+   `freechan:ban:v2:` go, because the namespaces do their work. Then build `contracts/built` again.
+2. **`client/`.** Sign in the new form, and take the bans along. Read and write the SkeletonKey: one text
+   with the OpenSSH private key and the certificate below it. `ssh-keygen` and `ssh-add` accept such a
+   file, but not with the certificate above the key (tested). The day when the board began comes from the
+   issuer's certificate today (`Board::months`), so the settings that clients read need a day of their own.
+3. **`tools/`.** `freechan-admin` signs through agents, one for each key, so requests and signed files are
+   no longer needed. New: approve an issuer, certify a member, and keep the list of those. It keeps count
+   of the versions of the webUI, which `freechan-keys` did in `page.version`. Keep what the reviews of session 9
+   taught: show what a ban deletes and ask, read every box again afterwards, say "NOT FINISHED" when
+   something failed, print posts safely. Then `freechan-keys` and most of `tools/src/request.rs` go.
+4. **`webui/`.** "Import ID" and "Export ID" with the new text. Making a key in the browser can follow
+   later (session 12): the user can certify a public key, or make the whole SkeletonKey.
+5. `tools/test-board.sh` starts agents of its own. Never use the one in `$SSH_AUTH_SOCK`, which is the
+   user's. `docs/design.md` and `docs/launch.md` follow.
+
+Before writing any of the SSH formats, look at the package `ssh-key` of RustCrypto and at how much it adds
+to the wasm. Nobody has looked at it yet.
+
+Tested on 27 December with OpenSSH 10.0 and throwaway keys: a signature from `ssh-keygen -Y` can be cut down
+to 64 bytes and rebuilt, and a certificate to 104, and `ssh-keygen` accepts both. A changed certificate and
+one from a stranger are refused. An agent signs bare bytes just as our old program does, which the webUI
+needs, and also certificates (`-U`) and posts. A signature by an agent speaks its simple protocol: the
+request is byte 13, the public key, the bytes and four zero bytes.
+
+A fresh agent designed keys from the needs alone, and then attacked ours. All it found is in
+`docs/keys.md`. It would rather have plain signed texts than SSH certificates, which saves 32 bytes in each
+post. The user prefers what OpenSSH has ready.
 
 ## What we are doing
 
@@ -29,9 +65,7 @@ Outside this repository, on this computer:
 - `~/freechan-survey.md`, and its tests in `~/freechan-survey-work`: keep them until the faults are
   fixed. The cards (`t_...`) are the notes of Hermes, an earlier agent, in
   `watch/freenet-watch/kanban.db` there. Keep that file until the launch.
-- `~/freechan-programs`: the finished programs, built from this branch, for the user to try.
-- `~/freechan-rehearsal/network`: a private network of two nodes with a small board, running, for
-  that rehearsal. `tools/test-board.sh stop ~/freechan-rehearsal/network` stops it.
+- `~/freechan-programs`: the finished programs with the old keys, only for a trial without the new ones.
 - `~/freechan-audit-work`: `cargo mutants` and its scripts. Can be deleted after the launch.
 
 Freenet runs here as a user service that updates itself, connected to the real network on
@@ -44,45 +78,35 @@ This computer has 8 processors and 16 GB of memory. Agents may use all of it.
 
 The user is here most of the day until 1 January. Use that time to talk and decide.
 
-## What session 9 did so far
+## What session 9 did
 
-`docs/launch.md` is the recipe for starting a board and running it. Two programs do the work:
-`freechan-keys` runs in the user's offline qube, holds the keys and signs. `freechan-admin` runs
-online without keys, writes requests, and sends what comes back signed. `qvm-copy` carries the files.
+`docs/launch.md` is the recipe for starting a board and running it, still with the old keys.
+`freechan-keys` signs offline, and `freechan-admin` runs online.
 
 - `tools/build.sh` builds the contracts, the webUI and the programs. Tested: the same files from two
   folders with two cargo folders. Not tested: two different computers. What changed the files was only
-  the place where cargo keeps downloaded packages, in the home folder: the compiler writes it into
-  the program, for error messages. Now it writes `/cargo` instead.
-- `contracts/built` holds the contract files that boards use. They have not changed since.
+  the place where cargo keeps downloaded packages: the compiler writes it into the program, for error
+  messages. Now it writes `/cargo` instead.
+- `contracts/built` holds the contract files that boards use.
 - `fdev` is no longer needed for a board. The webUI still goes into Freenet's own unchanged contract
   for websites, kept in `tools/website-contract.wasm`, and we sign it ourselves.
 - Tested on private networks: the whole recipe with an empty board, then a thread with a picture, a
-  reply, and every action of the admin. A ban deleted exactly the 14 replies that it announced, and
-  the other node agreed. All Rust tests pass, and all 44 browser tests pass, also after the last fixes.
-- Not tested: the real network, a real offline qube with `qvm-copy`, and `freechan-annals` on the VPS
-  or the Raspberry Pi.
-- Two fresh reviews found 24 points together, five of them serious. The worst: a box without
-  contents, which anyone can make, stopped every ban for good. All are fixed or explained, except the
-  two below. Nobody has reviewed the fixes of the second review (`335cc2d`, `d30aa78`).
-- Left alone: a ban does not look in a thread that the member only quoted, if no list has that thread.
-  And `freechan-admin` remembers every thread it ever heard of, also invented ones, and Freenet
-  searches a minute for each 32 of them (session 17).
-- Known, and explained in `docs/launch.md`: "done" means that the own node has the change; the offline
-  computer trusts programs that were built online, so compare them on a second computer before the
-  launch; many false threads make a ban slow (session 17).
+  reply, and every action of the admin. All Rust tests and all 44 browser tests pass.
+- Two fresh reviews found 24 points, five of them serious. The worst: a box without contents, which
+  anyone can make, stopped every ban for good. All are fixed or explained, except these: a ban does not
+  look in a thread that the member only quoted, if no list has that thread. And `freechan-admin` remembers
+  every thread it ever heard of, also invented ones, and Freenet searches a minute for each 32 of them
+  (session 17). Nobody has reviewed the fixes of the second review (`335cc2d`, `d30aa78`).
+- The user has not tried `freechan-keys`, and need not any more.
 
-### What is left of session 9
+### The trial, after the keys
 
-1. The user tries the programs with their own offline qube on the private network, following
-   `docs/launch.md` with throwaway keys, the folder `~/freechan-rehearsal/board`, and the node
-   `127.0.0.1:7571`. For `tools/build.sh page`, first `. ~/freechan-webui-work/env.sh`. Read the board
-   through port 7572. The same commands worked with the finished programs, without the second qube
-   (tested). Give one step at a time. Then fix what turned out wrong.
+1. The user tries `freechan-admin` with their real split-ssh on a private network, one step at a time.
 2. Settle with the user, one question at a time: the name, the short name (it can never change), the
    tags, and how many SkeletonKeys. The motto is in the private notes.
 3. Publish the trial on the real Freenet with `docs/launch.md`, with the user there and saying yes.
-   Look at it through another node, but not through the Raspberry Pi.
+   Look at it through another node, but not through the Raspberry Pi. If the new keys are not ready on the
+   29th, the trial can run on the old ones: its keys and posts are thrown away in any case.
 4. The user installs `freechan-annals` on our VPS. The first lines of `tools/freechan-annals.service`
    say where each file goes. Give commands that show what they do.
 5. **The comparison**, some days later. The Raspberry Pi runs Freenet without `freechan-annals`, to
@@ -282,14 +306,11 @@ Before the trial, except 7's ideas:
    - The user's idea: could tag pages and profiles be one kind of contract? They share the notes and
      the steps. Fewer kinds means less to move, but kinds that share rules also move together.
 8. **An always-on node.** Done; see above.
-9. **Launch recipe and trial.** Half done; see "What is left of session 9" above.
+9. **Launch recipe and trial.** The recipe and the tools are done. Then come the new keys, and then the
+   trial: see the start of this file.
 
 Before the launch:
 
-- **The keys, designed anew**, with OpenSSH (27 December; no number yet, and it must come before the
-  launch). `docs/keys.md` has what the user decided, what was tried and what is open. Next: a fresh
-  agent looks for holes, before anything is built. The trial, on 29 December, may still use the old keys. The user runs the real board from a
-  qube of its own.
 10. **Moving a board to new contracts** without losing posts (card t_6fa5db9d), as River
     does it. Must be tested before the launch. Read in the source, not tested:
     - `freenet-migrate` has the list of old rules, the search of old addresses, and the
@@ -324,18 +345,9 @@ Before the launch:
       votes took nearly 5 s, and with 20,000 Freenet refused the thread (tested): 40 members who
       each vote on every post. Settle this first. Quotes have a limit for each member, but none
       in total.
-12. **Keys and moderation, made simple.** Keys made in the member's browser and stamped
-    blind, as Ghost Keys does (read in its README), but with our own stamp. This changes
-    the key format, so settle the format before the launch even if the shop comes later.
-    The issuer key cannot be withdrawn today: its certificate is in the settings of every
-    box, so a stolen one could stamp keys until the board moves to new addresses.
-    Losing a key loses years of reputation, so keeping a safe copy must be easy. Bans:
-    a ban works only in the boxes that it was delivered to. A signed ban names no box, so it
-    is valid in all of them, and since session 7 every box but the files can hold it. What is
-    left of the plan, agreed with the user: every client takes the bans from the front page and
-    delivers them to a box that lacks them.
-    The webUI shows since when a member has their key, from the date in the credential. Keep that
-    date, or something like it, when keys are stamped blind: it exposes a new false member.
+12. **Keys made in the browser.** What is left after `docs/keys.md` is built: the webUI makes a key, shows
+    its public half to send to the admin, and takes the certificate. Losing a key loses years of
+    reputation, so keeping a safe copy must be easy.
 13. **The read-only website**, for readers without Freenet. A small program writes each
     thread as plain HTML and CSS, without JavaScript, so it also works in Tor Browser at
     its strictest setting. It runs on our VPS, beside `freechan-annals`, which already
@@ -370,7 +382,7 @@ After the launch:
     `docs/keys.md`, "How people get in". The user watches the room and bans false bots by hand.
     An older plan: the user's shop, a program of its own, checks a payment
     and hands out a key made in advance. It records which key went to which payment.
-    Replace that with the keys of session 12. The user's idea, in the style of
+    Another idea of the user, in the style of
     `freenet-bitcoin`: a separate address whose private view key is public, so anyone can
     check what came in, and nobody can spend it. ADR 0040 rejects a port for three
     reasons. This idea answers one (only the owner holds the view key) and worsens another
@@ -388,15 +400,16 @@ If time runs out, 15, 16 and 17 can follow the launch, but only once 10 works.
 
 In session 9:
 
-- All keys live in an offline qube, also the one for the webUI. `qvm-copy` carries the files.
+- Rely on tools that others maintain, and use few of them. Our own way only where nothing exists.
+- The keys, signatures and certificates of OpenSSH: `docs/keys.md` has all of it.
+- The admin signs through split-ssh. The user accepts that Qubes does not show what is signed, and will
+  run the real board from a qube of its own.
+- No blind signatures. After the launch, a bot on River instead of a shop (session 19).
 - The admin's help against floods moves to session 17.
-- The programs for keys and for the admin are prototypes: the user tries them, and then we fix them.
-- Their names say what they belong to: `freechan-keys`, `freechan-admin`. The user suggested these
-  two; `freechan-annals` followed the same pattern and was only announced to the user.
-- Clearer words, to keep using: the *source* is the text we write; a *contract file* is the built
-  rules; a *box* is a contract file with its settings and contents; a *list* is the front page, a tag
-  page or a month of the archive; a *request* goes to the offline qube, and comes back as a *signed
-  request*.
+- The programs say what they belong to: `freechan-admin`, `freechan-annals`.
+- Explain formats with a small real example or a picture, and call things by one name: the *source* is the
+  text we write; a *contract file* is the built rules; a *box* is a contract file with its settings and
+  contents; a *list* is the front page, a tag page or a month of the archive.
 
 In session 8:
 
@@ -505,8 +518,7 @@ In session 1:
   everywhere on the board (session 12).
 - 29 December is an aim, not a deadline. Do the work well, and see when it is ready.
 - Voting should come as close to sofiechan's as we can get. Alternatives are welcome.
-- How keys are made was left to the agent, for now. The choice: in the member's browser,
-  stamped blind.
+- How keys are made was left to the agent, until session 9 settled it.
 
 Before that:
 
@@ -522,8 +534,3 @@ Before that:
 - The smaller problems are acceptable for the trial, but not for the launch.
 - Publishing to the real Freenet is agreed in principle once the fixes pass their tests.
   The user must still be there and say yes.
-
-## Questions for the user
-
-- Session 12: between the launch and session 19, does the old shop sell keys, or do you
-  hand them out?
