@@ -109,7 +109,7 @@ impl Annals {
             match b.kind {
                 Kind::File if all && !b.found => self.waiting.push_back(*address),
                 Kind::File => {}
-                _ if b.found && all => self.waiting.push_front(*address),
+                _ if all => self.waiting.push_front(*address),
                 // After a move, the new boxes of many threads can be missing for long. In between,
                 // files must get their turn.
                 _ if !b.found && !self.waiting.contains(address) => {
@@ -449,7 +449,6 @@ mod tests {
         annals.ask_again(false);
         let place = |of| annals.waiting.iter().position(|a| *a == of).unwrap();
         assert!(place(file(1)) < place(thread));
-        annals.boxes.get_mut(&thread).unwrap().found = true;
         annals.ask_again(true);
         let place = annals.waiting.iter().position(|a| *a == thread);
         assert!(

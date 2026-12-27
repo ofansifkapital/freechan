@@ -286,3 +286,25 @@ async fn a_first_post_arrives_when_a_stranger_made_an_empty_front_page() {
     let post = first_post(&member(2), "new", 1_798_000_009, &["books"]);
     send(&mut n, &new_board(), code2, &post).await.unwrap();
 }
+
+#[tokio::test]
+async fn an_empty_box_from_a_move_in_between_does_not_hide_the_older_one() {
+    let (server, _s) = node().await;
+    let (op, _) = old(&server).await;
+    let (n, middle) = (&mut Node::connect(&server).await.unwrap(), new_board());
+    let place = ThreadBox(op.post_id());
+    deliver(n, &middle, &code2, &place, &Default::default())
+        .await
+        .unwrap();
+    deliver(n, &middle, &code2, &List::Front, &Default::default())
+        .await
+        .unwrap();
+    let board = Board {
+        contracts: contracts("3"),
+        earlier: vec![contracts("2"), contracts("1")],
+        ..board()
+    };
+    let code3 = async |program| Ok(code_of(program, "3"));
+    let post = reply(&member(2), op.post_id(), "new", 1_798_000_009);
+    send(n, &board, code3, &post).await.unwrap();
+}

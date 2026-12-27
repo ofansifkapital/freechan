@@ -141,7 +141,7 @@ async fn newest<P: Place>(
     }
     for older in addresses(board, place).into_iter().skip(1) {
         let old = node.read(&older).await?;
-        if old.is_some() {
+        if old.as_ref().is_some_and(|old| place.has_begun(old)) {
             return Ok((new, old));
         }
     }
@@ -179,17 +179,17 @@ pub fn carry<'a, C: Contents + 'a>(
     older: impl IntoIterator<Item = &'a C>,
     bans: &Moderation,
 ) -> (C, Option<C>) {
-    let mut old: Option<C> = None;
-    for one in older {
-        old.get_or_insert_default().add(one.clone());
-    }
-    let Some(mut old) = old else {
+    let mut older = older.into_iter().peekable();
+    if older.peek().is_none() {
         return (new.clone(), None);
-    };
+    }
+    let mut old = C::default();
+    // First, or a record that they remove could replace a good one.
     for ban in bans.bans.values() {
         let ban = DeltaPayload::Ban(ban.clone());
         old.add(C::from_change(ban).expect("every box takes bans"));
     }
+    older.for_each(|one| old.add(one.clone()));
     loop {
         let mut all = new.clone();
         all.add(old.clone());

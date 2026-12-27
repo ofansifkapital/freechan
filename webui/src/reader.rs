@@ -128,7 +128,9 @@ async fn read_until_lost(
         if let Some(Want::Page(page)) = &want {
             *route = Some(page.clone());
         }
-        if matches!(want, Some(Want::Again)) && !pages.knows_bans() {
+        let front = &pages.lists[&List::Front];
+        let absent = front.is_complete() && !front.is_there();
+        if absent && matches!(want, Some(Want::Page(_) | Want::Again)) {
             pages.ask_list(&mut node, List::Front, false).await?;
         }
         match want.take() {

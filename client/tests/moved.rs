@@ -189,3 +189,21 @@ fn the_page_shows_what_has_arrived_from_any_of_the_boxes() {
     page.answer(&only, Some(thread(&[&a])));
     assert_eq!((texts(&page), page.is_complete()), (some("a", None), true));
 }
+
+#[test]
+fn a_vote_through_a_banned_issuer_does_not_replace_a_good_one() {
+    let stolen = key(77);
+    let (good, bad) = (member(5), member_of(&stolen, 5));
+    let place = ThreadBox(first().post_id());
+    let old = |by: &Member, ts| {
+        let vote = freechan_tools::vote(by, VoteTarget::Post(first().post_id()), true, ts);
+        let mut old = thread(&[]);
+        old.add(ThreadShardState::from_change(DeltaPayload::Vote(vote)).unwrap());
+        old
+    };
+    let bans = Moderation::from_ban(ban(&admin(), bad.issuer, 5, "stolen"));
+    let settings = place.settings(&board());
+    let older = [&old(&bad, 9), &old(&good, 3)];
+    let (whole, _) = carry(&settings, &Default::default(), older, &bans);
+    assert_eq!(whole.votes.len(), 1);
+}
