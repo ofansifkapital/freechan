@@ -1,12 +1,12 @@
 # Handoff
 
-Written on commit: 6827da1
+Written on commit: b242463
 Date: 27 December 2026
-Branch: claude/ssh-keys
+Branch: claude/split-ssh-trial
 
-Sessions 1 to 9 are done, and the new keys of `docs/keys.md` are built. **Next: the user tries
-`freechan-admin` with their real split-ssh on a private network, and then comes the trial on the real
-Freenet**, aim 29 December. The user must merge this branch first.
+Sessions 1 to 9 are done, and so is step 1 of the trial: the user tried `freechan-admin` with their real
+split-ssh on a private network, and it works. **Next: step 2 of "The trial" below**, and then the trial on the
+real Freenet, aim 29 December. The user must merge this branch first. It changes only documents.
 
 What freechan is: `docs/what-freechan-is.md`. How we work: `AGENTS.md`. We finish it with the user, one topic
 per session, in the order below. First a trial board for friends with throwaway keys, then the launch with
@@ -46,7 +46,9 @@ Tested on 27 December, on private networks with Freenet 1.0.0: all 122 Rust test
 action of the admin with a second issuer whose key was "stolen", Freenet's merge check on 262 sets of
 copies, and that OpenSSH 10.0 reads our certificates and SkeletonKeys and we read those that it made.
 
-Not tested: a real split-ssh, the real network, another computer, and a locked agent.
+Tested later that day, by the user with a real split-ssh on a private network: `docs/keys.md`, "How the admin
+signs". Not tested: the real network, another computer, a locked agent, the lines for `rc.local` in the recipe,
+and the command `send`.
 
 Three fresh reviews: the first two found 1 fault in the contracts and 12 points in `freechan-admin` and its
 recipe, and the third, of the fixes, 8 more points. The worst two could make the admin delete honest posts for
@@ -60,10 +62,8 @@ for some fields of a vote it is the only test that notices.
 
 ## The trial
 
-1. The user tries `freechan-admin` with their real split-ssh on a private network, one step at a time, with
-   `docs/launch.md`. Steps 2 and 4 there come from the user's notes and the scripts of the package
-   `qubes-split-ssh` 1.1.0 (read, not tried). Each signature opens a connection of its own, so Qubes asks each
-   time: `members 10` asks ten times.
+1. Done on 27 December. What was learned is in `docs/launch.md`. Each signature opens a connection of its own,
+   so Qubes asks each time: `members 10` asks ten times.
 2. Settle with the user, one question at a time: the name, the short name (it can never change), the
    tags, and how many SkeletonKeys. The motto is in the private notes.
 3. Publish the trial on the real Freenet with `docs/launch.md`, with the user there and saying yes.
@@ -103,7 +103,14 @@ Outside this repository, on this computer:
 - `~/freechan-survey.md`, and its tests in `~/freechan-survey-work`: keep them until the faults are
   fixed. The cards (`t_...`) are the notes of Hermes, an earlier agent, in
   `watch/freenet-watch/kanban.db` there. Keep that file until the launch.
-- `~/freechan-programs`: programs with the old keys. Useless now: build them again with `tools/build.sh`.
+- `~/freechan-trial-work`: the trial with split-ssh. `programs` has the new programs, and `net.sh` starts and
+  stops the two private nodes: `FREENET=~/freechan-trial-work/freenet sh net.sh start ~/freechan-trial-work/net`.
+  They use ports 7571 and 7572, like a test board. `notes-for-handoff.md` says what was tried, step by step.
+- `~/board` and `~/board-keys`: the private board of that trial, and the public halves of its throwaway keys.
+  Move `~/board` away before a new board is made there. The forwarders of these keys were started by hand, so
+  they are gone after a restart.
+- `~/freechan-programs`: programs with the old keys. Useless now, but the recipe starts the programs in this
+  folder: build them again with `tools/build.sh tools` first.
 - `~/freechan-ssh-work`: scratch work of the session on keys. `board.sh` makes a fresh test board in `net`,
   `actions.sh` tries every action of the admin on it, `merge.sh` runs Freenet's merge check, and
   `review-a/mut.py` removes 80 safety checks one at a time. The user can delete the folder after the launch.
@@ -188,6 +195,8 @@ review found six faults; all are fixed.
 - `UNWANTED` in `client/src/name.rs` lists rude words that names must not contain. The user has
   approved it. After the trial starts, any change renames members.
 - The key stays only in the memory of the tab. A test checks that it is in nothing that is sent.
+- For later: "Copy link" on a post gives an address with `?__sandbox=1`, that of Freenet's frame. It works in a
+  browser and in `freechan-admin` (tested), but is ugly to share.
 - For later: when a dialog closes, the keyboard starts again at the top of the page. A key
   copied from an email with `> ` before each line is refused with a misleading reason.
 - Learned: Dioxus needs its feature `mounted` for `onmounted`, and is silent without it. A file
@@ -350,6 +359,8 @@ Before the launch:
       follow the launch.
     - It should sign only posts and votes, only for our webUI, whose address Freenet tells it, and ask the
       member before every export. A false webUI could still ask for signatures.
+    - Today each tab has a login of its own (tested). With a delegate, all tabs may share one. Decide how two
+      members in one browser work.
     - It must be our own: the one for Ghost Keys is made for their certificates. A changed delegate is a new
       one, and the keys must be carried across. The Ghost Key project has a list of its old ones for this.
 16. **Faster posting.** On the old webUI, a thread with an image took 7 s on a fast
@@ -374,6 +385,9 @@ After the launch:
 19. **Selling keys for Monero.** The user's plan since 27 December: no website, but a bot in a public
     room on River, on their own Raspberry Pi, with a Monero wallet that can only view. See
     `docs/keys.md`, "How people get in". The user watches the room and bans false bots by hand.
+    The user's idea for the command: `/skellykey <public key>`, answered with the certificate. The bot should
+    first tell newcomers to come under a fresh name: whoever reads the room can tie that name to all their
+    posts. Or it takes requests in private, if River can do that.
     An older plan: the user's shop, a program of its own, checks a payment
     and hands out a key made in advance. It records which key went to which payment.
     Another idea of the user, in the style of
@@ -391,6 +405,16 @@ After the launch:
 If time runs out, 15, 16 and 17 can follow the launch, but only once 10 works.
 
 ## Decided by the user
+
+In the trial with split-ssh, 27 December:
+
+- The launch gets new keys, not those of the trial. With the same page key the webUI would have the same address,
+  and with the same admin key, posts of the trial would also be genuine on the real board.
+- Friends make their own keys and send the public half. `members` is only for those who cannot.
+- The three keys stay separate. Deriving two from the admin key was looked at again and dropped: it needs a
+  program of our own that reads the secret, and would let a thief of the admin key replace the webUI.
+- The long addresses of posts stay as they are.
+- Commands for the user have full paths, and do not change `PATH`.
 
 In the session on keys, 27 December:
 
