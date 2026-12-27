@@ -96,21 +96,24 @@ impl Member {
     }
 }
 
+/// Mail may break long lines, and add spaces, empty lines, and `>` before each line.
+fn unfold(text: &str) -> String {
+    let added = |c: char| c.is_whitespace() || c == '>';
+    text.replace(added, "")
+}
+
 fn read_secret(text: &str) -> Result<SigningKey, String> {
-    // Mail and editors may add spaces and empty lines.
-    let text: String = text.split_whitespace().collect();
-    let read = B64
-        .decode(text)
-        .ok()
-        .map(|bytes| PrivateKey::from_bytes(&bytes));
-    let Some(Ok(key)) = read else {
-        return Err("The secret part of this SkeletonKey is damaged.".into());
-    };
+    const DAMAGED: &str = "The secret part of this SkeletonKey is damaged.";
+    const OTHER: &str = "This is another kind of key. A SkeletonKey is an Ed25519 key.";
+    let bytes = B64.decode(unfold(text)).map_err(|_| DAMAGED)?;
+    let ours = bytes.windows(11).any(|part| part == b"ssh-ed25519");
+    let key = PrivateKey::from_bytes(&bytes);
+    let key = key.map_err(|_| if ours { DAMAGED } else { OTHER })?;
     if key.is_encrypted() {
         return Err("This key has a passphrase. Make a copy of the file, and remove the passphrase from the copy with: ssh-keygen -p -f <copy>".into());
     }
     let pair = key.key_data().ed25519();
-    let pair = pair.ok_or("This is another kind of key. A SkeletonKey is an Ed25519 key.")?;
+    let pair = pair.ok_or(OTHER)?;
     Ok(SigningKey::from_bytes(&pair.private.to_bytes()))
 }
 
@@ -125,9 +128,9 @@ fn read_certificate(text: &str) -> Result<(Certificate, Id, Id), String> {
     let (_, after) = text.split_once(CERTIFICATE).ok_or(format!(
         "The certificate is missing. It belongs below the key, and starts with {CERTIFICATE}."
     ))?;
-    // Mail may break the long line. A comment can follow.
-    let certificate = after.chars().filter(|c| !c.is_whitespace());
-    let bytes = B64.decode(certificate.take(LENGTH).collect::<String>());
+    // A comment can follow.
+    let certificate: String = unfold(after).chars().take(LENGTH).collect();
+    let bytes = B64.decode(certificate);
     let read = bytes.ok().and_then(|bytes| Certificate::read(&bytes));
     read.ok_or("The certificate of this SkeletonKey is damaged, or not made for freechan.".into())
 }

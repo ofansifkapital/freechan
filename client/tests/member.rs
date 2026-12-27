@@ -36,6 +36,12 @@ fn an_exported_key_can_be_imported() {
     assert!(good(&text));
     let mailed = text.replace('\n', "  \r\n\r\n");
     assert!(good(&format!("Hello!\r\n\r\n{mailed}\r\nBye")));
+    assert!(good(
+        &text
+            .lines()
+            .map(|line| format!("> {line}\n"))
+            .collect::<String>()
+    ));
     // Some mail programs cut long lines.
     let (key, certificate) = text.split_at(text.len() - 300);
     assert!(good(&format!("{key}\n{certificate}")));
