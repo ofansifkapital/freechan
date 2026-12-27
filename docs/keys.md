@@ -83,10 +83,37 @@ A new member needs the issuer once:
 The admin can also make the whole SkeletonKey and hand it out. That is simpler, but then the admin has
 seen the secret.
 
+## Changing the issuer key
+
+The settings of a box name only the admin. Each post carries the member's certificate, and with it the
+admin's signed approval of the issuer who made it, about 100 bytes. So a new issuer key can start at any
+time, without new addresses.
+
+The admin uses a new one for each month, or each batch of members. If one is stolen, the admin bans it
+like a member: a box asks whether the author or their issuer is banned. **That removes everybody whom
+this key admitted**, honest members too, with their replies, because nobody can tell them from the
+thief's. They get a new certificate for the same key, and so keep their name.
+
+An SSH certificate cannot certify another one, so the approval is a text that the admin signs with
+`ssh-keygen -Y`, in a namespace of its own.
+
+## How people get in
+
+No blind signatures: a shop that takes Monero and keeps no names learns nothing that is worth hiding
+from it.
+
+- **At first, by hand**, for example in a chat room on River: someone sends a public key, and gets a
+  certificate back. Neither is secret. But a member's name is worked out from the public key, so whoever
+  reads the room can link the two.
+- **After the launch, an idea:** a bot in that room does the same for a payment in Monero. It holds an
+  issuer key and a view key, never the admin key or one that can spend. Members must be able to tell it
+  from a false bot that posts its own address.
+- **SkeletonKeys made in advance**, for a shop to hand out, also work. But their secrets have been on
+  other computers, so they must never be used to log in anywhere.
+
+Members should use a key for freechan alone in any case. Some sites show the public SSH keys of their
+users, and that would tell who a member is.
+
 ## Open
 
-- Replacing a stolen issuer key without moving the board. Today its certificate is in the settings of
-  every box, and so in every address. An SSH certificate cannot certify another one, so the admin's word
-  for the issuer must be a signed text.
-- Certificates signed by a program that is online, for a shop, without it learning who gets which.
 - Not tried: a real split-ssh, checking any of this in a contract, and how much it adds to the webUI.
