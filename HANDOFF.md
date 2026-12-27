@@ -286,6 +286,21 @@ Before the trial, except 7's ideas:
 
 Before the launch:
 
+- **The keys, designed anew** (decided on 27 December; no number yet, and it must come before the
+  launch, because it changes every address). Nothing inherited is fixed, not the formats either. What
+  the user wants:
+  - Standard forms for keys, certificates and signatures, and existing tools that every Linux has, so
+    that we need not maintain a signing program of our own (`freechan-keys`). Their first thought is
+    OpenSSH; GPG with subkeys and split-gpg was their first wish, in the old repository.
+  - Admin, issuer and page keys stay three separate keys, offline.
+  - The person who signs must be able to read what they sign.
+  - Start with a fresh agent that proposes a design from these needs, without seeing ours.
+
+  Known so far: `openssl pkeyutl -sign -rawin` makes the same signature as our program (tested on an
+  issuer certificate). Our keys are plain Ed25519 from `ed25519-dalek`, and none is derived from
+  another. The issuer cannot be replaced, because its certificate is in the settings of every box. Not
+  looked into: checking the signatures and certificates of OpenSSH in a contract, and their size,
+  since every post carries a certificate.
 10. **Moving a board to new contracts** without losing posts (card t_6fa5db9d), as River
     does it. Must be tested before the launch. Read in the source, not tested:
     - `freenet-migrate` has the list of old rules, the search of old addresses, and the
