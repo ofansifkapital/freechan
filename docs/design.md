@@ -283,10 +283,10 @@ River. `client/src/moved.rs` does it for every client:
   old box comes along too, whenever that is.
 - No key is needed for this, because the new contract checks every signature. A post that the new rules
   refuse is left out and does not hold up the others.
-- The bans of the front page go along. Nothing is sent before they are known, or the posts of somebody who was
+- The bans of the front page go along. Nothing is sent before the new front page is there and has them, or the posts of somebody who was
   banned after the move would come back.
 - A thread that nobody opens stays in its old box. `freechan-annals` follows the old boxes too, so it is not lost.
-  A profile moves when its member logs in or writes.
+  A profile moves when its member logs in.
 - A program that needs one box, such as when a post is sent, looks at the older ones only when the new one
   is not there. Before a ban, `freechan-admin` reads them all, to show what the ban deletes.
 - Links stay the same: they name the thread and the post, not a box.

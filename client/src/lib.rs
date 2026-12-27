@@ -20,7 +20,7 @@ pub use file::{
 };
 pub use list::{ago, day, known, listing, posts, Author, Line, List, Listing, Month, Row};
 pub use member::{certificate_text, Member};
-pub use moved::{carry, deliver, gather, open, Gathered, Place, ProfileBox, ThreadBox};
+pub use moved::{bans, carry, deliver, gather, open, Gathered, Place, ProfileBox, ThreadBox};
 pub use name::name;
 pub use node::{read, Node};
 pub use route::{from_hex, hex, short, Route};

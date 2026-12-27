@@ -23,6 +23,11 @@ pub trait Place {
 
     fn address(&self, board: &Board) -> ContractKey;
     fn settings(&self, board: &Board) -> Settings<Self>;
+
+    /// Anyone can make an empty box, also in the place of one that was not carried yet.
+    fn has_begun(&self, _held: &Self::Held) -> bool {
+        true
+    }
 }
 
 impl Place for List {
@@ -35,6 +40,10 @@ impl Place for List {
 
     fn settings(&self, board: &Board) -> Settings<Self> {
         board.index_params(self.page())
+    }
+
+    fn has_begun(&self, held: &IndexState) -> bool {
+        *self != List::Front || held.tags.is_some()
     }
 }
 
@@ -52,6 +61,10 @@ impl Place for ThreadBox {
 
     fn settings(&self, board: &Board) -> Settings<Self> {
         board.thread_params(self.0)
+    }
+
+    fn has_begun(&self, held: &ThreadShardState) -> bool {
+        held.op.is_some()
     }
 }
 
@@ -105,13 +118,10 @@ pub async fn open<P: Place>(
     code: &impl AsyncFn(&'static str) -> Result<Vec<u8>, String>,
     place: &P,
 ) -> Result<Option<P::Held>, String> {
-    let old = match newest(node, board, place).await? {
-        Some((old, true)) => old,
-        found => return Ok(found.map(|(held, _)| held)),
-    };
-    let front = newest(node, board, &List::Front).await?;
-    let bans = front.map(|(front, _)| front.moderation).unwrap_or_default();
-    let new = P::Held::default();
+    let (new, old) = newest(node, board, place).await?;
+    let Some(old) = old else { return Ok(new) };
+    let bans = bans(node, board).await?;
+    let new = new.unwrap_or_default();
     let (whole, missing) = carry(&place.settings(board), &new, [&old], &bans);
     if let Some(missing) = missing {
         deliver(node, board, code, place, &missing).await?;
@@ -119,21 +129,33 @@ pub async fn open<P: Place>(
     Ok(Some(whole))
 }
 
-/// Says whether it comes from an older box.
+/// What the new box holds, and if that is nothing of use, its newest predecessor.
 async fn newest<P: Place>(
     node: &mut Node,
     board: &Board,
     place: &P,
-) -> Result<Option<(P::Held, bool)>, String> {
-    if let Some(held) = node.read(place.address(board).id()).await? {
-        return Ok(Some((held, false)));
+) -> Result<(Option<P::Held>, Option<P::Held>), String> {
+    let new: Option<P::Held> = node.read(place.address(board).id()).await?;
+    if new.as_ref().is_some_and(|new| place.has_begun(new)) {
+        return Ok((new, None));
     }
     for older in addresses(board, place).into_iter().skip(1) {
-        if let Some(held) = node.read(&older).await? {
-            return Ok(Some((held, true)));
+        let old = node.read(&older).await?;
+        if old.is_some() {
+            return Ok((new, old));
         }
     }
-    Ok(None)
+    Ok((new, None))
+}
+
+/// Those of the front page, which must go along with whatever is carried.
+pub async fn bans(node: &mut Node, board: &Board) -> Result<Moderation, String> {
+    let (new, old) = newest(node, board, &List::Front).await?;
+    let mut bans = Moderation::default();
+    for front in new.into_iter().chain(old) {
+        bans.add(front.moderation);
+    }
+    Ok(bans)
 }
 
 /// Where a box is, and then where it was before each move. A move need not change every contract.
@@ -157,27 +179,38 @@ pub fn carry<'a, C: Contents + 'a>(
     older: impl IntoIterator<Item = &'a C>,
     bans: &Moderation,
 ) -> (C, Option<C>) {
-    let mut all = new.clone();
-    let mut any = false;
-    for old in older {
-        any = true;
-        all.add(old.clone());
+    let mut old: Option<C> = None;
+    for one in older {
+        old.get_or_insert_default().add(one.clone());
     }
-    if !any {
-        return (all, None);
-    }
+    let Some(mut old) = old else {
+        return (new.clone(), None);
+    };
     for ban in bans.bans.values() {
         let ban = DeltaPayload::Ban(ban.clone());
-        all.add(C::from_change(ban).expect("every box takes bans"));
+        old.add(C::from_change(ban).expect("every box takes bans"));
     }
-    all.settle(settings);
-    // The new rules may refuse what the older ones took. That must not keep the rest out.
-    let mut whole = new.clone();
-    whole.add(allowed(without(all, new), settings));
-    whole.settle(settings);
-    let missing = without(whole.clone(), new);
-    let missing = (missing != C::default()).then_some(missing);
-    (whole, missing)
+    loop {
+        let mut all = new.clone();
+        all.add(old.clone());
+        all.settle(settings);
+        let more = without(all, new);
+        // The new rules may refuse what the older ones took. That must not keep the rest out, nor
+        // take its place.
+        let good = allowed(more.clone(), settings);
+        let refused = without(more, &good);
+        let rest = without(old.clone(), &refused);
+        if rest != old {
+            old = rest;
+            continue;
+        }
+        let mut whole = new.clone();
+        whole.add(good);
+        whole.settle(settings);
+        let missing = without(whole.clone(), new);
+        let missing = (missing != C::default()).then_some(missing);
+        return (whole, missing);
+    }
 }
 
 fn without<C: Contents>(mut all: C, known: &C) -> C {

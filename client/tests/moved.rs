@@ -97,6 +97,32 @@ fn what_the_new_rules_refuse_does_not_keep_the_rest_out() {
 }
 
 #[test]
+fn what_the_new_rules_refuse_does_not_take_the_place_of_the_rest() {
+    let cheat = cheats().remove(0).1;
+    let page = |first: u8, count: u8, from: i64, cheat: Option<&Member>| {
+        let mut page = IndexState::default();
+        for (by, i) in (first..first + count).flat_map(|by| (0..200).map(move |i| (by, i))) {
+            let mut by = member(by);
+            if let Some(cheat) = cheat {
+                by = Member {
+                    key: by.key,
+                    ..cheat.clone()
+                };
+            }
+            let note = first_post(&by, "text", from + i, &["books"]).note();
+            page.notes.insert(note.post_id(), note);
+        }
+        page
+    };
+    let new = page(1, 7, 5000, None);
+    let mut old = page(20, 5, 1000, None);
+    old.add(page(40, 5, 9000, Some(&cheat)));
+    let settings = List::Front.settings(&board());
+    let (whole, _) = carry(&settings, &new, [&old], &NONE);
+    assert_eq!(whole.notes.len(), 2000);
+}
+
+#[test]
 fn the_front_page_moves_with_its_tags_and_the_newest_list_counts() {
     let notes = [first().note(), answer(2, "answer").note()];
     let old = IndexState {

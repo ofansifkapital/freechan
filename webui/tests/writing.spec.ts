@@ -29,7 +29,8 @@ async function elsewhere(page: Page) {
 test("only members see the form, and nobody in a closed thread", async ({ app }) => {
   await expect(app.locator("article").first()).toBeVisible();
   await expect(app.getByRole("link", { name: "+ new thread" })).toHaveCount(0);
-  await open(app, 5);
+  await app.getByRole("link", { name: "What did you repair this winter?" }).first().click();
+  await expect(app.locator("article.post").first()).toBeVisible();
   await expect(app.locator(".compose")).toHaveCount(0);
   await login(app);
   await expect(app.locator(".compose")).toBeVisible();

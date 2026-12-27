@@ -123,10 +123,13 @@ async fn read_until_lost(
     if let Some(own) = &own {
         node.follow(own).await?;
     }
-    let mut want = Some(Want::Again);
+    let mut want = route.clone().map(Want::Page);
     loop {
         if let Some(Want::Page(page)) = &want {
             *route = Some(page.clone());
+        }
+        if matches!(want, Some(Want::Again)) && !pages.knows_bans() {
+            pages.ask_list(&mut node, List::Front, false).await?;
         }
         match want.take() {
             Some(Want::Page(_) | Want::Again) => pages.visit(&mut node, route.as_ref()).await?,
@@ -270,7 +273,11 @@ impl Pages<'_> {
             if *list == List::Front {
                 self.bans = index.moderation.clone();
             }
-            if self.knows_bans() {
+            let ready = match list {
+                List::Front => self.lists[list].is_complete(),
+                _ => self.knows_bans(),
+            };
+            if ready {
                 let boxes = self.lists.get_mut(list).expect("it was just there");
                 carry(self.board, boxes, index, missing, &self.again);
             }
@@ -295,11 +302,12 @@ impl Pages<'_> {
         }
     }
 
-    /// Without them, the posts of someone who was banned since a move could come back.
+    /// Without them, the posts of someone who was banned since a move could come back. If the new front
+    /// page was not found, it is carried first and read again: others may have it.
     fn knows_bans(&self) -> bool {
         self.lists
             .get(&List::Front)
-            .is_some_and(Gathered::is_complete)
+            .is_some_and(|front| front.is_there() && front.is_complete())
     }
 }
 
@@ -329,8 +337,10 @@ fn carry<P: Place + Clone + 'static>(
 ) {
     let Some(missing) = missing else { return };
     let again = (!boxes.is_there()).then(|| again.clone());
-    let new = boxes.addresses().next().expect("a page has a box");
-    boxes.answer(&new, Some(whole));
+    if again.is_none() {
+        let new = boxes.addresses().next().expect("a page has a box");
+        boxes.answer(&new, Some(whole));
+    }
     let (board, place) = (board.clone(), boxes.place.clone());
     wasm_bindgen_futures::spawn_local(async move {
         let sent = async {

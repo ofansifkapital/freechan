@@ -109,8 +109,11 @@ impl Annals {
             match b.kind {
                 Kind::File if all && !b.found => self.waiting.push_back(*address),
                 Kind::File => {}
-                _ if (all || !b.found) && !self.waiting.contains(address) => {
-                    self.waiting.push_front(*address)
+                _ if b.found && all => self.waiting.push_front(*address),
+                // After a move, the new boxes of many threads can be missing for long. In between,
+                // files must get their turn.
+                _ if !b.found && !self.waiting.contains(address) => {
+                    self.waiting.push_back(*address)
                 }
                 _ => {}
             }
@@ -425,7 +428,7 @@ mod tests {
     }
 
     #[test]
-    fn missing_files_do_not_hold_up_threads() {
+    fn missing_files_and_threads_do_not_hold_up_each_other() {
         let board = board();
         let mut annals = Annals::new(&board);
         let file = |n| ContractInstanceId::new([n; 32]);
@@ -441,6 +444,12 @@ mod tests {
         annals.ask_again(false);
         assert!(annals.waiting.contains(&thread));
         assert!(!annals.waiting.contains(&file(1)));
+        // And missing threads do not hold up files.
+        annals.waiting = [file(1)].into();
+        annals.ask_again(false);
+        let place = |of| annals.waiting.iter().position(|a| *a == of).unwrap();
+        assert!(place(file(1)) < place(thread));
+        annals.boxes.get_mut(&thread).unwrap().found = true;
         annals.ask_again(true);
         let place = annals.waiting.iter().position(|a| *a == thread);
         assert!(

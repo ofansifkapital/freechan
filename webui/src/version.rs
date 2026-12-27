@@ -86,7 +86,8 @@ pub fn Newer(shown: Shown) -> Element {
     let session = use_context::<Session>();
     let mut newer = use_signal(|| false);
     let mut left = use_signal(|| None::<u32>);
-    let mut later = use_signal(|| {
+    let mut later = use_signal(|| false);
+    let failed = use_hook(|| {
         let address = window().location().search().unwrap_or_default();
         address.contains(&format!("{REPLACED}={}", build()))
     });
@@ -112,7 +113,7 @@ pub fn Newer(shown: Shown) -> Element {
                 continue;
             }
             let hidden = window().document().is_some_and(|d| d.hidden());
-            let next = if is_busy(session, shown) || (*later.peek() && !hidden) {
+            let next = if failed || is_busy(session, shown) || (*later.peek() && !hidden) {
                 unseen = 0;
                 None
             } else if hidden {
