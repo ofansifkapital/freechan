@@ -23,12 +23,31 @@ key with a shop, without putting the others at risk. None is derived from anothe
 **No secret key is ever in a contract or in the webUI.** Everything in a box is public. A contract signs
 nothing. It only checks, and needs only public keys for that.
 
+Three signatures travel with a post, and each answers one question:
+
+```
+admin  -> issuer   "this issuer may admit members"     the approval
+issuer -> member   "this is a member, since this day"  the certificate
+member -> post     "I wrote this"
+```
+
+Each board has an admin key of its own. Its public half is what names the board.
+
 ## How the admin signs
 
-The secret keys stay on a computer without a network, in an `ssh-agent`. On Qubes, split-ssh passes the
-agent on, and Qubes asks before each use. It does not show what is being signed, so `freechan-admin`
-belongs on a computer that is used for nothing else. The admin accepts this risk. `freechan-keys` goes
-away.
+The secret keys stay on a computer without a network, each in an `ssh-agent` of its own. On Qubes,
+split-ssh passes them on, and Qubes asks before each use:
+
+```
+qubes.SshAgent +freechan_admin  <online qube> <vault> ask default_target=<vault>
+qubes.SshAgent +freechan_issuer <online qube> <vault> ask default_target=<vault>
+qubes.SshAgent +freechan_page   <online qube> <vault> ask default_target=<vault>
+```
+
+Qubes does not show what is being signed, so `freechan-admin` belongs on a computer that is used for
+nothing else. The admin accepts this risk. Three agents, and not one, so that a yes for a ban cannot be
+used to sign a webUI: one with the highest possible version could never be replaced. `freechan-admin`
+counts the versions of the webUI, and `freechan-keys` goes away.
 
 Members can do the same: a client in a terminal or in Emacs can sign posts through an agent, and never
 sees the secret key.
@@ -44,11 +63,22 @@ $ ssh-keygen -Y verify -f signers -I admin -n freechan-tags -s ban.sig < ban
 Couldn't verify signature: namespace does not match
 ```
 
-Such a signature has 178 bytes, but all except 64 are known already: the public key, the namespace and
+Such a signature has about 180 bytes, but all except 64 are known already: the public key, the namespace and
 fixed words. A box stores the 64, and rebuilds the rest to check it.
 
-What is signed stays ours: the author, date, title, tags and text of a post, in a fixed order. No
-standard says what a post is.
+The hash is always SHA-512. A signature that was made with another one is refused.
+
+What is signed stays ours, because no standard says what a post is. It starts with two keys:
+
+```
+board     the public key of the admin
+issuer    the public key of the issuer who admitted the author
+then      author, date, title, tags, text and so on, in a fixed order
+```
+
+Votes start in the same way. Without `board`, a post would also be genuine on any other board whose admin
+approves the same issuer. Without `issuer`, a thief with one stolen issuer key could put certificates of
+their own on the posts of everybody. A ban of that key would then remove those posts too.
 
 The page key is the exception. It signs bare bytes, because the contract that Freenet has for websites
 wants that. An agent can do this too.
@@ -59,15 +89,25 @@ A certificate says that a key belongs to a member, and since which day. The issu
 public key alone:
 
 ```
-$ ssh-keygen -U -s issuer.pub -I freechan -n member -O clear -V 20261227:forever member.pub
+$ ssh-keygen -U -s issuer.pub -I freechan -n member -O clear -V 20261227Z:forever member.pub
 ```
 
-`-U` takes the issuer's secret key from the agent. The result, `member-cert.pub`, is not secret, and
-travels with every post. OpenSSH then checks the whole chain by itself, knowing only the issuer's
-public key, and refuses a certificate from anybody else, or one that was changed.
+`-U` takes the issuer's secret key from the agent. The `Z` means UTC: without it, the certificate would
+show the time zone of the admin to everyone. The result, `member-cert.pub`, is not secret, and travels with
+every post.
 
-It has about 300 bytes, of which a post must carry 104: a random number (32), the day (8) and the
+These fields are always the same: Ed25519 keys, serial 0, the key ID `freechan`, the principal `member`, no
+options and no end. The day starts at midnight in UTC. A box refuses anything else, and a client checks it
+when a member logs in, so that nobody finds out only at their first post.
+
+A certificate has about 300 bytes, of which a post must carry 104: a random number (32), the day (8) and the
 signature (64). The rest is always the same, or known from the post.
+
+For the 64, 104 and so on to be true in a box, keys and signatures must be written as bytes. Today they are
+lists of numbers, which take twice the room (measured).
+
+To check a post with OpenSSH alone, knowing only the issuer, the signature must contain the certificate
+(`-Y sign -f member-cert.pub`). The 64 bytes are the same with it and without it.
 
 ## The SkeletonKey
 
@@ -85,17 +125,35 @@ seen the secret.
 
 ## Changing the issuer key
 
-The settings of a box name only the admin. Each post carries the member's certificate, and with it the
-admin's signed approval of the issuer who made it, about 100 bytes. So a new issuer key can start at any
-time, without new addresses.
+The settings of a box name only the admin. Each post carries the admin's approval of its issuer, with a
+day. So a new issuer can start at any time, without new addresses: one for the admin's own hand, and one
+for each bot.
 
-The admin uses a new one for each month, or each batch of members. If one is stolen, the admin bans it
-like a member: a box asks whether the author or their issuer is banned. **That removes everybody whom
-this key admitted**, honest members too, with their replies, because nobody can tell them from the
-thief's. They get a new certificate for the same key, and so keep their name.
+If an issuer key is stolen, the admin bans it like a member. A box asks whether the author or their issuer
+is banned. The ban has one more field, the members to keep:
+
+```
+ban     the stolen issuer key
+keep    the public keys that this issuer really admitted
+```
+
+The thief's members are out, and the others stay, with all their posts. This works only if the admin has a
+list of the public keys that were certified, in a place where the thief cannot change it. `freechan-admin`
+writes that list for the keys that the admin certifies. For a bot, copy its list now and then. The list
+costs each box 32 bytes for each member, but only once such a ban exists.
+
+A thief can write any day into a certificate. So a client shows the later one of the certificate and the
+approval as "member since".
 
 An SSH certificate cannot certify another one, so the approval is a text that the admin signs with
 `ssh-keygen -Y`, in a namespace of its own.
+
+## Bans must travel
+
+Boxes know nothing of each other. A box that is made after a ban has never heard of it. So a client takes
+the bans from the front page along: to a box that lacks them, and into each box that it makes. This matters
+more with issuers, because a stolen key can make members without end, and they could fill a thread and push
+out the replies of others for good.
 
 ## How people get in
 
@@ -117,3 +175,6 @@ users, and that would tell who a member is.
 ## Open
 
 - Not tried: a real split-ssh, checking any of this in a contract, and how much it adds to the webUI.
+- Checking takes longer when every author is new: 4,000 notes with as many certificates took twice as long
+  as with a few (measured in Node). Remember every certificate that was checked, not one for each member.
+  Votes have no limit yet, which is worse. Settle that with voting, before the launch.
