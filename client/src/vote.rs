@@ -90,8 +90,8 @@ struct Judged {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Tally {
     judged: Vec<Judged>,
-    /// How many of these are on the last ballot that went out, and its signature.
-    sent: Option<(usize, Sig)>,
+    /// The ballots that went out and may still arrive: how many of these are on each, and its signature.
+    sent: Vec<(usize, Sig)>,
     /// What the member thought of a post before a vote that may or may not be in its thread.
     unsure: HashMap<Id, Option<bool>>,
 }
@@ -207,11 +207,10 @@ pub async fn judge(
         // Others may have made the new box before anyone carried the older ones.
         last = mine(read_whole(node, board, &code, &ReputationBox, &bans).await?);
     }
-    if let (Some((count, sent)), Some(last)) = (tally.sent, &last) {
-        if last.signature == sent {
-            tally.judged.drain(..count);
-            tally.sent = None;
-        }
+    let arrived = |(_, sent): &&(usize, Sig)| last.as_ref().is_some_and(|b| b.signature == *sent);
+    if let Some((count, _)) = tally.sent.iter().find(arrived).copied() {
+        tally.judged.drain(..count);
+        tally.sent.clear();
     }
     if tally.judged.is_empty() {
         return Ok(());
@@ -220,7 +219,7 @@ pub async fn judge(
     let mut lines = last.map(|last| last.lines).unwrap_or_default();
     change_opinions(&mut lines, &tally.judged);
     let ballot = by.sign_ballot(None, lines, ts).await?;
-    tally.sent = Some((tally.judged.len(), ballot.signature));
+    tally.sent.push((tally.judged.len(), ballot.signature));
     let new = ReputationState {
         ballots: [(ballot.voter, ballot.clone())].into(),
         moderation: bans,
@@ -238,7 +237,7 @@ pub async fn judge(
         _ => return Err("another ballot is there".into()),
     };
     // Trying again would change nothing.
-    tally.sent = None;
+    tally.sent.clear();
     tally.judged.clear();
     why.map_or(Ok(()), |why| Err(why.into()))
 }

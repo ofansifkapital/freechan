@@ -350,6 +350,41 @@ async fn a_vote_counts_once_when_a_signature_fails_before_the_ballot_arrives() {
 }
 
 #[tokio::test]
+async fn a_vote_counts_once_when_two_ballots_were_slow() {
+    let (server, _store) = node().await;
+    let [one, two, answer] = posts(&server, &new_board(), "2").await;
+    let mut by = Voter::new(&server, member(3)).await;
+    by.vote(&two, Some(true)).await.unwrap();
+    let good = replace(&mut by.node, bad_line(&server, true, 1, LeftOut).await);
+    by.vote(&one, Some(true)).await.unwrap_err();
+    by.node = bad_line(&server, true, 0, LeftOut).await;
+    let signer = member(3);
+    let (node, board, tally) = (&mut by.node, &by.board, &mut by.tally);
+    judge(node, board, code2, &signer, tally, 1_798_000_105)
+        .await
+        .unwrap_err();
+    by.node = good;
+    let late = member(3).ballot(None, [(member(1).id(), (2, 0))].into(), 1_798_000_100_000);
+    let late = ReputationState {
+        ballots: [(late.voter, late)].into(),
+        ..Default::default()
+    };
+    let (node, board, tally) = (&mut by.node, &by.board, &mut by.tally);
+    deliver(node, board, &code2, &ReputationBox, &late)
+        .await
+        .unwrap();
+    judge(node, board, code2, &signer, tally, 1_798_000_110)
+        .await
+        .unwrap();
+    assert_eq!(by.opinions().await, [(member(1).id(), (2, 0))]);
+    // It must not take the next vote for one that is there already.
+    by.vote(&answer, Some(true)).await.unwrap();
+    let mut both = [(member(1).id(), (2, 0)), (member(2).id(), (1, 0))];
+    both.sort();
+    assert_eq!(by.opinions().await, both);
+}
+
+#[tokio::test]
 async fn a_vote_that_the_thread_took_without_an_answer_counts_after_the_next_click() {
     let (server, _store) = node().await;
     let [one, ..] = posts(&server, &new_board(), "2").await;
