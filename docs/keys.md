@@ -158,7 +158,8 @@ does nothing else: it keeps no settings and no unsent posts. No contract and no 
   of its reach, and takes silence for a no after 60 s. Signing a post or a vote never asks.
 - **It signs only in the form of `ssh-keygen -Y`, and only in a namespace of freechan.** So a signature from it opens no SSH server,
   and is worth nothing for git.
-- **It never replaces the key of another member.** That one has to log out first, and is then asked about a copy.
+- **It never replaces the key of another member.** That one has to log out first, and is then asked about a copy. "Export ID" and
+  "Log out" also say which member they mean, because another tab may have logged in somebody else.
 - "Log out" first says that the key will be gone, because a member without a copy can never write under that name again.
 
 It protects a member from other pages in Freenet, and partly from a false webUI, published with a stolen page key: that could

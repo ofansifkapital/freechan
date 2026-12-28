@@ -37,6 +37,8 @@ pub struct Session {
 struct Writing {
     draft: Draft,
     file: Option<Picked>,
+    /// A link to a file, which is not added yet.
+    pasted: String,
     /// It may be in its thread already, so to try again, the same post must go out.
     signed: Option<PostV2>,
     /// What is going on, while nothing can be changed.
@@ -164,6 +166,12 @@ impl Session {
         self.writings.write().clear();
     }
 
+    /// Whether a member is logged in, or was until another tab logged out, and left something unsent.
+    pub fn is_writing(self) -> bool {
+        let empty = Writing::default();
+        self.member.read().is_some() || self.writings.read().values().any(|w| *w != empty)
+    }
+
     /// Whether something is on its way.
     pub fn busy(self) -> bool {
         self.votes.busy() || self.writings.read().values().any(|w| w.busy.is_some())
@@ -203,11 +211,11 @@ pub fn Compose(board: Board, #[props(default)] thread: Option<Id>) -> Element {
     let shown = use_context::<Shown>();
     let session = use_context::<Session>();
     let mut nickname = session.nickname;
-    let mut pasted = use_signal(String::new);
     let writing = session.writings.read().get(&thread).cloned();
     let Writing {
         draft,
         file,
+        pasted,
         busy,
         wrong,
         signed,
@@ -216,8 +224,10 @@ pub fn Compose(board: Board, #[props(default)] thread: Option<Id>) -> Element {
         return rsx! { Note { text: "Import your ID to write." } };
     }
     let waits = busy.is_some() || signed.is_some();
+    let link = pasted.clone();
     let check = move |_| {
-        let link = pasted.take();
+        let link = link.clone();
+        session.change(thread, |w| w.pasted.clear());
         pick(session, thread, async move { linked(&link).await });
     };
     rsx! {
@@ -311,9 +321,9 @@ pub fn Compose(board: Board, #[props(default)] thread: Option<Id>) -> Element {
                         autocomplete: "off",
                         disabled: waits,
                         value: "{pasted}",
-                        oninput: move |event| pasted.set(event.value()),
+                        oninput: move |event| session.change(thread, |w| w.pasted = event.value()),
                     }
-                    button { disabled: waits || pasted.read().is_empty(), onclick: check, "Add" }
+                    button { disabled: waits || pasted.is_empty(), onclick: check, "Add" }
                 }
             }
             if let Some(wrong) = wrong {

@@ -114,6 +114,25 @@ test("a member cannot push out another one, who may have no copy", async ({ page
   await expect(inside(tab).locator(".login .author")).toHaveText(mine!);
 });
 
+test("a window about one member does nothing to another one", async ({ page, app }) => {
+  await login(app);
+  const mine = await app.locator(".login .author").textContent();
+  await button(app, "Log out").click();
+  const tab = await page.context().newPage();
+  await tab.goto(page.url());
+  const other = inside(tab);
+  await logout(other);
+  await login(other, second);
+  const theirs = await other.locator(".login .author").textContent();
+  expect(theirs).not.toBe(mine);
+  await back(page);
+  await expect(app.locator(".login .author")).toHaveText(theirs!);
+  await button(app, "I have a copy, log out").click();
+  await expect(app.getByRole("alert")).toContainText("Somebody else is logged in now");
+  await tab.reload();
+  await expect(other.locator(".login .author")).toHaveText(theirs!);
+});
+
 test("what is written comes back when a member was logged out in another tab, but not for somebody else", async ({ page, app }) => {
   await login(app);
   await start(app, "A long text");
@@ -130,10 +149,12 @@ test("what is written comes back when a member was logged out in another tab, bu
   await expect(field(app, "Title")).toHaveValue("A long text");
   await expect(field(app, "Text")).toHaveValue("The first post.");
   await back(tab);
+  await field(app, "Link to a file").fill("freenet:something");
   await elsewhere();
   await login(app, second);
   await expect(app.locator(".compose")).toBeVisible();
   await expect(field(app, "Text")).toHaveValue("");
+  await expect(field(app, "Link to a file")).toHaveValue("");
 });
 
 test("while a key is on its way, nothing pretends to stop it", async ({ page, app }) => {

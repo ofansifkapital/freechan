@@ -1,7 +1,7 @@
 //! Staying logged in: `freechan-delegate` keeps the SkeletonKey in the member's own node, and signs.
 
 use crate::{Board, Member, Node, Pass, Signer};
-use freechan_common::{v2::pack, Sig};
+use freechan_common::{v2::pack, Id, Sig};
 use freechan_delegate::{Ask, Say, SkeletonKey};
 use freenet_stdlib::prelude::*;
 
@@ -31,7 +31,7 @@ impl Keeper {
         let Some(said) = node.tell_delegate(&self.delegate, pack(&ask)).await? else {
             // Nobody has logged in on this node.
             return match ask {
-                Ask::Who | Ask::Forget => Ok(Say::Member(None)),
+                Ask::Who | Ask::Forget(_) => Ok(Say::Member(None)),
                 _ => Err("You are logged out.".into()),
             };
         };
@@ -63,15 +63,15 @@ impl Keeper {
     }
 
     /// The whole key. Freenet asks the member first, and waits for 60 s.
-    pub async fn export(&self, board: &Board) -> Result<Member, String> {
-        match self.ask(Ask::Export).await? {
+    pub async fn export(&self, member: Id, board: &Board) -> Result<Member, String> {
+        match self.ask(Ask::Export(member)).await? {
             Say::Key(key) => Member::new(&key.secret, Pass::read(&key.certificate, board)?),
             _ => Err(ODD.into()),
         }
     }
 
-    pub async fn forget(&self) -> Result<(), String> {
-        self.ask(Ask::Forget).await.map(drop)
+    pub async fn forget(&self, member: Id) -> Result<(), String> {
+        self.ask(Ask::Forget(member)).await.map(drop)
     }
 }
 

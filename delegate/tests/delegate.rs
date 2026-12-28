@@ -48,8 +48,8 @@ fn it_does_nothing_for_another_page() {
         Ask::Keep(skeletonkey(8)),
         Ask::Who,
         sign(member(7), NAMESPACE),
-        Ask::Export,
-        Ask::Forget,
+        Ask::Export(member(7)),
+        Ask::Forget(member(7)),
     ];
     for ask in all {
         assert!(is_refused(decide(false, Some(skeletonkey(7)), ask.clone())));
@@ -98,6 +98,17 @@ fn it_never_replaces_the_key_of_another_member() {
 }
 
 #[test]
+fn it_shows_and_removes_only_the_key_that_the_page_means() {
+    let ask = |held, ask| decide(true, held, ask);
+    for about in [Ask::Export, Ask::Forget] {
+        assert!(is_refused(ask(Some(skeletonkey(7)), about(member(8)))));
+        assert!(!is_refused(ask(Some(skeletonkey(7)), about(member(7)))));
+    }
+    // It is gone already.
+    assert!(ask(None, Ask::Forget(member(7))) == Act::Forget);
+}
+
+#[test]
 fn it_signs_only_for_the_member_that_the_page_means_and_only_for_freechan() {
     let held = || Some(skeletonkey(7));
     assert!(is_refused(decide(true, held(), sign(member(8), NAMESPACE))));
@@ -108,8 +119,8 @@ fn it_signs_only_for_the_member_that_the_page_means_and_only_for_freechan() {
 #[test]
 fn it_gives_the_key_away_only_after_a_yes_to_its_question() {
     let held = || Some(skeletonkey(7));
-    assert!(decide(true, held(), Ask::Export) == Act::AskMember);
-    assert!(is_refused(decide(true, None, Ask::Export)));
+    assert!(decide(true, held(), Ask::Export(member(7))) == Act::AskMember);
+    assert!(is_refused(decide(true, None, Ask::Export(member(7)))));
     let yes = b"Show my key";
     assert!(answered(true, true, held(), yes) == Say::Key(skeletonkey(7)));
     for (ours, asked, held, answer) in [

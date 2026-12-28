@@ -8,7 +8,7 @@ use freechan_common::{ssh::envelope, v2::pack, Id, Sig};
 use freenet_stdlib::prelude::*;
 use serde::{Deserialize, Serialize};
 
-/// What the webUI asks for.
+/// What the webUI asks for, and about which member. Another tab may have logged in somebody else.
 #[derive(Serialize, Deserialize, Clone, PartialEq)]
 pub enum Ask {
     Keep(SkeletonKey),
@@ -16,13 +16,12 @@ pub enum Ask {
     Who,
     /// The delegate builds the envelope itself, so that it signs only what is for freechan.
     Sign {
-        /// Another tab may have logged in somebody else.
         member: Id,
         namespace: String,
         message: Vec<u8>,
     },
-    Export,
-    Forget,
+    Export(Id),
+    Forget(Id),
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq)]
@@ -42,6 +41,13 @@ pub struct SkeletonKey {
     pub secret: Id,
     /// As OpenSSH writes it. The delegate does not read it.
     pub certificate: Vec<u8>,
+}
+
+impl SkeletonKey {
+    fn is_of(&self, member: &Id) -> bool {
+        let key = SigningKey::from_bytes(&self.secret);
+        key.verifying_key().to_bytes() == member[..]
+    }
 }
 
 const NAME: &[u8] = b"skeletonkey";
@@ -78,22 +84,23 @@ pub fn decide(ours: bool, held: Option<SkeletonKey>, ask: Ask) -> Act {
             refuse("Another member is logged in. Log out first.")
         }
         (Ask::Keep(key), _) => Act::Keep(key),
-        (Ask::Forget, _) => Act::Forget,
+        (Ask::Sign { member, .. } | Ask::Export(member) | Ask::Forget(member), Some(held))
+            if !held.is_of(&member) =>
+        {
+            refuse("Somebody else is logged in now.")
+        }
+        (Ask::Forget(_), _) => Act::Forget,
         (Ask::Who, held) => Act::Say(Say::Member(held.map(|key| key.certificate))),
         (_, None) => refuse("You are logged out."),
-        (Ask::Export, _) => Act::AskMember,
+        (Ask::Export(_), _) => Act::AskMember,
         (
             Ask::Sign {
-                member,
-                namespace,
-                message,
+                namespace, message, ..
             },
             Some(key),
         ) => {
             let key = SigningKey::from_bytes(&key.secret);
-            if key.verifying_key().to_bytes() != member[..] {
-                refuse("Somebody else is logged in now.")
-            } else if !namespace.starts_with(NAMESPACES) {
+            if !namespace.starts_with(NAMESPACES) {
                 refuse("This is not something that freechan signs.")
             } else {
                 let signature = key.sign(&envelope(&namespace, &message));

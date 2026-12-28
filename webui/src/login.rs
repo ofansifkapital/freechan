@@ -6,7 +6,7 @@ use crate::{
     window,
 };
 use dioxus::{core::spawn_forever, prelude::*, web::WebEventExt};
-use freechan_client::{Author, Board, Member, Signer};
+use freechan_client::{Author, Board, Id, Member, Signer};
 use std::future::Future;
 use wasm_bindgen::JsCast;
 
@@ -56,7 +56,16 @@ pub fn Login(board: Board) -> Element {
     }
 }
 
-/// Runs to its end also when Escape closes the window, so that the page then shows how it ended.
+/// The member that a window is about, also when another tab logs in somebody else meanwhile.
+fn use_member() -> Result<Id, &'static str> {
+    let session = use_context::<Session>();
+    use_hook(|| {
+        let member = session.member.peek().as_ref().map(|pass| pass.member);
+        member.ok_or("You are logged out.")
+    })
+}
+
+/// Runs to its end also when Escape closes the window, so that the page then shows a login that worked.
 fn finish(
     mut waits: Signal<bool>,
     mut wrong: Signal<Option<String>>,
@@ -82,9 +91,10 @@ fn LogOut(done: EventHandler<()>) -> Element {
     let session = use_context::<Session>();
     let waits = use_signal(|| false);
     let wrong = use_signal(|| None::<String>);
+    let member = use_member();
     let log_out = move |_| {
         finish(waits, wrong, done, async move {
-            keeper().await?.forget().await?;
+            keeper().await?.forget(member?).await?;
             session.forget();
             Ok(())
         })
@@ -157,9 +167,10 @@ fn Import(board: Board, done: EventHandler<()>) -> Element {
 /// Freenet asks the member before it gives the key.
 #[component]
 fn Export(board: Board, done: EventHandler<()>) -> Element {
+    let member = use_member();
     let key = use_resource(move || {
         let board = board.clone();
-        async move { Ok::<_, String>(keeper().await?.export(&board).await?.export()) }
+        async move { Ok::<_, String>(keeper().await?.export(member?, &board).await?.export()) }
     });
     rsx! {
         h2 { "Export ID" }

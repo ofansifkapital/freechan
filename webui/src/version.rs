@@ -78,7 +78,7 @@ const REPLACED: &str = "replaced";
 fn is_busy(session: Session, shown: Shown) -> bool {
     let document = window().document();
     let dialog = document.and_then(|d| d.query_selector("dialog").ok().flatten());
-    session.member.peek().is_some() || dialog.is_some() || *shown.lost.peek()
+    session.is_writing() || dialog.is_some() || *shown.lost.peek()
 }
 
 #[component]
@@ -139,7 +139,7 @@ pub fn Newer(shown: Shown) -> Element {
         section { class: "newer", "aria-label": "New version",
             if let Some(left) = left() {
                 "There is a new version. Loading it in {left} s ..."
-            } else if session.member.read().is_some() {
+            } else if session.is_writing() {
                 "There is a new version, please reload. What you are writing is lost then."
             } else {
                 "There is a new version, please reload."

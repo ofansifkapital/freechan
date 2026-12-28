@@ -1,7 +1,7 @@
 import type { FrameLocator, Page } from "@playwright/test";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { button, expect, folder, inside, login, logout, test, url } from "./board";
+import { back, button, expect, field, folder, inside, login, logout, start, test, url } from "./board";
 
 // All move the same board.
 test.describe.configure({ mode: "default" });
@@ -109,16 +109,29 @@ test("a board moves to new contracts with all its posts", async ({ page, app }) 
   await expect(member.locator("article.post")).not.toHaveCount(1);
 });
 
-test("a page says that there is a new version, and waits when it is told to", async ({ app }) => {
-  test.setTimeout(120_000);
-  await expect(app.locator("article").first()).toBeVisible();
+test("a page says that there is a new version, and waits when it is told to", async ({ page, app }) => {
+  test.setTimeout(150_000);
+  await login(app);
+  await start(app, "Not sent");
+  const tab = await page.context().newPage();
+  await tab.goto(page.url());
+  await logout(inside(tab));
+  await tab.close();
+  await back(page);
+  await expect(button(app, "Import ID")).toBeVisible();
   await promisify(execFile)(script, ["move", folder]);
+  // It does not throw away what a member wrote before another tab logged out.
+  await expect(banner(app)).toContainText("What you are writing is lost then", { timeout: 70_000 });
+  await login(app);
+  await expect(field(app, "Text")).toHaveValue("The first post.");
+  await logout(app);
   await button(app, "Not now").click({ timeout: 70_000 });
   await expect(banner(app)).toContainText("please reload");
   await expect(button(app, "Not now")).toHaveCount(0);
   const old = await build(app);
   await button(app, "Reload").click();
   await expect(app.locator(`#board:not([data-build="${old}"])`)).toHaveCount(1);
+  await app.getByRole("link", { name: "front page" }).click();
   // From two moves ago.
   await app.locator("article").nth(20).locator("h2 a").click();
   await expect(app.locator("article.post").first()).toBeVisible();
