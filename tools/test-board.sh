@@ -85,6 +85,10 @@ case "$command" in
 start)
     if [ -e "$folder/A.pid" ]; then echo "already running" >&2; exit 1; fi
     tools/build.sh contracts "$folder/built"
+    tools/build.sh delegate "$folder/built"
+    cmp "$folder/built/freechan-delegate.wasm" delegate/freechan-delegate.wasm || {
+        echo "the delegate in the repository was not built from this source" >&2; exit 1
+    }
     cargo build -q --target "$linux" -p freechan-tools
     node A 7571 31371 --is-gateway \
         --public-network-address 127.0.0.1 --public-network-port 31371

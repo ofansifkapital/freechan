@@ -1,8 +1,9 @@
 //! What the delegate does for whom. A browser test shows that Freenet runs it.
 
 use ed25519_dalek::SigningKey;
-use freechan_common::{ssh, Id};
+use freechan_common::{ssh, v2::pack, Id};
 use freechan_delegate::*;
+use freenet_stdlib::prelude::*;
 
 const NAMESPACE: &str = "freechan-post";
 
@@ -54,6 +55,46 @@ fn it_does_nothing_for_another_page() {
         assert!(is_refused(decide(false, Some(skeletonkey(7)), ask.clone())));
         assert!(is_refused(decide(false, None, ask)));
     }
+}
+
+#[test]
+fn it_knows_our_page_only_by_what_freenet_says_about_it() {
+    let page = |n| ContractInstanceId::new([n; 32]);
+    let settings = page(1);
+    let hear = |origin: Option<MessageOrigin>, asked, message| {
+        let held = Some(skeletonkey(7));
+        hear(settings.as_bytes(), origin.as_ref(), held, asked, message).unwrap()
+    };
+    let who = || ApplicationMessage::new(pack(&Ask::Who)).into();
+    let yes = || {
+        InboundDelegateMsg::UserResponse(UserInputResponse {
+            request_id: 1,
+            response: ClientResponse::new(b"Show my key".to_vec()),
+            context: DelegateContext::default(),
+        })
+    };
+    let ours = || Some(MessageOrigin::WebApp(page(1)));
+    assert!(!is_refused(hear(ours(), false, who())));
+    assert!(!is_refused(hear(ours(), true, yes())));
+    // Nobody asked the member.
+    assert!(is_refused(hear(ours(), false, yes())));
+    for other in [None, Some(MessageOrigin::WebApp(page(2)))] {
+        assert!(is_refused(hear(other.clone(), false, who())));
+        assert!(is_refused(hear(other, true, yes())));
+    }
+}
+
+#[test]
+fn it_never_replaces_the_key_of_another_member() {
+    let keep = |held| decide(true, held, Ask::Keep(skeletonkey(7)));
+    assert!(keep(None) == Act::Keep(skeletonkey(7)));
+    assert!(is_refused(keep(Some(skeletonkey(8)))));
+    // The same member with a new certificate.
+    let older = SkeletonKey {
+        certificate: vec![1],
+        ..skeletonkey(7)
+    };
+    assert!(keep(Some(older)) == Act::Keep(skeletonkey(7)));
 }
 
 #[test]

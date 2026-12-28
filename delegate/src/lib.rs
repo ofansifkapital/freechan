@@ -73,6 +73,10 @@ pub fn decide(ours: bool, held: Option<SkeletonKey>, ask: Ask) -> Act {
         return refuse("This is not the page that this login belongs to.");
     }
     match (ask, held) {
+        // That member may have no copy.
+        (Ask::Keep(new), Some(held)) if new.secret != held.secret => {
+            refuse("Another member is logged in. Log out first.")
+        }
         (Ask::Keep(key), _) => Act::Keep(key),
         (Ask::Forget, _) => Act::Forget,
         (Ask::Who, held) => Act::Say(Say::Member(held.map(|key| key.certificate))),
@@ -107,6 +111,29 @@ pub fn answered(ours: bool, asked: bool, held: Option<SkeletonKey>, answer: &[u8
     }
 }
 
+/// What to do with a message. `asked` is whether the member was asked for the key just before.
+pub fn hear(
+    settings: &[u8],
+    origin: Option<&MessageOrigin>,
+    held: Option<SkeletonKey>,
+    asked: bool,
+    message: InboundDelegateMsg,
+) -> Result<Act, DelegateError> {
+    let ours = matches!(origin, Some(MessageOrigin::WebApp(page)) if page.as_bytes() == settings);
+    match message {
+        InboundDelegateMsg::ApplicationMessage(message) => {
+            let ask = ciborium::from_reader(&message.payload[..]);
+            let ask = ask.map_err(|e| DelegateError::Deser(e.to_string()))?;
+            Ok(decide(ours, held, ask))
+        }
+        InboundDelegateMsg::UserResponse(answer) => {
+            let answer = answer.response.bytes();
+            Ok(Act::Say(answered(ours, asked, held, answer)))
+        }
+        _ => Err(DelegateError::Other("this is not for me".into())),
+    }
+}
+
 pub struct Keeper;
 
 #[delegate]
@@ -117,24 +144,14 @@ impl DelegateInterface for Keeper {
         origin: Option<MessageOrigin>,
         message: InboundDelegateMsg,
     ) -> Result<Vec<OutboundDelegateMsg>, DelegateError> {
-        let ours = matches!(&origin, Some(MessageOrigin::WebApp(page)) if page.as_bytes() == settings.as_ref());
         let held = ctx
             .get_secret(NAME)
             .and_then(|held| ciborium::from_reader(&held[..]).ok());
-        let act = match message {
-            InboundDelegateMsg::ApplicationMessage(message) => {
-                let ask = ciborium::from_reader(&message.payload[..]);
-                let ask = ask.map_err(|e| DelegateError::Deser(e.to_string()))?;
-                decide(ours, held, ask)
-            }
-            InboundDelegateMsg::UserResponse(answer) => {
-                let asked = !ctx.read().is_empty();
-                ctx.clear();
-                Act::Say(answered(ours, asked, held, answer.response.bytes()))
-            }
-            _ => return Err(DelegateError::Other("this is not for me".into())),
-        };
-        let say = match act {
+        let asked = !ctx.read().is_empty();
+        if matches!(message, InboundDelegateMsg::UserResponse(_)) {
+            ctx.clear();
+        }
+        let say = match hear(settings.as_ref(), origin.as_ref(), held, asked, message)? {
             Act::Say(say) => say,
             Act::Keep(key) => {
                 // Freenet keeps old versions of what is only replaced.
