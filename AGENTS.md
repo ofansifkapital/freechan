@@ -106,6 +106,7 @@ Our history before 25 December 2026 is private. Never bring its commits in here;
 The webUI is only one client; others, such as one for Emacs, will follow. So:
 
 - A rule that must hold for everyone belongs in a contract, never only in a client.
+- Nothing in a contract may grow without end. Whatever people can add to it has a limit.
 - What every client must do in the same way, such as working out a name or a score, or the
   steps of sending a post, is written once, in Rust that all of them share.
 - The webUI itself only shows things and takes input.
