@@ -168,8 +168,14 @@ Rules that hold in both boxes:
 
 **Sending a vote.** First the thread: read the ballot there, change one line, send it. Then the reputation box, with what
 that changed. If the second step fails, the webUI tries again, and then once more with the next vote. A connection can break
-when a ballot has arrived and its answer has not, so `Tally` remembers what went out last, and nothing counts twice. When the
-member closes the tab or logs out in between, that count stays wrong by one.
+when a ballot has arrived and its answer has not, so `Tally` remembers what went out last. In three cases a count
+stays wrong by one, because an answer was lost and then
+- the page closes or loads again, or the member logs out;
+- the member votes in another tab before this one tries again;
+- the thread has the vote, and the member never clicks on that post again.
+
+The votes in the threads are right all the same. Only the weight of a member comes from these counts, and there each voter
+counts once, however often they voted.
 
 A member can replace their own ballot as often as they like. Nothing grows, but every copy has to take each one. A contract has
 no clock, so it cannot limit this. The remedy is a ban.
@@ -247,6 +253,7 @@ seemed sensible and nobody has tested another.
 | Weight against a post, more than for it, that folds it | 5 | `FOLD` | decided by the user; no member can do it alone |
 | Reading the reputation box again | after 10 minutes | `WEIGHTS_STAY` | a full one has 4.5 MB |
 | Trying the reputation box again after a vote | 5 times, 5 s apart | `TRIES` | |
+| Asking again who is logged in, when no answer came | after 3 s | in `Session::look` | |
 | First letters of a folded post | 20 | | as sofiechan |
 | Countdown before a page loads a new version | 15 s | `COUNTDOWN` | as River |
 | The same for a page in the background | 30 to 120 s | `HIDDEN`, `SPREAD` | as River; not all at once |

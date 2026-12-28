@@ -3,13 +3,13 @@
 mod node;
 
 use freechan_client::*;
-use freechan_common::v2::*;
+use freechan_common::{v2::*, Sig};
 use freechan_index::IndexState;
 use freechan_reputation::ReputationState;
 use freechan_thread_shard::ThreadShardState;
 use freechan_tools::{admit, ban, tag_list, testing::*};
 use node::{Trouble::*, *};
-use std::mem::replace;
+use std::{cell::Cell, mem::replace};
 
 // ─── What they mean ──────────────────────────────────────────────────
 
@@ -304,6 +304,51 @@ async fn a_vote_counts_once_when_the_reputation_box_took_it_but_the_answer_was_l
     assert_eq!(by.opinions().await, both);
 }
 
+/// The delegate does not answer the first time.
+struct Fails(Member, Cell<bool>);
+
+impl Signer for Fails {
+    fn pass(&self) -> Pass {
+        self.0.pass()
+    }
+
+    async fn sign_bytes(&self, namespace: &str, message: Vec<u8>) -> Result<Sig, String> {
+        if self.1.replace(false) {
+            return Err("no answer".into());
+        }
+        self.0.sign_bytes(namespace, message).await
+    }
+}
+
+#[tokio::test]
+async fn a_vote_counts_once_when_a_signature_fails_before_the_ballot_arrives() {
+    let (server, _store) = node().await;
+    let [one, two, _] = posts(&server, &new_board(), "2").await;
+    let mut by = Voter::new(&server, member(3)).await;
+    by.vote(&two, Some(true)).await.unwrap();
+    let good = replace(&mut by.node, bad_line(&server, true, 1, LeftOut).await);
+    by.vote(&one, Some(true)).await.unwrap_err();
+    by.node = good;
+    let signer = Fails(member(3), Cell::new(true));
+    let (node, board, tally) = (&mut by.node, &by.board, &mut by.tally);
+    judge(node, board, code2, &signer, tally, 1_798_000_100)
+        .await
+        .unwrap_err();
+    // The ballot of the first time, which was slow.
+    let late = member(3).ballot(None, [(member(1).id(), (2, 0))].into(), 1_798_000_100_000);
+    let late = ReputationState {
+        ballots: [(late.voter, late)].into(),
+        ..Default::default()
+    };
+    deliver(node, board, &code2, &ReputationBox, &late)
+        .await
+        .unwrap();
+    judge(node, board, code2, &signer, tally, 1_798_000_100)
+        .await
+        .unwrap();
+    assert_eq!(by.opinions().await, [(member(1).id(), (2, 0))]);
+}
+
 #[tokio::test]
 async fn a_vote_that_the_thread_took_without_an_answer_counts_after_the_next_click() {
     let (server, _store) = node().await;
@@ -388,17 +433,36 @@ async fn a_member_who_comes_after_the_last_ballot_hears_why() {
     let [one, ..] = posts(&server, &new_board(), "2").await;
     // The day after all others.
     let mut late = Voter::new(&server, admitted_again(&member(3))).await;
-    let full = (0..MAX_BALLOTS as u32).map(|n| {
+    let approval = &late.member.credential.approval;
+    let others = (0..MAX_BALLOTS as u32).map(|n| {
         let mut seed = [77; 32];
         seed[..4].copy_from_slice(&n.to_le_bytes());
         let key = ed25519_dalek::SigningKey::from_bytes(&seed);
-        let approval = &late.member.credential.approval;
-        let by = admit(late.member.board, &issuer(), approval, key, 0);
+        admit(late.member.board, &issuer(), approval, key, 0)
+    });
+    let others: Vec<Member> = others.collect();
+    let judged = others.iter().map(|by| {
+        let ballot = by.ballot(None, [(member(1).id(), (1, 0))].into(), 1);
+        (by.id(), ballot)
+    });
+    let full = ReputationState {
+        ballots: judged.collect(),
+        ..Default::default()
+    };
+    deliver(&mut late.node, &late.board, &code2, &ReputationBox, &full)
+        .await
+        .unwrap();
+    let why = late.vote(&one, Some(true)).await.unwrap_err();
+    assert!(why.contains("it is full"), "{why}");
+    assert!(late.tally.is_empty());
+    late.vote(&one, None).await.unwrap_err();
+
+    let voted = others.iter().map(|by| {
         let ballot = by.ballot(Some(&one.thread_id), [(one.post_id, true)].into(), 1);
         (by.id(), ballot)
     });
     let full = ThreadShardState {
-        ballots: full.collect(),
+        ballots: voted.collect(),
         ..Default::default()
     };
     let thread = ThreadBox(one.thread_id);

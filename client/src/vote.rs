@@ -207,9 +207,10 @@ pub async fn judge(
         // Others may have made the new box before anyone carried the older ones.
         last = mine(read_whole(node, board, &code, &ReputationBox, &bans).await?);
     }
-    if let (Some((count, sent)), Some(last)) = (tally.sent.take(), &last) {
+    if let (Some((count, sent)), Some(last)) = (tally.sent, &last) {
         if last.signature == sent {
             tally.judged.drain(..count);
+            tally.sent = None;
         }
     }
     if tally.judged.is_empty() {
