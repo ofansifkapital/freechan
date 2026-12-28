@@ -1,6 +1,6 @@
 # Staying logged in: what to choose
 
-Written on 28 December 2026 for the session on this. Nothing here is decided or built. When it is, the result goes
+Written on 28 December 2026 for the session on this. Nothing here is built, and only its purpose is decided. When it is, the result goes
 into `docs/keys.md`, and this file goes.
 
 Today a member's SkeletonKey is only in the memory of the browser tab. Loading the page again logs them out. Freenet
@@ -22,7 +22,6 @@ A throwaway delegate was tried in a real browser, on a private node with Freenet
 - Freenet can show a question of ours above the page, which the page can neither cover nor answer. It says no by itself after 60 s,
   and until then the delegate does nothing else.
 - A changed delegate starts empty, and the old one still has the key. River and Ghost Keys let the page carry it over.
-- It can also keep unsent posts, and the choice "Live: off".
 
 Read in the source, not tested: if a member uses somebody else's node through a tunnel, the owner of that node could take the
 key. Without a delegate, the key never leaves the tab.
@@ -32,6 +31,11 @@ With a delegate it could still sign while it is open, but to get a stored key it
 
 Not tested: Firefox and Safari, an ordinary website that tries to connect, and carrying a key from an old delegate
 to a new one from start to end.
+
+## Decided
+
+The delegate does one thing: it keeps the SkeletonKey safe, and signs with it. It keeps no settings, such as "Live: off",
+and no unsent posts (the user, 28 December 2026).
 
 ## Choices
 
