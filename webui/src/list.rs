@@ -1,11 +1,21 @@
 //! The lists of threads: the front page, the page of a tag, and a month of the archive.
 
+use crate::reader::Lookup;
+use crate::vote::{Buttons, Fold, Folded, Votes};
 use crate::{attachment::Attached, compose::Session, thread::By, Go, Heading, Note, Tags, Time};
 use dioxus::prelude::*;
-use freechan_client::{hex, posts, Board, Id, List, Listing, Route, Row};
+use freechan_client::{
+    best_and_newest, hex, posts, Board, Id, Line, List, Listing, Route, Row, Score, ThreadPage,
+};
 use freechan_common::v2::PostRef;
 
 const THREADS_ON_A_PAGE: usize = 40;
+
+/// The threads on this page of a list.
+pub fn on_page(threads: &[Row], page: usize) -> impl Iterator<Item = &Row> {
+    let skip = THREADS_ON_A_PAGE.saturating_mul(page - 1);
+    threads.iter().skip(skip).take(THREADS_ON_A_PAGE)
+}
 
 /// `found` is `None` if the box does not exist: then nobody has put a thread in it.
 #[component]
@@ -13,9 +23,13 @@ pub fn Threads(board: Board, list: List, found: Option<Listing>, page: usize) ->
     let shown = use_context::<crate::reader::Shown>();
     let session = use_context::<Session>();
     let threads = found.unwrap_or_default().threads;
-    let skip = THREADS_ON_A_PAGE.saturating_mul(page - 1);
     let pages = threads.len().div_ceil(THREADS_ON_A_PAGE);
-    let here = threads.iter().skip(skip).take(THREADS_ON_A_PAGE).cloned();
+    let here = on_page(&threads, page).cloned();
+    let me = session.member.read().as_ref().map(|member| member.id());
+    let read = |thread: Id| match shown.threads.read().get(&thread) {
+        Some(Lookup::Found(page)) => Some(page.clone()),
+        _ => None,
+    };
     let all = shown.tags().into_iter().map(|(tag, _)| tag).collect();
     rsx! {
         Title { board: board.name.clone(), list: list.clone() }
@@ -32,11 +46,11 @@ pub fn Threads(board: Board, list: List, found: Option<Listing>, page: usize) ->
                 Old { key: "{hex(&row.thread[..])}", row }
             }
         } else {
-            if session.member.read().is_some() {
+            if me.is_some() {
                 p { class: "new", Go { to: Route::New, "+ new thread" } }
             }
             for row in here {
-                Entry { key: "{hex(&row.thread[..])}", row }
+                Entry { key: "{hex(&row.thread[..])}", page: read(row.thread), row, me }
             }
         }
         if threads.is_empty() {
@@ -63,34 +77,92 @@ fn to_thread(thread: Id) -> Route {
     Route::Thread { thread, post: None }
 }
 
+/// What the buttons of a post need. Without the thread, there are no numbers yet.
+fn judged(page: Option<&ThreadPage>, post: &Id, me: Option<Id>) -> (Score, Option<bool>, bool) {
+    let score = page.and_then(|page| page.find(&post[..]));
+    let own = score.is_some_and(|post| me == Some(post.author.id));
+    let vote = page.and_then(|page| page.vote(&me?, post));
+    (score.map(|post| post.score).unwrap_or_default(), vote, own)
+}
+
+/// `page` is `None` until the thread was read.
 #[component]
-fn Entry(row: Row) -> Element {
+fn Entry(row: Row, page: Option<ThreadPage>, me: Option<Id>) -> Element {
+    let votes = use_context::<Votes>();
+    let open = use_signal(|| false);
     let thread = to_thread(row.thread);
-    let to_line = |post_id| {
-        Route::to_post(&PostRef {
-            post_id,
-            thread_id: row.thread,
-        })
+    let at = PostRef {
+        post_id: row.thread,
+        thread_id: row.thread,
     };
+    let (score, there, own) = judged(page.as_ref(), &row.thread, me);
+    let folded = votes.is_folded(&row.thread, there, &score);
+    let own = own || me == Some(row.author.id);
+    let buttons = rsx! { Buttons { at, score, there, own } };
+    let lines = best_and_newest(&row, page.as_ref());
     rsx! {
         article {
-            if let Some(attachment) = row.attachment {
-                Attached { attachment, to: thread.clone() }
+            if folded && !open() {
+                Folded { start: row.title, open, {buttons} }
+            } else {
+                if let Some(attachment) = row.attachment {
+                    Attached { attachment, to: thread.clone() }
+                }
+                h2 { Go { to: thread.clone(), class: "plain", "{row.title}" } }
+                p { class: "excerpt", Go { to: thread.clone(), class: "plain", "{row.excerpt}" } }
+                p { class: "meta",
+                    "posted "
+                    Time { at: row.posted }
+                    " with "
+                    Go { to: thread, "{posts(row.posts)}" }
+                    " "
+                    {buttons}
+                    " "
+                    span { class: "tags", Tags { tags: row.tags } }
+                    if folded {
+                        " "
+                        Fold { open }
+                    }
+                }
             }
-            h2 { Go { to: thread.clone(), class: "plain", "{row.title}" } }
-            p { class: "excerpt", Go { to: thread.clone(), class: "plain", "{row.excerpt}" } }
-            p { class: "meta",
-                "posted "
-                Time { at: row.posted }
-                " with "
-                Go { to: thread, "{posts(row.posts)}" }
-                " "
-                span { class: "tags", Tags { tags: row.tags } }
+            for line in lines {
+                Reply {
+                    key: "{hex(&line.post[..])}",
+                    judged: judged(page.as_ref(), &line.post, me),
+                    thread: row.thread,
+                    line,
+                }
             }
-            for line in row.newest {
-                p { class: "reply",
-                    Go { to: to_line(line.post), class: "plain", "{line.text}" }
+        }
+    }
+}
+
+/// `judged` is the score, the vote of the reader, and whether they wrote it.
+#[component]
+fn Reply(line: Line, thread: Id, judged: (Score, Option<bool>, bool)) -> Element {
+    let votes = use_context::<Votes>();
+    let open = use_signal(|| false);
+    let (score, there, own) = judged;
+    let at = PostRef {
+        post_id: line.post,
+        thread_id: thread,
+    };
+    let folded = votes.is_folded(&line.post, there, &score);
+    let buttons = rsx! { Buttons { at, score, there, own } };
+    rsx! {
+        div { class: "reply",
+            if folded && !open() {
+                Folded { start: line.text, open, {buttons} }
+            } else {
+                Go { to: Route::to_post(&at), class: "plain", "{line.text}" }
+                p { class: "meta",
                     Time { at: line.posted }
+                    " "
+                    {buttons}
+                    if folded {
+                        " "
+                        Fold { open }
+                    }
                 }
             }
         }

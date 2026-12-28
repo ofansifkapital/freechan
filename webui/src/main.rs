@@ -10,6 +10,7 @@ mod preview;
 mod reader;
 mod thread;
 mod version;
+mod vote;
 
 use dioxus::prelude::*;
 use freechan_client::{known, Board, List, Route};
@@ -69,6 +70,8 @@ fn Page(board: Board) -> Element {
     let (name, motto) = (board.name.clone(), board.motto.clone());
     let shown = Shown::new();
     use_context_provider(|| shown);
+    use_context_provider(|| board.clone());
+    vote::Votes::provide();
     compose::Session::provide();
     let wrong = use_signal(Default::default);
     use_context_provider(|| attachment::Wrong(wrong));

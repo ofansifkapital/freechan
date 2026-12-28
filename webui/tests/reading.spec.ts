@@ -9,7 +9,7 @@ test("the front page lists the threads, the newest first", async ({ app }) => {
   const second = app.locator("article").nth(1);
   await expect(second.locator("h2")).toHaveText(novels);
   // Seven replies, one of them hidden, and the first post.
-  await expect(second.locator(".meta")).toContainText("with 7 posts / books / craft /");
+  await expect(second.locator(".meta").first()).toContainText("with 7 posts / books / craft /");
   await expect(second.locator(".reply")).toHaveCount(2);
   await expect(app.locator("main > nav").last()).toContainText("/ empty /");
 });
@@ -231,7 +231,7 @@ test("a tag leads to the page of its threads", async ({ app }) => {
   for (const tags of await app.locator("article .tags").allTextContents()) expect(tags).toContain("/ craft /");
   // A thread of that page has the same number of posts as on the front page.
   const second = app.locator("article", { hasText: novels }).first();
-  await expect(second.locator(".meta")).toContainText("with 7 posts");
+  await expect(second.locator(".meta").first()).toContainText("with 7 posts");
   await app.locator("main > nav").last().getByRole("link", { name: "empty" }).click();
   await expect(app.locator("h1")).toHaveText("/ empty /");
   await expect(app.getByText("No threads yet.")).toBeVisible({ timeout: 50_000 });

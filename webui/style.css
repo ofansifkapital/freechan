@@ -9,6 +9,8 @@
   --shadow: #2221;
   --pink: #aa5588;
   --quote: #5f8050;
+  --good: #5a9;
+  --junk: #c65;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -50,7 +52,22 @@ article { display: flow-root; margin-bottom: 20px; }
 .note { margin: 14px 0; }
 .meta .tags { margin-left: 8px; }
 .reply { margin: 14px 0 0 30px; }
-.reply time { display: block; font-size: 12px; }
+.reply .meta { font-size: 12px; }
+
+.votes { white-space: nowrap; margin-left: 8px; }
+article.post .votes { float: right; }
+.votes svg { width: 1em; height: 1em; vertical-align: -0.125em; fill: none; stroke: currentColor; }
+.votes button { padding: 0 2px; margin-left: 4px; border-radius: 4px; color: inherit; }
+/* An empty letter, so that buttons without a number stand on the same line. */
+.votes button::after { content: "\200b"; }
+.votes .good[aria-pressed="true"], .received { color: var(--good); }
+.votes .junk[aria-pressed="true"], .votes .wrong { color: var(--junk); }
+.votes .good:hover:enabled { color: var(--page); background: var(--good); }
+.votes .junk:hover:enabled { color: var(--page); background: var(--junk); }
+.votes .wrong { white-space: normal; }
+.fold { color: inherit; }
+.waits { animation: turn 0.5s linear infinite; }
+@keyframes turn { to { transform: rotate(360deg); } }
 
 article.post { margin: 8px -8px; padding: 8px; border-radius: 4px; background: var(--card); box-shadow: 0 0 4px var(--shadow); }
 article.wanted { background: var(--wanted); }

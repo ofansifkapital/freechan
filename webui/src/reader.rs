@@ -1,11 +1,11 @@
 //! Keeps a connection to the node, and reads what the page wants. When the connection
 //! breaks, it connects again and reads again.
 
-use crate::version;
+use crate::{list::on_page, version};
 use dioxus::prelude::*;
 use freechan_client::{
-    deliver, listing, thread_page, Board, Gathered, Id, List, Listing, Node, Place, Route,
-    ThreadBox, ThreadPage,
+    deliver, listing, thread_page, weights, Board, Gathered, Id, List, Listing, Node, Place,
+    ReputationBox, Route, ThreadBox, ThreadPage, Weights,
 };
 use freechan_common::v2::{Moderation, PostRef};
 use freenet_stdlib::prelude::ContractInstanceId;
@@ -14,7 +14,13 @@ use futures::{
     future::{select, Either},
     stream, StreamExt,
 };
-use std::{collections::HashMap, pin::pin};
+use std::{
+    collections::{HashMap, HashSet},
+    pin::pin,
+};
+
+/// How long the weights of the votes stay as they are, in seconds. A full reputation box has 4 MB.
+const WEIGHTS_STAY: i64 = 600;
 
 #[derive(Clone, PartialEq)]
 pub enum Lookup<T> {
@@ -112,9 +118,15 @@ async fn read_until_lost(
         shown,
         lists: HashMap::new(),
         threads: HashMap::new(),
+        reputation: Gathered::new(board, ReputationBox),
+        weighed: 0,
+        weights: Weights::default(),
         asked: HashMap::new(),
         bans: Moderation::default(),
         followed: None,
+        opened: HashSet::new(),
+        listed: None,
+        looked: HashSet::new(),
         again,
     };
     // Every page needs the tags of the board.
@@ -137,6 +149,7 @@ async fn read_until_lost(
                     _ => false,
                 };
                 if !known {
+                    pages.opened.insert(post.thread_id);
                     pages.ask_thread(&mut node, post.thread_id, false).await?;
                 }
             }
@@ -159,6 +172,7 @@ async fn read_until_lost(
                 node.unfollow(&address).await?;
             }
             pages.answer(address, contents.as_deref());
+            pages.look(&mut node).await?;
         }
     }
 }
@@ -167,6 +181,7 @@ async fn read_until_lost(
 enum Asked {
     List(List),
     Thread(Id),
+    Reputation,
 }
 
 /// What each page is made of: its box and, after a move, the older ones.
@@ -175,11 +190,22 @@ struct Pages<'a> {
     shown: Shown,
     lists: HashMap<List, Gathered<List>>,
     threads: HashMap<Id, Gathered<ThreadBox>>,
+    reputation: Gathered<ReputationBox>,
+    /// When we last asked for it.
+    weighed: i64,
+    weights: Weights,
     asked: HashMap<ContractInstanceId, Asked>,
     /// Those of the front page.
     bans: Moderation,
     /// The box of the page that is open, if new posts appear by themselves.
     followed: Option<ContractInstanceId>,
+    /// Threads that the reader has seen. Of the others, a list only needs the votes, so nothing of them is
+    /// carried.
+    opened: HashSet<Id>,
+    /// The list that is open, and its page.
+    listed: Option<(List, usize)>,
+    /// The threads on it that were asked for since the reader came.
+    looked: HashSet<Id>,
     /// To read the page again after something was carried: a box can be followed only once it is there.
     again: UnboundedSender<Want>,
 }
@@ -203,11 +229,49 @@ impl Pages<'_> {
         if !on_front && front.is_complete() && !front.is_there() {
             self.ask_list(node, List::Front, false).await?;
         }
+        self.listed = None;
+        self.looked.clear();
         match page {
-            Some(Route::List { list, .. }) => self.ask_list(node, list.clone(), live).await,
-            Some(Route::Thread { thread, .. }) => self.ask_thread(node, *thread, live).await,
-            Some(Route::New) | None => Ok(()),
+            Some(Route::List { list, page }) => {
+                if !matches!(list, List::Archive(_)) {
+                    self.listed = Some((list.clone(), *page));
+                }
+                self.ask_list(node, list.clone(), live).await?;
+            }
+            Some(Route::Thread { thread, .. }) => {
+                self.opened.insert(*thread);
+                self.ask_thread(node, *thread, live).await?;
+            }
+            Some(Route::New) | None => {}
         }
+        if crate::now() - self.weighed >= WEIGHTS_STAY {
+            self.weighed = crate::now();
+            self.reputation.ask_again();
+            for address in self.reputation.addresses() {
+                self.asked.insert(address, Asked::Reputation);
+            }
+            ask(node, self.reputation.addresses(), false).await?;
+        }
+        self.look(node).await
+    }
+
+    /// Reads the threads on the list that is open, once, for their votes.
+    async fn look(&mut self, node: &mut Node) -> Result<(), String> {
+        let Some((list, page)) = &self.listed else {
+            return Ok(());
+        };
+        let new: Vec<Id> = match self.shown.lists.peek().get(list) {
+            Some(Lookup::Found(found)) => on_page(&found.threads, *page)
+                .map(|row| row.thread)
+                .filter(|thread| !self.looked.contains(thread))
+                .collect(),
+            _ => return Ok(()),
+        };
+        for thread in new {
+            self.looked.insert(thread);
+            self.ask_thread(node, thread, false).await?;
+        }
+        Ok(())
     }
 
     async fn ask_list(&mut self, node: &mut Node, list: List, live: bool) -> Result<(), String> {
@@ -251,8 +315,8 @@ impl Pages<'_> {
                         .iter()
                         .filter(|l| **l != list)
                         .for_each(|l| self.show_list(l));
-                    let threads: Vec<Id> = self.threads.keys().copied().collect();
-                    threads.into_iter().for_each(|t| self.show_thread(t));
+                    self.show_threads();
+                    self.weigh();
                 }
             }
             Some(Asked::Thread(thread)) => {
@@ -260,8 +324,31 @@ impl Pages<'_> {
                 boxes.answer(&from, contents.and_then(read));
                 self.show_thread(thread);
             }
+            Some(Asked::Reputation) => {
+                self.reputation.answer(&from, contents.and_then(read));
+                self.weigh();
+            }
             None => {}
         }
+    }
+
+    /// Works out how much votes weigh, and shows the threads again if that has changed.
+    fn weigh(&mut self) {
+        let found = self.reputation.whole(self.board, &self.bans);
+        let Some((held, missing)) = found else { return };
+        let new = weights(&held);
+        if self.knows_bans() {
+            carry(self.board, &mut self.reputation, held, missing, &self.again);
+        }
+        if new != self.weights {
+            self.weights = new;
+            self.show_threads();
+        }
+    }
+
+    fn show_threads(&mut self) {
+        let threads: Vec<Id> = self.threads.keys().copied().collect();
+        threads.into_iter().for_each(|t| self.show_thread(t));
     }
 
     fn show_list(&mut self, list: &List) {
@@ -293,14 +380,16 @@ impl Pages<'_> {
         let found = boxes.whole(self.board, &self.bans);
         let page = found
             .as_ref()
-            .and_then(|(held, _)| thread_page(thread, held, &Default::default()));
+            .and_then(|(held, _)| thread_page(thread, held, &self.weights));
         let lookup = match page {
             Some(page) => Lookup::Found(page),
             None if boxes.is_complete() => Lookup::Missing,
             None => return,
         };
         self.shown.threads.write().insert(thread, lookup);
-        if let Some((held, missing)) = found.filter(|_| self.knows_bans()) {
+        if let Some((held, missing)) =
+            found.filter(|_| self.knows_bans() && self.opened.contains(&thread))
+        {
             let boxes = self.threads.get_mut(&thread).expect("it was just there");
             carry(self.board, boxes, held, missing, &self.again);
         }

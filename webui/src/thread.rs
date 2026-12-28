@@ -2,6 +2,7 @@
 
 use crate::attachment::{Attached, FileLink};
 use crate::compose::{Compose, Session};
+use crate::vote::{Buttons, Fold, Folded, Votes};
 use crate::{hover::PostLink, Go, Heading, Note, Tags, Time, Web};
 use dioxus::prelude::*;
 use freechan_client::{
@@ -19,24 +20,28 @@ pub fn Thread(board: Board, thread: Id, page: ThreadPage, wanted: Option<[u8; 8]
         .and_then(|wanted| page.find(&wanted))
         .map(|post| post.at);
     let missing = wanted.is_some() && found.is_none();
-    let title = page.title.unwrap_or("Hidden thread".into());
+    let me = session.member.read().as_ref().map(|member| member.id());
+    let vote = |post: &Id| page.vote(&me?, post);
+    let title = page.title.clone().unwrap_or("Hidden thread".into());
     rsx! {
         Heading { text: title }
-        p { class: "meta", Tags { tags: page.tags } }
+        p { class: "meta", Tags { tags: page.tags.clone() } }
         if missing {
             Note { text: "Post not found. It may have been removed, or it has not reached your node yet." }
         }
-        for post in page.posts {
+        for post in page.posts.iter().cloned() {
             Post {
                 key: "{hex(&post.at.post_id[..])}",
                 wanted: found == Some(post.at),
-                answers: !page.closed && session.member.read().is_some(),
+                answers: !page.closed && me.is_some(),
+                own: me == Some(post.author.id),
+                vote: vote(&post.at.post_id),
                 post,
             }
         }
         if page.closed {
             Note { text: "This thread is closed." }
-        } else if session.member.read().is_some() {
+        } else if me.is_some() {
             Compose { board, thread }
         }
     }
@@ -50,17 +55,37 @@ pub fn Post(
     /// Whether the reader can answer it.
     #[props(default)]
     answers: bool,
+    #[props(default)] own: bool,
+    /// That of the reader.
+    #[props(default)]
+    vote: Option<bool>,
 ) -> Element {
     let session = use_context::<Session>();
+    let votes = use_context::<Votes>();
     let mut whole = use_signal(|| false);
+    let open = use_signal(|| false);
+    let (at, score, hidden) = (post.at, post.score, matches!(post.body, Body::Hidden(_)));
+    let folded = !hidden && votes.is_folded(&at.post_id, vote, &score);
+    let buttons = rsx! {
+        if !preview && !hidden {
+            Buttons { at, score, there: vote, own }
+        }
+    };
     let lines = if whole() { usize::MAX } else { LINES };
     // An ID may be on the page only once.
     let id = (!preview).then(|| hex(&post.at.post_id[..8]));
+    let class = if wanted { "post wanted" } else { "post" };
+    if folded && !open() {
+        return rsx! {
+            article { id, class, Folded { start: post.start, open, {buttons} } }
+        };
+    }
     rsx! {
         article {
             id,
-            class: if wanted { "post wanted" } else { "post" },
+            class,
             p { class: "meta",
+                {buttons}
                 By { author: post.author }
                 " "
                 Go { to: Route::to_post(&post.at), "#{short(&post.at.post_id)}" }
@@ -96,6 +121,9 @@ pub fn Post(
                         PostLink { to: quoting, text: ">>{short(&quoting.post_id)}" }
                     }
                 }
+            }
+            if folded {
+                p { class: "meta", Fold { open } }
             }
         }
     }

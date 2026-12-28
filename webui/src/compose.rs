@@ -3,7 +3,7 @@
 
 use crate::attachment::{fetch, source, FileLink};
 use crate::reader::{Lookup, Shown};
-use crate::{code, preview::preview, server, window, Note};
+use crate::{code, preview::preview, server, vote::Votes, window, Note};
 use dioxus::{core::spawn_forever, prelude::*};
 use freechan_client::*;
 use freechan_common::v2::{Attachment, File, PostRef, PostV2, MAX_NICKNAME, MAX_TITLE_V2};
@@ -17,6 +17,7 @@ pub struct Session {
     nickname: Signal<String>,
     /// By thread. A new thread has none yet.
     writings: Signal<HashMap<Option<Id>, Writing>>,
+    votes: Votes,
 }
 
 #[derive(Clone, Default, PartialEq)]
@@ -52,6 +53,7 @@ impl Session {
             member: use_signal(|| None),
             nickname: use_signal(String::new),
             writings: use_signal(HashMap::new),
+            votes: use_context(),
         };
         use_context_provider(|| session);
     }
@@ -62,8 +64,9 @@ impl Session {
         self.member.set(Some(member));
         spawn_forever(async move {
             // The node throws them away when a newer webUI arrives, and this page may need them then.
-            for place in [List::PROGRAM, ThreadBox::PROGRAM, ProfileBox::PROGRAM] {
-                let _ = code(place).await;
+            let boxes = [List::PROGRAM, ThreadBox::PROGRAM, ProfileBox::PROGRAM];
+            for program in boxes.into_iter().chain([ReputationBox::PROGRAM]) {
+                let _ = code(program).await;
             }
         });
         spawn_forever(async move {
@@ -82,11 +85,12 @@ impl Session {
         self.member.set(None);
         self.nickname.set(String::new());
         self.writings.write().clear();
+        self.votes.forget();
     }
 
     /// Whether something is on its way.
     pub fn busy(self) -> bool {
-        self.writings.read().values().any(|w| w.busy.is_some())
+        self.votes.busy() || self.writings.read().values().any(|w| w.busy.is_some())
     }
 
     /// Adds a quote of this post to the reply.
