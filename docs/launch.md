@@ -201,8 +201,8 @@ A `<link>` is what the webUI shows in the address bar for a post or a thread. Pu
 - **"not found"** is no failure. Anyone can put a thread in the lists that does not exist. But if it
   should exist, send the file again later. `freechan-admin` remembers every thread that it has heard
   of.
-- **A ban reaches the lists, the threads and the member's own profile, as they are today.** Votes that the
-  member gave in the profiles of others stay for now. Members' webUIs bring it to newer ones when they post
+- **A ban reaches the lists, the threads, the member's own profile and the reputation box, as they are today.**
+  It also removes the member's votes there. Members' webUIs bring it to newer ones when they post
   there. To be sure, and after bringing back a tag that you had removed, send all bans and hidden posts
   again now and then: `freechan-admin send ${board} ${board}/sent/ban-*`, and the same with `hide-*`.
 - **"done"** means that your own node has the change. It passes it on to the others by itself. To be

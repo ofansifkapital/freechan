@@ -60,5 +60,3 @@ too.
   without JavaScript.
 - The webUI cannot make a key yet. A member who does not want the admin to see the secret part makes it
   with `ssh-keygen`. We want the member's own browser to do that.
-- Votes are only counted. We want them to say something about quality, as on sofiechan,
-  where votes from people whose posts are well rated count for more.
