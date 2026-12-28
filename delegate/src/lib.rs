@@ -44,9 +44,9 @@ pub struct SkeletonKey {
 }
 
 impl SkeletonKey {
-    fn is_of(&self, member: &Id) -> bool {
+    fn member(&self) -> Id {
         let key = SigningKey::from_bytes(&self.secret);
-        key.verifying_key().to_bytes() == member[..]
+        key.verifying_key().to_bytes().into()
     }
 }
 
@@ -66,7 +66,7 @@ pub enum Act {
     Keep(SkeletonKey),
     Forget,
     /// Freenet asks the member, above the page and out of its reach.
-    AskMember,
+    AskMember(Id),
 }
 
 fn refuse(why: &str) -> Act {
@@ -85,14 +85,14 @@ pub fn decide(ours: bool, held: Option<SkeletonKey>, ask: Ask) -> Act {
         }
         (Ask::Keep(key), _) => Act::Keep(key),
         (Ask::Sign { member, .. } | Ask::Export(member) | Ask::Forget(member), Some(held))
-            if !held.is_of(&member) =>
+            if held.member() != member =>
         {
             refuse("Somebody else is logged in now.")
         }
         (Ask::Forget(_), _) => Act::Forget,
         (Ask::Who, held) => Act::Say(Say::Member(held.map(|key| key.certificate))),
         (_, None) => refuse("You are logged out."),
-        (Ask::Export(_), _) => Act::AskMember,
+        (Ask::Export(member), _) => Act::AskMember(member),
         (
             Ask::Sign {
                 namespace, message, ..
@@ -110,20 +110,22 @@ pub fn decide(ours: bool, held: Option<SkeletonKey>, ask: Ask) -> Act {
     }
 }
 
-/// After the question. `asked` is whether there was one.
-pub fn answered(ours: bool, asked: bool, held: Option<SkeletonKey>, answer: &[u8]) -> Say {
+/// After the question. `asked` is about whose key it was, or empty if there was none.
+pub fn answered(ours: bool, asked: &[u8], held: Option<SkeletonKey>, answer: &[u8]) -> Say {
     match held {
-        Some(key) if ours && asked && answer == YES.as_bytes() => Say::Key(key),
+        Some(key) if ours && key.member()[..] == *asked && answer == YES.as_bytes() => {
+            Say::Key(key)
+        }
         _ => Say::Refused("You did not say yes, so your SkeletonKey stays hidden.".into()),
     }
 }
 
-/// What to do with a message. `asked` is whether the member was asked for the key just before.
+/// What to do with a message. `asked` is as in `answered`.
 pub fn hear(
     settings: &[u8],
     origin: Option<&MessageOrigin>,
     held: Option<SkeletonKey>,
-    asked: bool,
+    asked: &[u8],
     message: InboundDelegateMsg,
 ) -> Result<Act, DelegateError> {
     let ours = matches!(origin, Some(MessageOrigin::WebApp(page)) if page.as_bytes() == settings);
@@ -154,11 +156,11 @@ impl DelegateInterface for Keeper {
         let held = ctx
             .get_secret(NAME)
             .and_then(|held| ciborium::from_reader(&held[..]).ok());
-        let asked = !ctx.read().is_empty();
+        let asked = ctx.read();
         if matches!(message, InboundDelegateMsg::UserResponse(_)) {
             ctx.clear();
         }
-        let say = match hear(settings.as_ref(), origin.as_ref(), held, asked, message)? {
+        let say = match hear(settings.as_ref(), origin.as_ref(), held, &asked, message)? {
             Act::Say(say) => say,
             Act::Keep(key) => {
                 // Freenet keeps old versions of what is only replaced.
@@ -175,8 +177,8 @@ impl DelegateInterface for Keeper {
                     true => Say::Refused("Your Freenet node could not remove the key.".into()),
                 }
             }
-            Act::AskMember => {
-                ctx.write(b"asked");
+            Act::AskMember(member) => {
+                ctx.write(&member[..]);
                 let text = serde_json::Value::String(QUESTION.into());
                 return Ok(vec![OutboundDelegateMsg::RequestUserInput(
                     UserInputRequest {

@@ -61,7 +61,7 @@ fn it_does_nothing_for_another_page() {
 fn it_knows_our_page_only_by_what_freenet_says_about_it() {
     let page = |n| ContractInstanceId::new([n; 32]);
     let settings = page(1);
-    let hear = |origin: Option<MessageOrigin>, asked, message| {
+    let hear = |origin: Option<MessageOrigin>, asked: &[u8], message| {
         let held = Some(skeletonkey(7));
         hear(settings.as_bytes(), origin.as_ref(), held, asked, message).unwrap()
     };
@@ -74,13 +74,13 @@ fn it_knows_our_page_only_by_what_freenet_says_about_it() {
         })
     };
     let ours = || Some(MessageOrigin::WebApp(page(1)));
-    assert!(!is_refused(hear(ours(), false, who())));
-    assert!(!is_refused(hear(ours(), true, yes())));
+    assert!(!is_refused(hear(ours(), b"", who())));
+    assert!(!is_refused(hear(ours(), &member(7)[..], yes())));
     // Nobody asked the member.
-    assert!(is_refused(hear(ours(), false, yes())));
+    assert!(is_refused(hear(ours(), b"", yes())));
     for other in [None, Some(MessageOrigin::WebApp(page(2)))] {
-        assert!(is_refused(hear(other.clone(), false, who())));
-        assert!(is_refused(hear(other, true, yes())));
+        assert!(is_refused(hear(other.clone(), b"", who())));
+        assert!(is_refused(hear(other, &member(7)[..], yes())));
     }
 }
 
@@ -119,16 +119,19 @@ fn it_signs_only_for_the_member_that_the_page_means_and_only_for_freechan() {
 #[test]
 fn it_gives_the_key_away_only_after_a_yes_to_its_question() {
     let held = || Some(skeletonkey(7));
-    assert!(decide(true, held(), Ask::Export(member(7))) == Act::AskMember);
+    assert!(decide(true, held(), Ask::Export(member(7))) == Act::AskMember(member(7)));
     assert!(is_refused(decide(true, None, Ask::Export(member(7)))));
     let yes = b"Show my key";
-    assert!(answered(true, true, held(), yes) == Say::Key(skeletonkey(7)));
+    let (mine, theirs) = (member(7), member(8));
+    assert!(answered(true, &mine[..], held(), yes) == Say::Key(skeletonkey(7)));
     for (ours, asked, held, answer) in [
-        (false, true, held(), &yes[..]),
-        (true, false, held(), yes),
-        (true, true, None, yes),
-        (true, true, held(), b"No"),
-        (true, true, held(), b""),
+        (false, &mine[..], held(), &yes[..]),
+        (true, b"", held(), yes),
+        // Somebody else logged in meanwhile.
+        (true, &theirs[..], held(), yes),
+        (true, &mine[..], None, yes),
+        (true, &mine[..], held(), b"No"),
+        (true, &mine[..], held(), b""),
     ] {
         assert!(matches!(
             answered(ours, asked, held, answer),
