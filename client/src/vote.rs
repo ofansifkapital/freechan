@@ -210,7 +210,11 @@ pub async fn judge(
     let arrived = |(_, sent): &&(usize, Sig)| last.as_ref().is_some_and(|b| b.signature == *sent);
     if let Some((count, _)) = tally.sent.iter().find(arrived).copied() {
         tally.judged.drain(..count);
-        tally.sent.clear();
+        // A later one may still arrive.
+        tally.sent.retain_mut(|(others, _)| {
+            *others = others.saturating_sub(count);
+            *others > 0
+        });
     }
     if tally.judged.is_empty() {
         return Ok(());

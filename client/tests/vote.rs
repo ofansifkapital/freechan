@@ -385,6 +385,70 @@ async fn a_vote_counts_once_when_two_ballots_were_slow() {
 }
 
 #[tokio::test]
+async fn a_vote_counts_once_when_three_ballots_were_slow() {
+    let (server, _store) = node().await;
+    let [one, two, answer] = posts(&server, &new_board(), "2").await;
+    let signer = member(3);
+    let mut by = Voter::new(&server, member(3)).await;
+    by.vote(&two, Some(true)).await.unwrap();
+    let late = |lines: &[(Id, Opinion)], ts| {
+        let ballot = member(3).ballot(None, lines.iter().copied().collect(), ts);
+        ReputationState {
+            ballots: [(ballot.voter, ballot)].into(),
+            ..Default::default()
+        }
+    };
+    let (m1, m2) = (member(1).id(), member(2).id());
+    // First: a vote on `one`, slow.
+    let good = replace(&mut by.node, bad_line(&server, true, 1, LeftOut).await);
+    by.vote(&one, Some(true)).await.unwrap_err();
+    // Second: with a vote on `answer`, slow too.
+    by.node = bad_line(&server, true, 1, LeftOut).await;
+    let (n, b, t) = (&mut by.node, &by.board, &mut by.tally);
+    vote(
+        n,
+        b,
+        code2,
+        &signer,
+        (&answer, Some(true)),
+        t,
+        1_798_000_105,
+    )
+    .await
+    .unwrap();
+    judge(n, b, code2, &signer, t, 1_798_000_105)
+        .await
+        .unwrap_err();
+    // The first arrives, and the third is slow.
+    let mut node = good;
+    deliver(
+        &mut node,
+        b,
+        &code2,
+        &ReputationBox,
+        &late(&[(m1, (2, 0))], 1_798_000_100_000),
+    )
+    .await
+    .unwrap();
+    by.node = bad_line(&server, true, 0, LeftOut).await;
+    judge(&mut by.node, b, code2, &signer, t, 1_798_000_110)
+        .await
+        .unwrap_err();
+    // The second arrives.
+    let second = late(&[(m1, (2, 0)), (m2, (1, 0))], 1_798_000_105_000);
+    deliver(&mut node, b, &code2, &ReputationBox, &second)
+        .await
+        .unwrap();
+    judge(&mut node, b, code2, &signer, t, 1_798_000_115)
+        .await
+        .unwrap();
+    by.node = node;
+    let mut want = [(m1, (2, 0)), (m2, (1, 0))];
+    want.sort();
+    assert_eq!(by.opinions().await, want);
+}
+
+#[tokio::test]
 async fn a_vote_that_the_thread_took_without_an_answer_counts_after_the_next_click() {
     let (server, _store) = node().await;
     let [one, ..] = posts(&server, &new_board(), "2").await;
