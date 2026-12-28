@@ -2,6 +2,7 @@
 //! out what to show.
 
 mod board;
+mod delegate;
 mod file;
 mod list;
 mod member;
@@ -15,6 +16,7 @@ mod thread;
 mod vote;
 
 pub use board::{Board, Contracts, Id};
+pub use delegate::{Keeper, LoggedIn};
 pub use file::{
     contract, fits, is_preview, kind, link, pack_file, path, read_link, Kind, MAX_FILE,
     MAX_PREVIEW, MAX_PREVIEW_SIDE,
@@ -22,7 +24,7 @@ pub use file::{
 pub use list::{
     ago, best_and_newest, day, known, listing, posts, Author, Line, List, Listing, Month, Row,
 };
-pub use member::{certificate_text, Member};
+pub use member::{certificate_text, Member, Pass, Signer};
 pub use moved::{
     bans, carry, deliver, gather, open, Gathered, Place, ProfileBox, ReputationBox, ThreadBox,
 };

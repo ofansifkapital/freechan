@@ -3,7 +3,7 @@
 
 use crate::{
     bans, deliver, moved::read_whole, open, pack_file, quoted, thread::over, Board, Id, List,
-    Member, Month, Node, ProfileBox, ThreadBox,
+    Month, Node, Pass, ProfileBox, ThreadBox,
 };
 use freechan_common::v2::*;
 use freechan_index::IndexState;
@@ -22,15 +22,15 @@ pub struct Draft {
 }
 
 impl Draft {
-    /// Signs it as a reply in this thread, or as a new one. `known` holds the posts that `>>`
+    /// What to sign, as a reply in this thread or as a new one. `known` holds the posts that `>>`
     /// can mean. The errors are for the member to read.
-    pub fn sign(
+    pub fn body(
         &self,
-        by: &Member,
+        by: &Pass,
         thread_id: Option<Id>,
         known: &[PostRef],
         now: i64,
-    ) -> Result<PostV2, String> {
+    ) -> Result<SigningBodyV2, String> {
         let first = thread_id.is_none();
         let (nickname, title) = (self.nickname.trim(), self.title.trim());
         let post_refs = quoted(&self.text, known);
@@ -54,10 +54,10 @@ impl Draft {
         } else if post_refs.len() > MAX_POST_REFS {
             format!("A post can quote at most {MAX_POST_REFS} others.")
         } else {
-            return Ok(by.write(SigningBodyV2 {
+            return Ok(SigningBodyV2 {
                 thread_id,
                 issuer: by.issuer,
-                author: by.id(),
+                author: by.member,
                 nickname: (!nickname.is_empty()).then(|| nickname.into()),
                 timestamp: now,
                 content: self.text.clone(),
@@ -65,7 +65,7 @@ impl Draft {
                 tags: if first { self.tags.clone() } else { vec![] },
                 attachment: self.attachment.clone(),
                 post_refs,
-            }));
+            });
         };
         Err(problem)
     }

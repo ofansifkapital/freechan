@@ -3,17 +3,27 @@
 
 use crate::attachment::{fetch, source, FileLink};
 use crate::reader::{Lookup, Shown};
-use crate::{code, preview::preview, server, vote::Votes, window, Note};
+use crate::{
+    code, place::listen, preview::preview, server, version::own_box, vote::Votes, window, Note,
+};
 use dioxus::{core::spawn_forever, prelude::*};
 use freechan_client::*;
 use freechan_common::v2::{Attachment, File, PostRef, PostV2, MAX_NICKNAME, MAX_TITLE_V2};
-use std::{collections::HashMap, future::Future, rc::Rc};
+use std::{cell::Cell, collections::HashMap, future::Future, rc::Rc};
 use wasm_bindgen::JsCast;
+
+/// Keeps the member's key, in their own node.
+pub async fn keeper() -> Result<Keeper, String> {
+    let page = own_box().ok_or("This page does not come from a Freenet node.")?;
+    Ok(Keeper::new(server(), code("delegate").await?, &page))
+}
 
 /// The member that is logged in, and what they are writing.
 #[derive(Clone, Copy)]
 pub struct Session {
-    pub member: Signal<Option<Member>>,
+    pub member: Signal<Option<Pass>>,
+    /// Whether we know yet if somebody is logged in.
+    pub known: Signal<bool>,
     nickname: Signal<String>,
     /// By thread. A new thread has none yet.
     writings: Signal<HashMap<Option<Id>, Writing>>,
@@ -51,16 +61,62 @@ impl Session {
     pub fn provide() {
         let session = Self {
             member: use_signal(|| None),
+            known: use_signal(|| false),
             nickname: use_signal(String::new),
             writings: use_signal(HashMap::new),
             votes: use_context(),
         };
         use_context_provider(|| session);
+        let board = use_context::<Board>();
+        use_hook(|| {
+            let looking = Rc::new(Cell::new(false));
+            let look = move || {
+                if looking.replace(true) {
+                    return;
+                }
+                let (board, looking) = (board.clone(), looking.clone());
+                spawn_forever(async move {
+                    session.look(board).await;
+                    looking.set(false);
+                });
+            };
+            look();
+            listen("visibilitychange", {
+                let look = look.clone();
+                move |_| look()
+            });
+            listen("focus", move |_| look());
+        });
+    }
+
+    /// Follows the delegate: another tab may have logged in or out.
+    async fn look(mut self, board: Board) {
+        let before = self.member.peek().clone();
+        let there = async { keeper().await?.who(&board).await };
+        // Without an answer, all stays as it is.
+        let there = there.await.unwrap_or(before.clone());
+        if there != before && before == *self.member.peek() && !self.busy() {
+            self.forget();
+            if let Some(there) = there {
+                self.log_in(there, board);
+            }
+        }
+        if !*self.known.peek() {
+            self.known.set(true);
+        }
+    }
+
+    pub async fn signer(self) -> Result<LoggedIn, String> {
+        let pass = self.member.peek().clone();
+        Ok(LoggedIn {
+            pass: pass.ok_or("You are logged out.")?,
+            keeper: keeper().await?,
+        })
     }
 
     /// Also looks up the name that the member used last.
-    pub fn log_in(mut self, member: Member, board: Board) {
-        let id = member.id();
+    pub fn log_in(mut self, member: Pass, board: Board) {
+        let id = member.member;
         self.member.set(Some(member));
         spawn_forever(async move {
             // The node throws them away when a newer webUI arrives, and this page may need them then.
@@ -72,7 +128,7 @@ impl Session {
         spawn_forever(async move {
             let last =
                 async { nickname(&mut Node::connect(&server()).await?, &board, code, id).await };
-            let same = |member: &Option<Member>| member.as_ref().is_some_and(|m| m.id() == id);
+            let same = |member: &Option<Pass>| member.as_ref().is_some_and(|m| m.member == id);
             if let Ok(Some(last)) = last.await {
                 if same(&self.member.peek()) && self.nickname.peek().is_empty() {
                     self.nickname.set(last);
@@ -81,7 +137,8 @@ impl Session {
         });
     }
 
-    pub fn log_out(mut self) {
+    /// Clears this page. The key itself stays in the delegate.
+    pub fn forget(mut self) {
         self.member.set(None);
         self.nickname.set(String::new());
         self.writings.write().clear();
@@ -330,14 +387,12 @@ fn with_address(preview: Option<Vec<u8>>) -> Result<Option<Preview>, String> {
 }
 
 fn submit(session: Session, shown: Shown, board: Board, thread: Option<Id>) {
-    let member = session.member.peek().clone();
-    let Some(member) = member else { return };
     session.change(thread, |w| {
         w.draft.nickname = session.nickname.peek().clone();
         (w.busy, w.wrong) = (Some("Sending ..."), None);
     });
     spawn_forever(async move {
-        match send_writing(session, shown, &board, thread, &member).await {
+        match send_writing(session, shown, &board, thread).await {
             Ok(post) => {
                 session.writings.clone().write().remove(&thread);
                 let here = Route::parse(&window().location().hash().unwrap_or_default());
@@ -362,7 +417,6 @@ async fn send_writing(
     shown: Shown,
     board: &Board,
     thread: Option<Id>,
-    member: &Member,
 ) -> Result<PostRef, String> {
     let writing = session.writings.peek().get(&thread).cloned();
     let Writing {
@@ -371,17 +425,19 @@ async fn send_writing(
         signed,
         ..
     } = writing.unwrap_or_default();
+    let by = session.signer().await?;
     let mut node = Node::connect(&server()).await?;
     let post = match signed {
         Some(post) => post,
         None => {
             let known = posts_here(shown, thread);
             // First without the file, so that no file is sent for a post that cannot be.
-            draft.sign(member, thread, &known, crate::now())?;
+            draft.body(&by.pass, thread, &known, crate::now())?;
             if let Some(file) = file {
                 draft.attachment = Some(attach(&mut node, file).await?);
             }
-            draft.sign(member, thread, &known, crate::now())?
+            let body = draft.body(&by.pass, thread, &known, crate::now())?;
+            by.sign_post(body).await?
         }
     };
     session.change(thread, |w| w.signed = Some(post.clone()));

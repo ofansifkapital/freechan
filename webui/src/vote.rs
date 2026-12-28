@@ -98,9 +98,7 @@ impl Votes {
     }
 
     async fn send(mut self, session: Session, board: &Board) {
-        let Some(by) = session.member.peek().clone() else {
-            return;
-        };
+        let by = session.signer().await;
         let mut tries = 0;
         // Nothing else changes it meanwhile.
         let mut tally = self.tally.peek().clone();
@@ -114,7 +112,7 @@ impl Votes {
                         &mut node,
                         board,
                         code,
-                        &by,
+                        by.as_ref()?,
                         (&at, choice),
                         &mut tally,
                         now(),
@@ -151,7 +149,7 @@ impl Votes {
             }
             let sent = async {
                 let mut node = Node::connect(&server()).await?;
-                judge(&mut node, board, code, &by, &mut tally, now()).await
+                judge(&mut node, board, code, by.as_ref()?, &mut tally, now()).await
             };
             if let Err(why) = sent.await {
                 tries += 1;

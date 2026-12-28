@@ -1,53 +1,54 @@
-//! Logging in with a SkeletonKey. It stays in the memory of this tab, and is never sent.
+//! Logging in with a SkeletonKey, which then stays in the member's own node.
 
-use crate::{compose::Session, thread::By, window};
+use crate::{
+    compose::{keeper, Session},
+    thread::By,
+    window,
+};
 use dioxus::{prelude::*, web::WebEventExt};
-use freechan_client::{Author, Board, Member};
+use freechan_client::{Author, Board, Member, Signer};
 use wasm_bindgen::JsCast;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Open {
+    Import,
+    Export,
+    LogOut,
+}
 
 #[component]
 pub fn Login(board: Board) -> Element {
     let session = use_context::<Session>();
-    let mut open = use_signal(|| false);
-    let known = session.member.read().clone();
+    let mut open = use_signal(|| None);
+    let done = move |()| open.set(None);
     rsx! {
         div { class: "login",
-            if let Some(member) = &known {
+            if let Some(pass) = &*session.member.read() {
                 By {
                     author: Author {
-                        id: member.id(),
+                        id: pass.member,
                         nickname: None,
-                        since: member.credential.since(),
+                        since: pass.credential.since(),
                     },
                 }
-                button { onclick: move |_| open.set(true), "Export ID" }
-            } else {
-                button { onclick: move |_| open.set(true), "Import ID" }
-            }
-            if known.is_some() {
-                button { disabled: session.busy(), onclick: move |_| session.log_out(), "Log out" }
+                button { onclick: move |_| open.set(Some(Open::Export)), "Export ID" }
+                button { disabled: session.busy(), onclick: move |_| open.set(Some(Open::LogOut)), "Log out" }
+            } else if *session.known.read() {
+                button { onclick: move |_| open.set(Some(Open::Import)), "Import ID" }
             }
         }
-        if open() {
+        if let Some(what) = open() {
             dialog {
                 onmounted: |event| {
                     let dialog: web_sys::HtmlDialogElement = event.data().as_web_event().unchecked_into();
                     // This makes the page behind it wait, and Escape close it.
                     dialog.show_modal().expect("it is on the page and closed");
                 },
-                oncancel: move |_| open.set(false),
-                if let Some(member) = known {
-                    Export { text: member.export(), done: move |_| open.set(false) }
-                } else {
-                    Import {
-                        board: board.clone(),
-                        done: move |new: Option<Member>| {
-                            if let Some(new) = new {
-                                session.log_in(new, board.clone());
-                            }
-                            open.set(false);
-                        },
-                    }
+                oncancel: move |_| open.set(None),
+                match what {
+                    Open::Import => rsx! { Import { board, done } },
+                    Open::Export => rsx! { Export { board, done } },
+                    Open::LogOut => rsx! { LogOut { done } },
                 }
             }
         }
@@ -55,12 +56,59 @@ pub fn Login(board: Board) -> Element {
 }
 
 #[component]
-fn Import(board: Board, done: EventHandler<Option<Member>>) -> Element {
+fn LogOut(done: EventHandler<()>) -> Element {
+    let session = use_context::<Session>();
+    let mut wrong = use_signal(|| None::<String>);
+    let log_out = move |_| async move {
+        match async { keeper().await?.forget().await }.await {
+            Ok(()) => {
+                session.forget();
+                done.call(());
+            }
+            Err(why) => wrong.set(Some(why)),
+        }
+    };
+    rsx! {
+        h2 { "Log out" }
+        p { "This removes your SkeletonKey from your Freenet node, and logs out all your tabs. Do you have a copy of it? Without one, you can never write as this member again. \"Export ID\" gives you one." }
+        if let Some(wrong) = &*wrong.read() {
+            p { role: "alert", "{wrong}" }
+        }
+        p { class: "buttons",
+            button { onclick: move |_| done.call(()), "Cancel" }
+            button { onclick: log_out, "I have a copy, log out" }
+        }
+    }
+}
+
+#[component]
+fn Import(board: Board, done: EventHandler<()>) -> Element {
+    let session = use_context::<Session>();
+    let mut waits = use_signal(|| false);
     let mut text = use_signal(String::new);
     let mut wrong = use_signal(|| None::<String>);
+    let import = move |_| {
+        let board = board.clone();
+        async move {
+            waits.set(true);
+            let kept = async {
+                let member = Member::read(&text.peek(), &board)?;
+                keeper().await?.keep(&member).await?;
+                Ok(member.pass())
+            };
+            match kept.await {
+                Ok(pass) => {
+                    session.log_in(pass, board.clone());
+                    done.call(());
+                }
+                Err(why) => wrong.set(Some(why)),
+            }
+            waits.set(false);
+        }
+    };
     rsx! {
         h2 { "Import ID" }
-        p { "Paste your SkeletonKey here, or choose the file you keep it in. It stays in this tab, and closing the tab logs you out." }
+        p { "Paste your SkeletonKey here, or choose the file you keep it in. It stays in your Freenet node until you log out. Everyone who uses this computer can write as you until then." }
         // Some browsers send text to a server to check its spelling.
         textarea {
             aria_label: "SkeletonKey",
@@ -89,20 +137,39 @@ fn Import(board: Board, done: EventHandler<Option<Member>>) -> Element {
             p { role: "alert", "{wrong}" }
         }
         p { class: "buttons",
-            button { onclick: move |_| done.call(None), "Cancel" }
-            button {
-                onclick: move |_| match Member::read(&text.read(), &board) {
-                    Ok(member) => done.call(Some(member)),
-                    Err(why) => wrong.set(Some(why)),
-                },
-                "Import"
-            }
+            button { onclick: move |_| done.call(()), "Cancel" }
+            button { disabled: waits(), onclick: import, "Import" }
+        }
+    }
+}
+
+/// Freenet asks the member before it gives the key.
+#[component]
+fn Export(board: Board, done: EventHandler<()>) -> Element {
+    let key = use_resource(move || {
+        let board = board.clone();
+        async move { Ok::<_, String>(keeper().await?.export(&board).await?.export()) }
+    });
+    rsx! {
+        h2 { "Export ID" }
+        match &*key.read() {
+            Some(Ok(text)) => rsx! { Key { text: text.clone(), done } },
+            other => rsx! {
+                if let Some(Err(why)) = other {
+                    p { role: "alert", "{why}" }
+                } else {
+                    p { role: "status", "Freenet asks you first whether freechan may read your key. The question is above this page, for a minute." }
+                }
+                p { class: "buttons",
+                    button { onclick: move |_| done.call(()), "Close" }
+                }
+            },
         }
     }
 }
 
 #[component]
-fn Export(text: String, done: EventHandler<()>) -> Element {
+fn Key(text: String, done: EventHandler<()>) -> Element {
     let mut copied = use_signal(|| false);
     // Not the text itself as the address: browsers keep the addresses of downloads.
     let file = use_hook(|| {
@@ -130,7 +197,6 @@ fn Export(text: String, done: EventHandler<()>) -> Element {
         }
     };
     rsx! {
-        h2 { "Export ID" }
         p { "This is your SkeletonKey. Whoever has it can write in your name, so show it to nobody. Keep a copy in a safe place: nobody can give you a lost one again." }
         textarea { id: "skeletonkey", aria_label: "SkeletonKey", readonly: true, spellcheck: false, autocomplete: "off", value: "{text}" }
         p { class: "buttons",

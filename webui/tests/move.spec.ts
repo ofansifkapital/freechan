@@ -1,7 +1,7 @@
 import type { FrameLocator, Page } from "@playwright/test";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { button, expect, folder, inside, login, test, url } from "./board";
+import { button, expect, folder, inside, login, logout, test, url } from "./board";
 
 // All move the same board.
 test.describe.configure({ mode: "default" });
@@ -18,9 +18,10 @@ async function visit(app: FrameLocator) {
   await expect(app.locator("article.post").first()).toBeVisible();
 }
 
+/** At the other node, because all tabs at one node share the login. */
 async function open(page: Page) {
   const other = await page.context().newPage();
-  await other.goto(url);
+  await other.goto(url.replace(":7572/", ":7571/"));
   return inside(other);
 }
 
@@ -44,6 +45,7 @@ async function onlyNew(page: Page, link: string) {
 
 test("a board moves to new contracts with all its posts", async ({ page, app }) => {
   test.setTimeout(240_000);
+  await logout(app);
   const threads = 40;
   await expect(app.locator("article")).toHaveCount(threads);
   const second = async () =>
@@ -80,8 +82,8 @@ test("a board moves to new contracts with all its posts", async ({ page, app }) 
   await expect(async () => expect(await second()).toBe(before)).toPass({ timeout: 20_000 });
   await expect(app.locator("main > nav").last()).toContainText("/ empty /");
 
-  // A member would lose the login, so their page only says so. It still writes to the old box.
-  await expect(banner(member)).toContainText("This logs you out");
+  // A member may be writing, so their page only says so. It still writes to the old box.
+  await expect(banner(member)).toContainText("What you are writing is lost then");
   await expect(banner(member)).not.toContainText("Loading it in");
   expect(await build(member)).toBe(old);
   const late = `A late reply ${Date.now()}`;
@@ -97,7 +99,7 @@ test("a board moves to new contracts with all its posts", async ({ page, app }) 
   // The new version can write, also in a thread that nobody has opened since.
   await button(member, "Reload").click();
   await expect(member.locator(`#board:not([data-build="${old}"])`)).toHaveCount(1);
-  await login(member);
+  await expect(button(member, "Log out")).toBeVisible();
   await member.getByRole("link", { name: "front page" }).click();
   await member.locator("article").nth(12).locator("h2 a").click();
   const text = `After the move ${Date.now()}`;

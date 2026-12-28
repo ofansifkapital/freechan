@@ -1,4 +1,5 @@
-import { button, expect, inside, links, login, motto, test, url } from "./board";
+import type { WebSocket } from "@playwright/test";
+import { expect, inside, motto, test, url } from "./board";
 
 const novels = "Reading thread: long novels";
 const maps = "Maps drawn by hand";
@@ -15,11 +16,17 @@ test("the front page lists the threads, the newest first", async ({ app }) => {
 });
 
 test("one link after another opens, over the same connection", async ({ page, app }) => {
-  let connections = 0;
+  const connections = new Set<WebSocket>();
   page.on("websocket", (socket) => {
-    if (socket.url().includes("/contract/command")) connections++;
+    if (!socket.url().includes("/contract/command")) return;
+    connections.add(socket);
+    socket.on("close", () => connections.delete(socket));
   });
   await page.reload();
+  await expect(app.getByRole("button", { name: "Import ID" })).toBeVisible();
+  // Asking who is logged in takes a short one of its own.
+  await expect(() => expect(connections.size).toBe(1)).toPass();
+  const [first] = connections;
   for (const title of [novels, maps, novels]) {
     await app.getByRole("link", { name: title }).first().click();
     await expect(app.locator("h1")).toHaveText(title);
@@ -27,7 +34,7 @@ test("one link after another opens, over the same connection", async ({ page, ap
     await app.getByRole("link", { name: "front page" }).click();
     await expect(app.locator("h1")).toHaveText("freechan");
   }
-  expect(connections).toBe(1);
+  await expect(() => expect(connections.size === 1 && connections.has(first)).toBe(true)).toPass();
   await expect(app.getByRole("status")).toHaveCount(0);
 });
 
@@ -47,15 +54,6 @@ test("a thread shows its posts, quotes and what the admin hid", async ({ app }) 
 test("a closed thread says so", async ({ app }) => {
   await app.getByRole("link", { name: maps }).first().click();
   await expect(app.getByText("This thread is closed.")).toBeVisible();
-});
-
-test("a full thread says so, and has no form", async ({ page }) => {
-  await page.goto(`${url}${links[39]}`);
-  const app = inside(page);
-  await login(app);
-  await expect(app.getByText("This thread is full: it has 500 posts.")).toBeVisible();
-  await expect(app.locator(".compose")).toHaveCount(0);
-  await expect(button(app, "reply")).toHaveCount(0);
 });
 
 test("a link to a reply opens its thread at that reply", async ({ page, app }) => {
@@ -266,4 +264,21 @@ test("the archive has every thread, by month", async ({ app }) => {
     }
   }
   expect(seen.size).toBe(90);
+});
+
+const name = /^[a-z]+\.[0-9a-f]{6}$/;
+
+test("every post has the name of its author", async ({ app }) => {
+  await app.getByRole("link", { name: "Reading thread: long novels" }).first().click();
+  const authors = app.locator("article.post .by");
+  await expect(authors).toHaveCount(8);
+  const names = await authors.allTextContents();
+  for (const each of names) expect(each).toMatch(name);
+  expect(new Set(names).size).toBe(8);
+  await expect(authors.first()).toHaveAttribute("title", /, has this key since \d{4}-\d\d-\d\d$/);
+});
+
+test("a chosen name never hides the name that comes from the key", async ({ app }) => {
+  await app.locator("h2 a").first().click();
+  await expect(app.locator("article.post .by").first()).toHaveText(/^first_member \([a-z]+\.[0-9a-f]{6}\)$/);
 });

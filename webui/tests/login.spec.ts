@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
-import { box, button, expect, folder, key, login, test } from "./board";
+import type { Page } from "@playwright/test";
+import { box, button, expect, field, folder, inside, key, login, logout, start, test } from "./board";
 
 const file = `${folder}/member.key`;
 // The whole lines between BEGIN and END, and the 32 secret bytes in them.
@@ -10,42 +11,50 @@ const secret = inner.subarray(at, at + 32);
 const secrets = [...lines, secret.toString("latin1"), secret.toString("hex"), secret.toString("base64")];
 const name = /^[a-z]+\.[0-9a-f]{6}$/;
 
-test("every post has the name of its author", async ({ app }) => {
-  await app.getByRole("link", { name: "Reading thread: long novels" }).first().click();
-  const authors = app.locator("article.post .by");
-  await expect(authors).toHaveCount(8);
-  const names = await authors.allTextContents();
-  for (const each of names) expect(each).toMatch(name);
-  expect(new Set(names).size).toBe(8);
-  await expect(authors.first()).toHaveAttribute("title", /, has this key since \d{4}-\d\d-\d\d$/);
-});
+// All share the login of this node.
+test.describe.configure({ mode: "default" });
+test.beforeEach(({ app }) => logout(app));
 
-test("a chosen name never hides the name that comes from the key", async ({ app }) => {
-  await app.locator("h2 a").first().click();
-  await expect(app.locator("article.post .by").first()).toHaveText(/^first_member \([a-z]+\.[0-9a-f]{6}\)$/);
-});
+/** Freenet's own question, which stands above the page. */
+const question = (page: Page) => page.locator("#__freenet_perm_overlay .fn-card");
+const holds = (text: string) => secrets.some((secret) => text.includes(secret));
 
-test("a member logs in, saves the same key again, and logs out", async ({ page, app }) => {
-  const sent: string[] = [];
-  page.on("request", (request) => sent.push(request.url() + (request.postData() ?? "")));
-  page.on("websocket", (socket) =>
-    socket.on("framesent", ({ payload }) => sent.push(Buffer.from(payload).toString("latin1"))),
-  );
-  await page.reload();
+test("a member stays logged in, and only a yes to Freenet's question gives the key back", async ({ page, app }) => {
+  expect(at).toBeGreaterThan(4);
+  expect(lines.length).toBeGreaterThan(3);
   await login(app);
   await expect(app.locator(".login .author")).toHaveText(name);
   await expect(app.getByRole("dialog")).toHaveCount(0);
-  await expect(button(app, "Import ID")).toHaveCount(0);
-
-  // The member stays logged in on other pages, under the same name.
   const mine = await app.locator(".login .author").textContent();
+
+  const seen: string[] = [];
+  page.on("request", (request) => seen.push(request.url() + (request.postData() ?? "")));
+  page.on("websocket", (socket) => {
+    for (const way of ["framesent", "framereceived"] as const)
+      socket.on(way as "framesent", ({ payload }) => seen.push(Buffer.from(payload).toString("latin1")));
+  });
+  await page.reload();
+  await expect(app.locator(".login .author")).toHaveText(mine!);
+  // The member stays logged in on other pages, under the same name.
   const title = "What did you repair this winter?";
   await app.getByRole("link", { name: title }).first().click();
   await expect(app.locator("h1")).toHaveText(title);
   await expect(app.locator("article.post .own").first()).toHaveText(` (${mine})`);
 
   await button(app, "Export ID").click();
+  await expect(question(page)).toContainText("Whoever gets it can write in your name for ever");
+  await question(page).getByRole("button", { name: "No", exact: true }).click();
+  await expect(app.getByRole("alert")).toContainText("You did not say yes");
+  await button(app, "Close").click();
+  expect(seen.length).toBeGreaterThan(0);
+  expect(seen.filter(holds)).toEqual([]);
+  for (const frame of page.frames()) expect(holds(await frame.content())).toBe(false);
+
+  await button(app, "Export ID").click();
+  await question(page).getByRole("button", { name: "Show my key" }).click();
   await expect(box(app)).toHaveValue(key);
+  // The test can see the key when it is on its way.
+  expect(seen.filter(holds)).not.toEqual([]);
   const saving = page.waitForEvent("download");
   await app.getByRole("link", { name: "Save as a file" }).click();
   const saved = await saving;
@@ -58,33 +67,40 @@ test("a member logs in, saves the same key again, and logs out", async ({ page, 
   await expect(app.getByRole("dialog")).toHaveCount(0);
 
   await button(app, "Log out").click();
+  await expect(app.getByRole("dialog")).toContainText("Do you have a copy of it?");
+  await button(app, "Cancel").click();
+  await expect(button(app, "Log out")).toBeVisible();
+  await logout(app);
+  await page.reload();
   await expect(button(app, "Import ID")).toBeVisible();
   await expect(app.locator(".login .author")).toHaveCount(0);
 
-  expect(at).toBeGreaterThan(4);
-  expect(lines.length).toBeGreaterThan(3);
-  expect(sent.length).toBeGreaterThan(0);
-  expect(sent.filter((each) => secrets.some((secret) => each.includes(secret)))).toEqual([]);
-  for (const frame of page.frames()) {
-    const content = await frame.content();
-    expect(secrets.filter((secret) => content.includes(secret))).toEqual([]);
-  }
-});
-
-test("the copy button copies the whole key", async ({ page, app }) => {
-  await login(app);
-  await button(app, "Export ID").click();
-  await button(app, "Copy").click();
-  await button(app, "Close").click();
-  await button(app, "Log out").click();
   await button(app, "Import ID").click();
+  await expect(box(app)).toHaveValue("");
   await box(app).press("Control+V");
   await expect(box(app)).toHaveValue(key);
   await page.keyboard.press("Escape");
   await expect(app.getByRole("dialog")).toHaveCount(0);
-  // It is gone from the box too.
-  await button(app, "Import ID").click();
-  await expect(box(app)).toHaveValue("");
+});
+
+test("all tabs share the login", async ({ page, app }) => {
+  const second = await page.context().newPage();
+  await second.goto(page.url());
+  const other = inside(second);
+  await expect(button(other, "Import ID")).toBeVisible();
+  await login(other);
+  await expect(button(other, "Log out")).toBeVisible();
+  // As when the member comes back to this tab. A browser without a screen does not say so.
+  const back = (tab: Page) => tab.frames().find((f) => f.url().includes("__sandbox"))!.evaluate(() => void window.dispatchEvent(new Event("focus")));
+  await back(page);
+  await expect(button(app, "Log out")).toBeVisible();
+  await logout(app);
+  // It can sign nothing any more, whether or not it noticed before the click.
+  const good = other.locator("article").getByRole("button", { name: "good post", disabled: false, pressed: false }).nth(5);
+  await good.click();
+  await expect(other.getByRole("alert").first()).toHaveText(/You are logged out|log in to judge/);
+  await back(second);
+  await expect(button(other, "Import ID")).toBeVisible();
 });
 
 test("a key can come from a file", async ({ app }) => {
@@ -117,9 +133,45 @@ test("a wrong key does not log in, and says why", async ({ app }) => {
   await expect(button(app, "Import ID")).toBeVisible();
 });
 
-test("reloading the page logs out", async ({ page, app }) => {
+test("without a login, a click only says so", async ({ app }) => {
+  await app.locator("article").nth(10).locator("h2 a").click();
+  const post = app.locator("article.post").first();
+  const good = post.getByRole("button", { name: "good post" });
+  await good.click();
+  await expect(post.getByText("log in to judge")).toBeVisible();
+  await expect(good).toHaveAttribute("aria-pressed", "false");
+  await expect(post.getByText("log in to judge")).toHaveCount(0, { timeout: 6000 });
+});
+
+test("only members see the form, and nobody in a closed thread", async ({ app }) => {
+  await expect(app.locator("article").first()).toBeVisible();
+  await expect(app.getByRole("link", { name: "+ new thread" })).toHaveCount(0);
+  await app.getByRole("link", { name: "What did you repair this winter?" }).first().click();
+  await expect(app.locator("article.post").first()).toBeVisible();
+  await expect(app.locator(".compose")).toHaveCount(0);
   await login(app);
-  await expect(button(app, "Log out")).toBeVisible();
-  await page.reload();
-  await expect(button(app, "Import ID")).toBeVisible();
+  await expect(app.locator(".compose")).toBeVisible();
+  await app.getByRole("link", { name: "front page" }).click();
+  await app.getByRole("link", { name: "Maps drawn by hand" }).first().click();
+  await expect(app.getByText("This thread is closed.")).toBeVisible();
+  await expect(app.locator(".compose")).toHaveCount(0);
+  await expect(button(app, "reply")).toHaveCount(0);
+});
+
+test("what is written stays while the member looks around, and log out clears it", async ({ app }) => {
+  await login(app);
+  await start(app, "Not sent");
+  await field(app, "Name").fill("Capital");
+  await button(app, "Send").click();
+  await expect(app.locator(".compose").getByRole("alert")).toContainText("A name has at most 24 characters");
+  await app.getByRole("link", { name: "front page" }).click();
+  await app.getByRole("link", { name: "+ new thread" }).click();
+  await expect(field(app, "Title")).toHaveValue("Not sent");
+  await expect(field(app, "books")).toBeChecked();
+  await expect(field(app, "Text")).toHaveValue("The first post.");
+  await logout(app);
+  await expect(app.locator(".compose")).toHaveCount(0);
+  await login(app);
+  await expect(field(app, "Title")).toHaveValue("");
+  await expect(field(app, "Text")).toHaveValue("");
 });

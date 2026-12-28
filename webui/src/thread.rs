@@ -20,7 +20,7 @@ pub fn Thread(board: Board, thread: Id, page: ThreadPage, wanted: Option<[u8; 8]
         .and_then(|wanted| page.find(&wanted))
         .map(|post| post.at);
     let missing = wanted.is_some() && found.is_none();
-    let me = session.member.read().as_ref().map(|member| member.id());
+    let me = session.member.read().as_ref().map(|pass| pass.member);
     let vote = |post: &Id| page.vote(&me?, post);
     let title = page.title.clone().unwrap_or("Hidden thread".into());
     rsx! {

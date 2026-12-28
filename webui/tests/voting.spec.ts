@@ -5,7 +5,7 @@ const good = (post: Locator) => post.getByRole("button", { name: "good post" }).
 const junk = (post: Locator) => post.getByRole("button", { name: "junk" }).first();
 const posts = (app: FrameLocator) => app.locator("article.post");
 
-// By their links: other tests move the front page.
+/** By their links: other tests move the front page. */
 const entry = (app: FrameLocator, number: number) =>
   app.locator("article").filter({ has: app.locator(`h2 a[href="${links[number]}"]`) });
 
@@ -53,15 +53,6 @@ test("the front page shows the best reply and the newest", async ({ app }) => {
   expect(await ids.last().getAttribute("href")).toBe(newest);
 });
 
-test("without a login, a click only says so", async ({ app }) => {
-  await open(app, 10);
-  const post = posts(app).first();
-  await good(post).click();
-  await expect(post.getByText("log in to judge")).toBeVisible();
-  await pressed(good(post), false);
-  await expect(post.getByText("log in to judge")).toHaveCount(0, { timeout: 6000 });
-});
-
 test("a vote arrives, can change, and can be taken back", async ({ page, app }) => {
   await login(app);
   await open(app, 11);
@@ -100,9 +91,6 @@ test("a vote is still there after a reload, and quick clicks all count", async (
   await expect(junk(posts(app).nth(3))).toHaveText("1");
   await page.reload();
   await expect(good(posts(app).first())).toHaveText("1");
-  await pressed(good(posts(app).first()), false);
-  await expect(posts(app).nth(3).locator(".text")).toBeVisible();
-  await login(app);
   for (const n of [0, 1, 2]) await pressed(good(posts(app).nth(n)), true);
   await expect(posts(app).nth(3).locator(".text")).toHaveCount(0);
 });

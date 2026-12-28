@@ -1,8 +1,8 @@
 //! What votes mean, and how to cast one.
 
 use crate::{
-    deliver, moved::read_whole, open, send::bans_and_tags, Board, Id, Member, Node, Place,
-    ReputationBox, ThreadBox,
+    deliver, moved::read_whole, open, send::bans_and_tags, Board, Id, Node, Place, ReputationBox,
+    Signer, ThreadBox,
 };
 use freechan_common::v2::{Opinion, PostRef, MAX_BALLOTS, MAX_LINES};
 use freechan_common::Sig;
@@ -108,24 +108,26 @@ pub async fn vote(
     node: &mut Node,
     board: &Board,
     code: impl AsyncFn(&'static str) -> Result<Vec<u8>, String>,
-    by: &Member,
+    by: &impl Signer,
     (at, vote): (&PostRef, Option<bool>),
     tally: &mut Tally,
     now: i64,
 ) -> Result<(), String> {
-    let (bans, _) = bans_and_tags(node, board, &code, &by.issuer, &by.id()).await?;
+    let pass = by.pass();
+    let (bans, _) = bans_and_tags(node, board, &code, &pass.issuer, &pass.member).await?;
     let place = ThreadBox(at.thread_id);
     let held = open(node, board, &code, &place).await?;
     let held = held.ok_or("Freenet cannot find this thread.")?;
     let author = author(&held, &at.post_id).ok_or("Freenet cannot find this post.")?;
-    if author == by.id() {
+    if author == pass.member {
         return Err("This is your own post.".into());
     }
-    let last = held.ballots.get(&by.id());
+    let last = held.ballots.get(&pass.member);
     let mut lines = last.map(|last| last.lines.clone()).unwrap_or_default();
     let before = change_vote(&mut lines, &held, at.post_id, vote)?;
+    let ts = after(last.map(|b| b.ts), now);
+    let ballot = by.sign_ballot(Some(&at.thread_id), lines, ts).await?;
     let before = *tally.unsure.entry(at.post_id).or_insert(before);
-    let ballot = by.ballot(Some(&at.thread_id), lines, after(last.map(|b| b.ts), now));
     let new = ThreadShardState {
         ballots: [(ballot.voter, ballot.clone())].into(),
         moderation: bans,
@@ -192,13 +194,14 @@ pub async fn judge(
     node: &mut Node,
     board: &Board,
     code: impl AsyncFn(&'static str) -> Result<Vec<u8>, String>,
-    by: &Member,
+    by: &impl Signer,
     tally: &mut Tally,
     now: i64,
 ) -> Result<(), String> {
-    let (bans, _) = bans_and_tags(node, board, &code, &by.issuer, &by.id()).await?;
+    let pass = by.pass();
+    let (bans, _) = bans_and_tags(node, board, &code, &pass.issuer, &pass.member).await?;
     let address = *ReputationBox.address(board).id();
-    let mine = |held: Option<ReputationState>| held?.ballots.remove(&by.id());
+    let mine = |held: Option<ReputationState>| held?.ballots.remove(&pass.member);
     let mut last = mine(node.read(&address).await?);
     if last.is_none() && board.before().any(|older| ReputationBox.exists(&older)) {
         // Others may have made the new box before anyone carried the older ones.
@@ -215,7 +218,7 @@ pub async fn judge(
     let ts = after(last.as_ref().map(|last| last.ts), now);
     let mut lines = last.map(|last| last.lines).unwrap_or_default();
     change_opinions(&mut lines, &tally.judged);
-    let ballot = by.ballot(None, lines, ts);
+    let ballot = by.sign_ballot(None, lines, ts).await?;
     tally.sent = Some((tally.judged.len(), ballot.signature));
     let new = ReputationState {
         ballots: [(ballot.voter, ballot.clone())].into(),

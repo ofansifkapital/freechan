@@ -1,8 +1,7 @@
 import type { FrameLocator, Page } from "@playwright/test";
-import { button, expect, inside, login, test, url } from "./board";
+import { button, expect, field, inside, login, test, url } from "./board";
 
 const post = (app: FrameLocator, text: string) => app.locator("article.post").filter({ hasText: text });
-const field = (app: FrameLocator, name: string) => app.locator(".compose").getByLabel(name, { exact: true });
 
 /** A member at the other node, on the same page. */
 async function elsewhere(page: Page) {
@@ -12,9 +11,9 @@ async function elsewhere(page: Page) {
   return inside(other);
 }
 
-/** Opens a thread that no other test writes to. */
+/** Opens a thread that no other test writes to. One that the member voted against has no link in its title. */
 async function open(app: FrameLocator, number: number) {
-  await app.locator("article").nth(number).locator("h2 a").click();
+  await app.locator("article h2 a").nth(number).click();
   await expect(app.locator("article.post").first()).toBeVisible();
 }
 

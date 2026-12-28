@@ -25,7 +25,7 @@ pub fn Threads(board: Board, list: List, found: Option<Listing>, page: usize) ->
     let threads = found.unwrap_or_default().threads;
     let pages = threads.len().div_ceil(THREADS_ON_A_PAGE);
     let here = on_page(&threads, page).cloned();
-    let me = session.member.read().as_ref().map(|member| member.id());
+    let me = session.member.read().as_ref().map(|pass| pass.member);
     let read = |thread: Id| match shown.threads.read().get(&thread) {
         Some(Lookup::Found(page)) => Some(page.clone()),
         _ => None,
