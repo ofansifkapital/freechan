@@ -48,7 +48,13 @@ test("a board moves to new contracts with all its posts", async ({ page, app }) 
   await expect(app.locator("article")).toHaveCount(threads);
   const second = async () =>
     (await app.locator("article").nth(1).innerText()).replace(/\d+\w+ ago|just now/g, "");
-  const before = await second();
+  // The votes and the pictures come a moment after the list.
+  let before = "";
+  await expect(async () => {
+    const last = before;
+    before = await second();
+    expect(before).toBe(last);
+  }).toPass({ intervals: [1000] });
   await visit(app);
   const posts = await app.locator("article.post").count();
   const thread = `#${page.url().split("#")[1]}`;
@@ -71,7 +77,7 @@ test("a board moves to new contracts with all its posts", async ({ page, app }) 
   await expect(banner(app)).toHaveCount(0);
   await app.getByRole("link", { name: "front page" }).click();
   await expect(app.locator("article")).toHaveCount(threads);
-  expect(await second()).toBe(before);
+  await expect(async () => expect(await second()).toBe(before)).toPass({ timeout: 20_000 });
   await expect(app.locator("main > nav").last()).toContainText("/ empty /");
 
   // A member would lose the login, so their page only says so. It still writes to the old box.
