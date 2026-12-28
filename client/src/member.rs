@@ -4,10 +4,11 @@
 use crate::{name, Board, Id};
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use ed25519_dalek::{Signer, SigningKey};
-use freechan_common::v2::{PostV2, SigningBodyV2, POST_NAMESPACE};
+use freechan_common::v2::{Ballot, Line, PostV2, SigningBodyV2, POST_NAMESPACE};
 use freechan_common::{on_board, ssh::envelope, Admin, Certificate, Credential, Sig};
 use ssh_key::private::{Ed25519Keypair, Ed25519PrivateKey, KeypairData, PrivateKey};
 use ssh_key::{public::Ed25519PublicKey, LineEnding};
+use std::collections::BTreeMap;
 
 const START: &str = "-----BEGIN OPENSSH PRIVATE KEY-----";
 const END: &str = "-----END OPENSSH PRIVATE KEY-----";
@@ -30,7 +31,7 @@ impl Member {
         self.key.verifying_key().to_bytes().into()
     }
 
-    /// Signs a post or a vote, whose bytes these are.
+    /// Signs a post or a ballot, whose bytes these are.
     pub fn sign(&self, namespace: &str, body: &[u8]) -> Sig {
         let signed = envelope(namespace, &on_board(&self.board, &self.credential, body));
         self.key.sign(&signed).to_bytes().into()
@@ -48,6 +49,25 @@ impl Member {
             credential: self.credential.clone(),
             body,
         }
+    }
+
+    /// Signs a ballot for a thread, or for the reputation box if that is `None`.
+    pub fn ballot<L: Line>(
+        &self,
+        thread: Option<&Id>,
+        lines: BTreeMap<Id, L>,
+        ts: i64,
+    ) -> Ballot<L> {
+        let mut ballot = Ballot {
+            issuer: self.issuer,
+            voter: self.id(),
+            lines,
+            ts,
+            signature: Sig::new([0; 64]),
+            credential: self.credential.clone(),
+        };
+        ballot.signature = self.sign(L::NAMESPACE, &ballot.signing_bytes(thread));
+        ballot
     }
 
     /// Reads a SkeletonKey, and checks that this board admits it. The errors are for the

@@ -1,4 +1,4 @@
-//! Holds one thread: its first post, replies, votes, the posts of other threads that quote it,
+//! Holds one thread: its first post, replies, ballots, the posts of other threads that quote it,
 //! bans, hidden posts, and whether it is closed.
 
 use freechan_common::{contract_of, v2::*, Admin, Id};
@@ -12,6 +12,8 @@ pub const MAX_POSTS: usize = 500;
 pub const MAX_REPLIES_PER_AUTHOR: usize = 100;
 /// Limits how much one member can add to a thread through quotes.
 pub const MAX_QUOTES_PER_AUTHOR: usize = 32;
+/// Of all members.
+pub const MAX_QUOTES: usize = 1_000;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct ThreadShardParams {
@@ -30,8 +32,9 @@ pub struct ThreadShardState {
     pub quotes: BTreeMap<Id, Note>,
     /// Hidden posts stay, and clients do not show them.
     pub moderation: Moderation,
-    /// By voter and post.
-    pub votes: BTreeMap<(Id, Id), VoteRecord>,
+    /// A line can be about a post that is not here, or by the voter. Clients skip those.
+    #[serde(default)]
+    pub ballots: Ballots<bool>,
     pub closed: Option<CloseRecord>,
 }
 
@@ -49,8 +52,8 @@ impl Contents for ThreadShardState {
             DeltaPayload::Tombstone(t) => s.moderation = Moderation::from_hidden(t),
             DeltaPayload::Ban(b) => s.moderation = Moderation::from_ban(b),
             DeltaPayload::CloseThread(c) => s.closed = Some(c),
-            DeltaPayload::Vote(v) => drop(s.votes.insert((v.voter, *v.target.key()), v)),
-            DeltaPayload::Tags(_) => return Err("this change is not for a thread".into()),
+            DeltaPayload::Ballot(b) => drop(s.ballots.insert(b.voter, b)),
+            _ => return Err("this change is not for a thread".into()),
         }
         Ok(s)
     }
@@ -60,7 +63,7 @@ impl Contents for ThreadShardState {
         retain_one(&mut self.closed, wanted);
         retain(&mut self.replies, wanted);
         retain(&mut self.quotes, wanted);
-        retain(&mut self.votes, wanted);
+        retain(&mut self.ballots, wanted);
         self.moderation.retain(wanted);
     }
 
@@ -80,9 +83,9 @@ impl Contents for ThreadShardState {
             filed(note.post_id() == *id && note.thread_id() != here)?;
             note.verify(&admin)?;
         }
-        for ((voter, post), v) in &self.votes {
-            filed(v.voter == *voter && v.target == VoteTarget::Post(*post))?;
-            v.verify(&admin)?;
+        for (voter, ballot) in &self.ballots {
+            filed(ballot.voter == *voter)?;
+            ballot.verify(&admin, Some(&here))?;
         }
         if let Some(c) = &self.closed {
             filed(c.thread_id == here)?;
@@ -101,7 +104,7 @@ impl Contents for ThreadShardState {
             keep(&mut self.quotes, id, note, |_| ());
         }
         self.moderation.add(new.moderation);
-        self.moderation.add_votes(&mut self.votes, new.votes);
+        self.moderation.add_ballots(&mut self.ballots, new.ballots);
     }
 
     fn settle(&mut self, _: &Self::Settings) {
@@ -111,8 +114,7 @@ impl Contents for ThreadShardState {
         self.quotes.retain(|id, n| {
             !known.is_banned(&n.head.issuer, &n.head.author) && !known.is_hidden(id)
         });
-        self.votes
-            .retain(|_, v| !known.is_banned(&v.issuer, &v.voter));
+        known.settle_ballots(&mut self.ballots);
         if let Some(c) = &self.closed {
             self.replies.retain(|id, _| c.kept.contains(id));
         }
@@ -122,10 +124,10 @@ impl Contents for ThreadShardState {
 
         let (op, replies) = (self.op.as_ref().map(PostV2::post_id), &self.replies);
         let here = |post: &Id| op == Some(*post) || replies.contains_key(post);
-        self.votes.retain(|(_, post), _| here(post));
         self.quotes
             .retain(|_, n| n.head.post_refs.iter().any(|r| here(&r.post_id)));
         let (author, date) = (|n: &Note| n.head.author, |n: &Note| n.head.timestamp);
         keep_first(&mut self.quotes, MAX_QUOTES_PER_AUTHOR, author, date);
+        keep_first(&mut self.quotes, MAX_QUOTES, |_| (), date);
     }
 }

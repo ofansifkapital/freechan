@@ -62,13 +62,11 @@ fn post() {
     );
 }
 
-#[test]
-fn vote() {
-    let vote = |target| VoteRecord {
+fn ballot<L>(lines: [(Id, L); 2]) -> Ballot<L> {
+    Ballot {
         issuer: id(8),
         voter: id(1),
-        target,
-        approve: true,
+        lines: lines.into(),
         ts: 2,
         signature: no_signature(),
         credential: Credential {
@@ -82,12 +80,24 @@ fn vote() {
                 signature: no_signature(),
             },
         },
-    };
-    let post = vote(VoteTarget::Post(id(3)));
-    let author = vote(VoteTarget::Author(id(3)));
+    }
+}
+
+#[test]
+fn ballots() {
+    let votes = ballot([(id(3), true), (id(4), false)]);
+    let opinions = ballot([(id(3), (5, 6)), (id(4), (7, 0))]);
     assert_eq!(
-        [post, author].map(|vote| hash(vote.signing_bytes())),
-        ["20100b3374f947f2", "cab9b098a46adf34"]
+        [
+            votes.signing_bytes(Some(&id(9))),
+            opinions.signing_bytes(None)
+        ]
+        .map(hash),
+        ["f052e58874566167", "a9672b358d286874"]
+    );
+    assert_eq!(
+        [<bool as Line>::NAMESPACE, <Opinion as Line>::NAMESPACE],
+        ["freechan-ballot", "freechan-opinions"]
     );
 }
 

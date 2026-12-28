@@ -173,7 +173,6 @@ impl<C: AsyncFn(&'static str) -> Result<Vec<u8>, String>> Sender<'_, C> {
         let profile = UserShardState {
             notes: [(note.post_id(), note.clone())].into(),
             moderation: self.bans.clone(),
-            ..Default::default()
         };
         deliver(self.node, board, &self.code, &ProfileBox(author), &profile).await?;
 

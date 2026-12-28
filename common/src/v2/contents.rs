@@ -1,8 +1,8 @@
 //! What every box does in the same way with what arrives.
 
 use super::{
-    keep, pack, retain, BanRecord, DeltaEnvelope, DeltaPayload, TombstoneRecordV2, VoteRecord,
-    Wanted, ENVELOPE_VERSION,
+    keep, pack, retain, BanRecord, DeltaEnvelope, DeltaPayload, TombstoneRecordV2, Wanted,
+    ENVELOPE_VERSION,
 };
 use crate::{Admin, Id};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -241,21 +241,6 @@ impl Moderation {
 
     pub fn is_hidden(&self, post: &Id) -> bool {
         self.hidden.contains_key(post)
-    }
-
-    /// Adds votes that passed `check`. Those that are banned go first: a member can have two
-    /// issuers, and a vote through the banned one must not take the place of the other.
-    pub fn add_votes<K: Ord>(
-        &self,
-        held: &mut BTreeMap<K, VoteRecord>,
-        mut new: BTreeMap<K, VoteRecord>,
-    ) {
-        for votes in [&mut *held, &mut new] {
-            votes.retain(|_, v| !self.is_banned(&v.issuer, &v.voter));
-        }
-        for (key, vote) in new {
-            keep(held, key, vote, VoteRecord::rank);
-        }
     }
 
     pub fn retain(&mut self, wanted: Wanted) {

@@ -244,19 +244,20 @@ fn a_missing_box_is_sent_once_for_each_time_it_is_asked_for() {
 }
 
 #[test]
-fn a_vote_through_a_banned_issuer_does_not_replace_a_good_one() {
+fn a_ballot_through_a_banned_issuer_does_not_replace_a_good_one() {
     let stolen = key(77);
     let (good, bad) = (member(5), member_of(&stolen, 5));
     let place = ThreadBox(first().post_id());
     let old = |by: &Member, ts| {
-        let vote = freechan_tools::vote(by, VoteTarget::Post(first().post_id()), true, ts);
+        let id = first().post_id();
+        let ballot = by.ballot(Some(&id), [(id, true)].into(), ts);
         let mut old = thread(&[]);
-        old.add(ThreadShardState::from_change(DeltaPayload::Vote(vote)).unwrap());
+        old.add(ThreadShardState::from_change(DeltaPayload::Ballot(ballot)).unwrap());
         old
     };
     let bans = Moderation::from_ban(ban(&admin(), bad.issuer, 5, "stolen"));
     let settings = place.settings(&board());
     let older = [&old(&bad, 9), &old(&good, 3)];
     let (whole, _) = carry(&settings, &Default::default(), older, &bans);
-    assert_eq!(whole.votes.len(), 1);
+    assert_eq!(whole.ballots.len(), 1);
 }
