@@ -200,8 +200,3 @@ from it.
 
 Members should use a key for freechan alone in any case. Some sites show the public SSH keys of their
 users, and that would tell who a member is.
-
-## Open
-
-- A full page where every one of the 4,000 notes has another author takes 3.0 s to check, against 1.3 s with
-  few authors (measured). Votes have no limit yet, which is worse. Settle that with voting, before the launch.

@@ -164,8 +164,12 @@ Rules that hold in both boxes:
   signature covers all of it. Clients skip them.
 
 **Sending a vote.** First the thread: read the ballot there, change one line, send it. Then the reputation box, with what
-that changed. If the second step fails, the webUI tries again, and then once more with the next vote. When the
-tab closes in between, that count stays wrong by one.
+that changed. If the second step fails, the webUI tries again, and then once more with the next vote. A connection can break
+when a ballot has arrived and its answer has not, so `Tally` remembers what went out last, and nothing counts twice. When the
+member closes the tab or logs out in between, that count stays wrong by one.
+
+A member can replace their own ballot as often as they like. Nothing grows, but every copy has to take each one. A contract has
+no clock, so it cannot limit this. The remedy is a ban.
 
 The webUI follows no box for this. It reads the reputation box when it opens, and again after 10 minutes at the
 earliest. Until it has it, every vote weighs 1. For a list it reads the threads on the page once.
