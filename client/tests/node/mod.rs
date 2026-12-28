@@ -4,7 +4,7 @@
 #![allow(dead_code)]
 
 use freechan_client::*;
-use freechan_common::v2::updated;
+use freechan_common::v2::{is_valid, updated};
 use freechan_index::IndexState;
 use freechan_reputation::ReputationState;
 use freechan_thread_shard::ThreadShardState;
@@ -39,6 +39,19 @@ fn update(program: &[u8], settings: &[u8], state: &[u8], new: &[u8]) -> Result<V
         updated::<ReputationState>(settings, state, it)
     } else {
         updated::<UserShardState>(settings, state, it)
+    }
+}
+
+/// Freenet checks a new box as it is, and does not leave out what does not belong there.
+fn check(program: &[u8], settings: &[u8], new: &[u8]) -> Result<(), String> {
+    if program.starts_with(b"index") {
+        is_valid::<IndexState>(settings, new)
+    } else if program.starts_with(b"thread") {
+        is_valid::<ThreadShardState>(settings, new)
+    } else if program.starts_with(b"reputation") {
+        is_valid::<ReputationState>(settings, new)
+    } else {
+        is_valid::<UserShardState>(settings, new)
     }
 }
 
@@ -86,24 +99,23 @@ pub async fn node() -> (String, Store) {
                                 };
                                 let (program, settings) =
                                     (c.code().data().to_vec(), c.params().as_ref().to_vec());
-                                let old = store
-                                    .get(key.id())
-                                    .map(|h| h.state.clone())
-                                    .unwrap_or_default();
-                                let new =
-                                    update(&program, &settings, &old, state.as_ref()).unwrap();
-                                store.insert(
-                                    *key.id(),
-                                    Held {
+                                let old = store.get(key.id()).map(|h| h.state.clone());
+                                let new = match old {
+                                    Some(old) => update(&program, &settings, &old, state.as_ref()),
+                                    None => check(&program, &settings, state.as_ref())
+                                        .map(|()| state.as_ref().to_vec()),
+                                };
+                                new.map_err(|why| why.into()).map(|new| {
+                                    let held = Held {
                                         key,
                                         program,
                                         settings,
                                         state: new,
-                                    },
-                                );
-                                Ok(HostResponse::ContractResponse(
-                                    ContractResponse::PutResponse { key },
-                                ))
+                                    };
+                                    store.insert(*key.id(), held);
+                                    let yes = ContractResponse::PutResponse { key };
+                                    HostResponse::ContractResponse(yes)
+                                })
                             }
                             ContractRequest::Update {
                                 key,

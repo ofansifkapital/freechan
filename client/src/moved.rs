@@ -123,8 +123,8 @@ pub async fn deliver<P: Place>(
     place: &P,
     contents: &P::Held,
 ) -> Result<(), String> {
-    let (address, contents) = (place.address(board), pack(contents));
-    if node.update(address, contents.clone()).await.is_ok() {
+    let (address, whole) = (place.address(board), pack(contents));
+    if node.update(address, whole.clone()).await.is_ok() {
         return Ok(());
     }
     let code = code(P::PROGRAM).await?;
@@ -135,8 +135,19 @@ pub async fn deliver<P: Place>(
             P::PROGRAM
         ));
     }
-    let settings = pack(&place.settings(board));
-    node.put(contract(&code, settings), contents).await
+    let settings = place.settings(board);
+    let new = contract(&code, pack(&settings));
+    let put = node.put(new.clone(), whole.clone()).await;
+    if put.is_ok() {
+        return put;
+    }
+    // Freenet refuses a new box that has anything which would not stay in it.
+    let mut stays = contents.clone();
+    stays.settle(&settings);
+    match pack(&stays) {
+        stays if stays == whole => put,
+        stays => node.put(new, stays).await,
+    }
 }
 
 /// The contents of a box, or of its newest predecessor if Freenet cannot find it. The older box

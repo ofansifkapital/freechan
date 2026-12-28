@@ -166,3 +166,18 @@ async fn an_empty_box_from_a_move_in_between_does_not_hide_the_older_one() {
     let post = reply(&member(2), op.post_id(), "new", 1_798_000_009);
     send(n, &board, code3, &post).await.unwrap();
 }
+
+/// The archive keeps no replies of members to their own threads, and Freenet refuses a new box with anything
+/// that would not stay.
+#[tokio::test]
+async fn a_reply_to_ones_own_thread_makes_the_page_of_the_archive() {
+    let (server, _s) = node().await;
+    let (op, _) = old(&server).await;
+    let mut n = Node::connect(&server).await.unwrap();
+    let post = reply(&member(1), op.post_id(), "more", 1_798_000_009);
+    send(&mut n, &new_board(), code2, &post).await.unwrap();
+    let month = List::Archive(Month::of(op.body.timestamp).unwrap());
+    let archive: Option<IndexState> = n.read(new_board().list(&month).id()).await.unwrap();
+    let notes: Vec<Id> = archive.unwrap().notes.into_keys().collect();
+    assert_eq!(notes, [op.post_id()]);
+}
