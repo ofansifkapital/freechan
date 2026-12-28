@@ -1,6 +1,6 @@
 # Handoff
 
-Written on commit: 16aa5902e3d2bd01fd7645d9d67af1fdcca9ba21
+Written on commit: 46a10dee74968470510698b14a701baafcdfe171
 Date: 29 December 2026
 Branch: claude/delegate. It stands on `claude/voting`, which is not merged either.
 
@@ -22,10 +22,13 @@ order below. The aim for the launch with the real keys is 1 January.
 
 One at a time.
 
-1. **How many notes may a page hold?** A full front page takes 1.3 s to check with few authors, and 3.0 s when all 4,000 notes have
+1. **Before the first real move: where does a key that was made in the browser wait for its certificate?** `~/freechan-session-12.md`,
+   question 1. In the member's node (recommended), the delegate needs one more message. Its file can change cheaply only until the move
+   brings it to testchan.
+2. **How many notes may a page hold?** A full front page takes 1.3 s to check with few authors, and 3.0 s when all 4,000 notes have
    different ones (measured on a Core Ultra 7 155H). Freenet stops a check after 5 s. The user finds this fast enough, and says to
    think of a Raspberry Pi 5 at least. Measure on a Pi during the trial, then ask once more.
-2. **May a page load a new version by itself for a member who is logged in?** Until now the answer was never. But members now stay
+3. **May a page load a new version by itself for a member who is logged in?** Until now the answer was never. But members now stay
    logged in, so their pages would hardly ever do it. Now a new version could wait only while something is being written.
 
 ## What this session did
@@ -45,11 +48,10 @@ are: 100 replies in a thread, 200 notes on the front page.
 `delegate/freechan-delegate.wasm` logs everyone out**, and carrying a key from an old delegate to a new one is not built. After the
 first release, change it only together with that.
 
-Two fresh reviews found no way to get the key out without the member's yes. They found that "Import ID" and "Log out" could throw away the
-key of another member who had logged in in another tab. The delegate now refuses both, so its file is another one than at first. The other
-faults were in the page and in the counts of votes, and are repaired too, each with a test that notices when the repair is gone. Nobody
-has reviewed the repairs of the second review (the last commits before this handoff). They are small. Whether to have them read
-before the first move is for the user to say.
+Three fresh reviews found no way to get the key out without the member's yes. The first two found that "Import ID" and "Log out" could
+throw away the key of another member who had logged in in another tab. The delegate now refuses both, so its file is another one than
+at first. The third found nothing serious. What was repaired has tests that notice when the repair is gone. Only the last two repairs,
+after the third review, have not been read by anyone else: `c05e04d` and `46a10de`.
 
 **A rehearsal of the trial**, on three private nodes, with the words of `docs/launch.md`: publishing from `master`, certifying, writing at two
 nodes, banning, closing, `freechan-annals` on the third node, and then the first move to `claude/delegate`. All of it worked, and the
@@ -65,8 +67,8 @@ counts, so that all copies agree; the user agreed to keep that. testchan's progr
 In a real Firefox (153, without a screen) importing, exporting, signing and logging out work. There we also found that after a move, a
 reply to one's own thread could fail for good. This is repaired in `05c77fa`.
 
-Tested, on private networks with Freenet 1.0.0 only: 181 Rust tests and 67 browser tests on new boards (66 of them in one run, and the last alone after
-its test was corrected); `fdev verify-merge` on
+Tested, on private networks with Freenet 1.0.0 only: 182 Rust tests and 67 browser tests on new boards (66 of them in one run, and the last alone after
+its test was corrected; after the third review only those of login and voting ran again); `fdev verify-merge` on
 327 sets of copies; a board made with exactly `contracts/built` moved to the contracts with voting, and its threads, votes and bans
 came along. Not tested: the real network, a Raspberry Pi and Safari.
 
@@ -84,6 +86,8 @@ Left alone:
 - `certify` looks only in the list of the issuer that signs. So after an issuer key was stolen, a member can get a second certificate from
   the new one. That is on purpose: whoever the ban of the old issuer threw out by mistake needs it.
 - An import that fails after Escape has closed its window does not say why. The page goes on saying that nobody is logged in.
+- A page can go on showing a vote that is not the member's last one: on the front page, when they changed it at once on a slow connection and
+  left the thread; and when they took it back in another tab. The ballot is right. Comparing the dates of ballots would repair both.
 - When a member clicks twice on a vote within a second, "received" can disappear early. The vote is right.
 - No test notices if `freechan-annals` prints a full thread more than once, or if the page follows a login elsewhere while a post is on
   its way.
@@ -135,7 +139,7 @@ A stress test of the real network gets a board of its own, `stresschan`.
 - `~/freechan-node-work`: the source of Freenet 1.0.0, and networks of 5 and 14 nodes. Keep it until after the trial.
 - `~/freechan-survey.md` and `~/freechan-survey-work`: keep them until the launch. The cards (`t_...`) are the notes of an earlier
   agent, in `watch/freenet-watch/kanban.db` there.
-- Can go when the user agrees: `~/freechan-review-voting`, `~/freechan-review-delegate`, `~/freechan-review-repairs`, `~/freechan-review-last`. After the trial
+- Can go when the user agrees: `~/freechan-review-voting`, `~/freechan-review-delegate`, `~/freechan-review-repairs`, `~/freechan-review-last`, `~/freechan-review-third`. After the trial
   `~/freechan-night`, after the launch `~/freechan-ssh-work` and `~/freechan-audit-work`. The disk has 200 GB since 28 December.
 
 Freenet runs here as a user service that updates itself, connected to the real network on port 7509. **Never test on that node.** Use
