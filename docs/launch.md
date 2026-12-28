@@ -3,6 +3,14 @@
 Two computers take part. The **vault** has the keys and never goes online. The **online** one has a
 Freenet node and `freechan-admin`, and is used for nothing else. On Qubes these are two qubes.
 
+Everything about a board is in one folder on the online computer, and `~/freechan-admin/programs` has the
+programs for all boards. Choose a name for the folder, and begin with this line in every new terminal. On this
+page, `$board` is that folder:
+
+```
+board=~/freechan-admin/freechan_test
+```
+
 `freechan-admin` never sees a key of the board. For each signature it asks an `ssh-agent` in the vault,
 and Qubes asks you. `docs/keys.md` says why. Started without anything, it prints how to use it.
 
@@ -26,10 +34,10 @@ Nothing before step 6 reaches Freenet, so until then every mistake can be undone
    cargo install wasm-bindgen-cli --version 0.2.131
    tools/build.sh contracts contracts/built
    git status --short
-   tools/build.sh tools ~/freechan-programs
+   tools/build.sh tools ~/freechan-admin/programs
    ```
 
-   Wherever this page or the program itself says `freechan-admin`, type `~/freechan-programs/freechan-admin`.
+   Wherever this page or the program itself says `freechan-admin`, type `~/freechan-admin/programs/freechan-admin`.
 
    `git status` must print nothing. If it names a contract, this computer builds another file, and
    every box would get another address. Stop and find out why.
@@ -53,13 +61,13 @@ Nothing before step 6 reaches Freenet, so until then every mistake can be undone
    Another word than `freechan` is fine too, for example to tell two boards apart. Then write it in place of
    `freechan` in every `freechan_...` on this page and in the policy. Keep `admin`, `issuer` and `page`.
 
-   Copy only the three `.pub` files to a folder on the online computer, here `~/board-keys`. There they must
-   be called `admin.pub`, `issuer.pub` and `page.pub`.
+   Copy only the three `.pub` files to the online computer, into `$board`. Make that folder first, with
+   `mkdir --parents --verbose $board`. There they must be called `admin.pub`, `issuer.pub` and `page.pub`.
 3. **Online, write the settings.** The name and the motto can change later. The short name is part
    of every address, so it cannot.
 
    ```
-   freechan-admin start ~/board 127.0.0.1:7509 ~/board-keys contracts/built \
+   freechan-admin start $board 127.0.0.1:7509 $board contracts/built \
        "<name>" "<motto>" <short name>
    ```
 
@@ -84,9 +92,9 @@ Nothing before step 6 reaches Freenet, so until then every mistake can be undone
 
    ```
    for key in admin issuer page; do
-       ln --symbolic --verbose ~/.split-ssh/freechan_$key.sock ~/board/$key.agent
-       SSH_AUTH_SOCK=~/board/$key.agent ssh-add -l
-       ssh-keygen -l -f ~/board/$key.pub
+       ln --symbolic --verbose ~/.split-ssh/freechan_$key.sock $board/$key.agent
+       SSH_AUTH_SOCK=$board/$key.agent ssh-add -l
+       ssh-keygen -l -f $board/$key.pub
    done
    ```
 
@@ -99,31 +107,31 @@ Nothing before step 6 reaches Freenet, so until then every mistake can be undone
 5. **Approve the issuer, and build the webUI**, in this order, because the webUI contains the approval:
 
    ```
-   freechan-admin approve ~/board ~/board/issuer.pub
-   tools/build.sh page ~/board
+   freechan-admin approve $board $board/issuer.pub
+   tools/build.sh page $board
    ```
 
 6. **Send the first tags.** This makes the front page. It says that it found no earlier list, which is right here.
 
    ```
-   freechan-admin tags ~/board <tag> <tag> ...
+   freechan-admin tags $board <tag> <tag> ...
    ```
 
-7. **Send the webUI**: `freechan-admin page ~/board`. It prints the address, which is
-   also in `~/board/address`.
+7. **Send the webUI**: `freechan-admin page $board`. It prints the address, which is
+   also in `$board/address`.
 8. **Look at it** through another node, on another computer.
 9. **Start `freechan-annals`** on the server that is always on. `tools/freechan-annals.service` says
-   how. It needs `~/freechan-programs/freechan-annals` and `~/board/board.json`.
+   how. It needs `~/freechan-admin/programs/freechan-annals` and `$board/board.json`.
 10. **Let members in**, as below, and tell them the address.
 
-Keep a copy of `~/board`. It has no secrets except in `skeletonkeys`, but nothing else knows whom you
+Keep a copy of `~/freechan-admin`. It has no secrets except in `skeletonkeys`, but nothing else knows whom you
 admitted (`issued`), which webUI was the last (`page.version`), and what you signed (`sent`).
 
 ## Letting members in
 
 ```
-freechan-admin certify ~/board "ssh-ed25519 AAAA..."   for a key that they made
-freechan-admin members ~/board 10                      whole SkeletonKeys, in ~/board/skeletonkeys
+freechan-admin certify $board "ssh-ed25519 AAAA..."   for a key that they made
+freechan-admin members $board 10                      whole SkeletonKeys, in $board/skeletonkeys
 ```
 
 Qubes asks once for each member. `certify` is better, because then you never have their secret. A member makes
@@ -152,31 +160,31 @@ you have handed it out: whoever has it can post as that member.
 ## Running it
 
 ```
-freechan-admin tags       ~/board <tag> <tag> ...       adds these tags
-freechan-admin remove-tag ~/board <tag>
-freechan-admin hide       ~/board <link> "<reason>"     everyone can read the reason
-freechan-admin ban        ~/board <link> "<reason>"     the author of this post
-freechan-admin close      ~/board <link>
-freechan-admin page       ~/board                       after tools/build.sh page ~/board
-freechan-admin move       ~/board <contracts>           see "Moving to new contracts"
+freechan-admin tags       $board <tag> <tag> ...       adds these tags
+freechan-admin remove-tag $board <tag>
+freechan-admin hide       $board <link> "<reason>"     everyone can read the reason
+freechan-admin ban        $board <link> "<reason>"     the author of this post
+freechan-admin close      $board <link>
+freechan-admin page       $board                       after tools/build.sh page $board
+freechan-admin move       $board <contracts>           see "Moving to new contracts"
 ```
 
 Each shows what will happen and asks. After your `yes` it has the agent sign, keeps the result in
-`~/board/sent`, sends it to every box that needs it, and reads each again. If it says "NOT FINISHED", it also
+`$board/sent`, sends it to every box that needs it, and reads each again. If it says "NOT FINISHED", it also
 prints the command to send the same again. That is always safe: of two bans of the same key, it sends only
 the newer one.
 
 A `<link>` is what the webUI shows in the address bar for a post or a thread. Put it in quotes.
 
 - **Tags** are one signed list, and the newest list counts. So `freechan-admin` starts from the newest that
-  Freenet or `~/board/sent` has. If it finds none on a board that has tags, say no: it would remove them all.
+  Freenet or `$board/sent` has. If it finds none on a board that has tags, say no: it would remove them all.
 - **"not found"** is no failure. Anyone can put a thread in the lists that does not exist. But if it
   should exist, send the file again later. `freechan-admin` remembers every thread that it has heard
   of.
 - **A ban reaches the lists, the threads and the member's own profile, as they are today.** Votes that the
   member gave in the profiles of others stay for now. Members' webUIs bring it to newer ones when they post
   there. To be sure, and after bringing back a tag that you had removed, send all bans and hidden posts
-  again now and then: `freechan-admin send ~/board ~/board/sent/ban-*`, and the same with `hide-*`.
+  again now and then: `freechan-admin send $board $board/sent/ban-*`, and the same with `hide-*`.
 - **"done"** means that your own node has the change. It passes it on to the others by itself. To be
   sure, look through another node.
 - **Closing** keeps the replies that this computer sees at that moment. One that is still on its way is
@@ -193,10 +201,10 @@ After a move, a command of `freechan-admin` may carry the front page or a thread
 sends only what was public already.
 
 1. Build the new contracts and commit them: `tools/build.sh contracts contracts/built`
-2. Take them for the board. This changes only `~/board`: `freechan-admin move ~/board contracts/built`
-3. Give the new `~/board/board.json` to every `freechan-annals`, and start it again. Then it also keeps the old boxes.
-4. Build and send the webUI, as in steps 5 and 7 above: `tools/build.sh page ~/board`, then
-   `freechan-admin page ~/board`
+2. Take them for the board. This changes only `$board`: `freechan-admin move $board contracts/built`
+3. Give the new `$board/board.json` to every `freechan-annals`, and start it again. Then it also keeps the old boxes.
+4. Build and send the webUI, as in steps 5 and 7 above: `tools/build.sh page $board`, then
+   `freechan-admin page $board`
 5. Open the front page and a few threads, and leave the tab open for two minutes. That carries them. Freenet
    needs a minute to be sure that a new box is not there yet.
 
@@ -207,14 +215,14 @@ The contract of the webUI itself never changes, or everyone would need a new add
 First the ban, because until then the thief can go on. If `freechan-admin ban` says that an author has the
 key of an issuer, that key was stolen too.
 
-1. Put the old key aside: `mv --verbose ~/board/issuer.pub ~/board/stolen.pub`
-2. Find the list of those whom you really admitted: `ls ~/board/issued`. There is one file for each issuer
+1. Put the old key aside: `mv --verbose $board/issuer.pub $board/stolen.pub`
+2. Find the list of those whom you really admitted: `ls $board/issued`. There is one file for each issuer
    that you had, with one line for each member. The newest is the one you used last. Compare it with a copy,
    in case the thief could reach it.
 3. Ban the old key. Everyone it admitted is out, except those in the list:
 
    ```
-   freechan-admin ban-issuer ~/board ~/board/stolen.pub ~/board/issued/<file> "<reason>"
+   freechan-admin ban-issuer $board $board/stolen.pub $board/issued/<file> "<reason>"
    ```
 
    It shows the key and how many members stay. It warns when someone whom you admitted is not in the list,
@@ -230,12 +238,12 @@ key of an issuer, that key was stolen too.
    split-ssh reload freechan_issuer
    ```
 
-   Copy the new `issuer.pub` to `~/board/issuer.pub` on the online computer. The link to the agent is there
+   Copy the new `issuer.pub` to `$board/issuer.pub` on the online computer. The link to the agent is there
    already. These two must show the same fingerprint:
 
    ```
-   SSH_AUTH_SOCK=~/board/issuer.agent ssh-add -l
-   ssh-keygen -l -f ~/board/issuer.pub
+   SSH_AUTH_SOCK=$board/issuer.agent ssh-add -l
+   ssh-keygen -l -f $board/issuer.pub
    ```
 
    Then approve it, and build and send the webUI, as in steps 5 and 7 above.
