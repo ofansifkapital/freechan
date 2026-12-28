@@ -1,7 +1,7 @@
-# Staying logged in: what to choose
+# Staying logged in: what was decided
 
-Written on 28 December 2026 for the session on this. Nothing here is built, and only its purpose is decided. When it is, the result goes
-into `docs/keys.md`, and this file goes.
+Written on 28 December 2026 for the session on this. Nothing is built, but all choices are made. When it is built, the result
+goes into `docs/keys.md`, and this file goes.
 
 Today a member's SkeletonKey is only in the memory of the browser tab. Loading the page again logs them out. Freenet
 can run a small program of ours in the member's own node, a **delegate**. It would keep the key and sign for the page.
@@ -34,8 +34,9 @@ to a new one from start to end.
 
 ## Decided
 
-It is called `freechan-delegate`, as `ghostkey-delegate`, `mail-delegate` and `chat-delegate` (River) are. It does one thing: it keeps the SkeletonKey safe, and signs with it. It keeps no settings, such as "Live: off",
-and no unsent posts (the user, 28 December 2026).
+It is called `freechan-delegate`, as `ghostkey-delegate`, `mail-delegate` and `chat-delegate` (River) are. It does one thing: it
+keeps the SkeletonKey safe, and signs with it. It keeps no settings, such as "Live: off", and no unsent posts (the user, 28
+December 2026).
 
 When: after voting and the session on limits, because those change contracts and this does not. Before the launch if there is
 time, otherwise after it (the user, the same day).
@@ -51,14 +52,15 @@ When it asks: Freenet's own question appears only before "Export ID", as in Ghos
 out". Before "Log out", our page asks whether the member has a copy of their SkeletonKey, because it is then gone from the node
 (the user, the same day).
 
+When the delegate itself changes, the new one starts empty. Then the new page asks the old delegate for the key, as "Export ID" does,
+and Freenet asks the member once. After a yes, the page puts the key into the new delegate and removes it from the old one. After
+a no, nothing is lost, and the member can say yes later or import their copy (the user, the same day). Mail and Ghost Keys ask too,
+River and Delta do not (read in their code). The question must fit both cases, for example: "freechan wants to read your
+SkeletonKey. Whoever gets it can write in your name for ever. Say yes only if you just clicked "Export ID", or if freechan was
+just updated." A false webUI could claim an update, so the delegate should hardly ever change.
+
 What it protects against: other pages and programs that run in Freenet. Harmful programs on the member's own computer are the
 member's responsibility (the user, the same day).
-
-## Choices
-
-5. **When the delegate must change**, is the key carried over silently, or with one question? Silently means that the delegate
-   gives the key to our webUI unasked, so whoever steals the page key could collect all keys. Recommended: one
-   question, and a delegate so small that it hardly ever changes.
 
 The work is about one session: a delegate of 150 to 200 lines, signing in `client/` that waits for an answer, and login,
 logout and export in the webUI. "Log out" must remove the key, because Freenet keeps old versions of what is overwritten.
