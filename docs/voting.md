@@ -76,7 +76,7 @@ With both, a limit for all needs a rule for who is left out. The date in a vote 
 
 ## Decision 2: what a vote weighs
 
-**Decided by the user on 28 December 2026: B (one step), if the box below works well enough. Otherwise A at the launch.** The
+**Decided by the user on 28 December 2026: B (one step), if the box below works well enough. It does, see the measurements.** The
 weight of a member is the same on the whole board. It comes from how many members like or dislike their posts.
 
 A **reputation box**, one for the whole board, holds one ballot for each member. A line on it is another member, with how
@@ -92,8 +92,25 @@ bob's ballot:   alice   +12  -1
 - At most 100 lines on a ballot, and 1,000 ballots. If there are more, those of the members who joined first stay.
 - It is a box of its own, so it changes no other address. It comes with ballots and the vote buttons, as the first move of the
   trial board. The real board has it from its first day.
-- Open: how well Freenet copes with one box that changes with every vote (being measured), the formula, and that a few votes must not
-  count for much yet.
+- Open: the formula. A few votes must not count for much yet.
+
+Measured with a throwaway contract on five private nodes with Freenet 1.0.0, all on this computer, mostly one run each. No vote
+was lost, and all copies ended up the same:
+
+| ballots of 100 lines | size | a full check | votes on the whole board | until all five nodes show a vote (middle / longest) |
+| --- | --- | --- | --- | --- |
+| 200 | 0.84 MB | 0.2 s | 5 a minute | 0.45 / 0.7 s |
+| 200 | | | 4 a second | 4.9 / 8.3 s |
+| 1,000 (full) | 4.2 MB | 0.9 s | 20 a minute | 1.8 / 2.3 s |
+| 1,000 (full) | | | 1 a second | 7.7 / 14.3 s |
+| 1,000 (full) | | | 4 a second | about 30 / 47 s |
+
+So the box works well enough for the condition above. With a full box, each vote costs every node about 1 s of processor time. A program
+reads a full box and works out all weights in less than 0.1 s; a browser was not measured. Also not tested: the real network, a
+Raspberry Pi, how much data goes between nodes, a node that was away, and a member who votes in two tabs at once.
+
+To settle when it is built: a member with two certificates from different days, in a box that is exactly full. Two orders of arrival
+gave different contents at first, and the same once the copies met.
 
 What was known before the decision:
 
