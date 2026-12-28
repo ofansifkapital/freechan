@@ -130,18 +130,27 @@ B has nothing to work with yet, and it can then come later without a move.
 
 ## Decision 3: what the score does
 
-**Decided by the user on 28 December 2026: the buttons look and behave as on sofiechan.** Seen there that day, in Chromium and
-in the page's code:
+**Decided by the user on 28 December 2026: the buttons look and behave as on sofiechan.** Seen there that day in Chromium,
+without a login:
 
 - A tick and a cross, at the right end of the line above a post, and below each entry on the front page. Each has a number of its own
   beside it, and none when nobody has clicked it.
-- Grey at first. Under the mouse, the button is filled, green (`#5a9`) or red (`#c65`). After a click, its own symbol and number stay
-  in that colour, and another click takes the vote back.
-- After a click, a small sign turns until the server has the vote. Then it says "received".
-- Without a login the buttons are there too, but a click says "log in to judge".
-- The cross also folds the post at once, for the one who clicked it.
+- Grey at first. Under the mouse, the button is filled, green (`#5a9`) or red (`#c65`).
+- A click without a login says "log in to judge" beside the buttons, for 4 s, and changes nothing.
+
+What a member sees after a click was only read in the page's code. The pictures of it were tried by giving a post that state
+by hand, with nothing sent:
+
+- The symbol and its number stay green or red, and another click takes the vote back. The numbers do not change until the page loads again.
+- A small sign turns until the server has the vote, then it says "received" for 1 s.
+- The cross also folds the post at once, for the one who clicked it. One line stays, with its first 20 letters, "(view hidden)" and
+  the buttons. Opened again, the post has "(collapse hidden)" below it.
 
 Ours differ in this: whole numbers only, "good post" and "junk" as the tooltips, and nobody can vote on their own posts.
+
+**Folding, decided too.** The member's own cross folds the post for them, and it stays folded, because the vote is on their ballot.
+For everyone, a post starts folded when its cross number is at least 5 above its tick number. One vote weighs 3 at most, so no
+member can do that alone. One click opens it. Only the admin can hide a post completely.
 
 What was known before the decision:
 
