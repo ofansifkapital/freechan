@@ -1,6 +1,6 @@
 # Handoff
 
-Written on commit: 92f21e632f67d2885ce7aa8b69c7338aef4ba1b4
+Written on commit: 64e01518472133232a5519c63c2ff9d17743c1c6
 Date: 28 December 2026
 Branch: claude/delegate. It stands on `claude/voting`, which is not merged either.
 
@@ -22,12 +22,10 @@ order below. The aim for the launch with the real keys is 1 January.
 
 One at a time.
 
-1. **Of two certificates for the same key, the older counts** (`docs/design.md`, "Voting"). The user was told and has not objected,
-   but never said yes. It can change freely until the contracts with voting are published.
-2. **How many notes may a page hold?** A full front page takes 1.3 s to check with few authors, and 3.0 s when all 4,000 notes have
+1. **How many notes may a page hold?** A full front page takes 1.3 s to check with few authors, and 3.0 s when all 4,000 notes have
    different ones (measured on a Core Ultra 7 155H). Freenet stops a check after 5 s. The user finds this fast enough, and says to
    think of a Raspberry Pi 5 at least. Measure on a Pi during the trial, then ask once more.
-3. **May a page load a new version by itself for a member who is logged in?** Until now the answer was never. But members now stay
+2. **May a page load a new version by itself for a member who is logged in?** Until now the answer was never. But members now stay
    logged in, so their pages would hardly ever do it. Now a new version could wait only while something is being written.
 
 ## What this session did
@@ -51,6 +49,12 @@ A fresh review found that the key never left the node without the member's yes. 
 away the key of another member who was logged in. The delegate now refuses that, so its file is another one than before the review. Four
 faults of the page and one in the counts of votes are repaired as well, each with a test that failed before. Nobody has reviewed
 these repairs yet: **start the next session with a fresh review of the last commits**, before the delegate is published anywhere.
+
+The user tried it on 28 December, all steps worked, and they like it. Unsent text that is lost when a node restarts is not our concern.
+
+**A key is certified only once.** `freechan-admin certify` refuses a key that this issuer has admitted already. A second certificate is
+the admin's error, says the user, and whoever lost their SkeletonKey gets no help. In the boxes the older of two certificates still
+counts, so that all copies agree; the user agreed to keep that. testchan's programs, built from `master`, do not refuse yet.
 
 In a real Firefox (153, without a screen) importing, exporting, signing and logging out work. There we also found that after a move, a
 reply to one's own thread could fail for good. This is repaired in `05c77fa`.
