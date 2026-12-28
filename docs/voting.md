@@ -1,6 +1,6 @@
 # Voting: what to choose
 
-Written on 28 December 2026 for the session on voting. Nothing here is built, and only decision 1 is made. When all is
+Written on 28 December 2026 for the session on voting. Nothing here is built, and only decisions 1 and 2 are made. When all is
 built, the result goes into `docs/design.md`, and this file goes.
 
 Today a member's vote for or against a post is one signed record in the thread. The contracts take votes, and the
@@ -75,6 +75,28 @@ Quotes have the same problem, with about 15,000 in a thread (calculated), and ne
 With both, a limit for all needs a rule for who is left out. The date in a vote comes from the voter, who can lie.
 
 ## Decision 2: what a vote weighs
+
+**Decided by the user on 28 December 2026: B (one step), if the box below works well enough. Otherwise A at the launch.** The
+weight of a member is the same on the whole board. It comes from how many members like or dislike their posts.
+
+A **reputation box**, one for the whole board, holds one ballot for each member. A line on it is another member, with how
+many plus and minus votes the voter has given to all their posts:
+
+```
+bob's ballot:   alice   +12  -1
+```
+
+- Whoever votes on a post changes two ballots: that of the thread, and their own in this box. So nobody has to collect votes, and
+  a browser learns all weights from one box, not from a profile for each voter.
+- From each line, only the side with more votes counts, as one member for or against. So a false count gains nothing.
+- At most 100 lines on a ballot, and 1,000 ballots. If there are more, those of the members who joined first stay.
+- It is a box of its own, so it changes no other address. It comes with ballots and the vote buttons, as the first move of the
+  trial board. The real board has it from its first day.
+- Open: how well Freenet copes with one box that changes with every vote (being measured), the formula, and that a few votes must not
+  count for much yet.
+
+What was known before the decision:
+
 
 Clients work this out, so it can change at any time after the launch, with a new webUI.
 
