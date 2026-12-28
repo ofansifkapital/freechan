@@ -14,6 +14,8 @@ export const links = readFileSync(`${folder}/links`, "utf8").split("\n");
 export const inside = (page: Page): FrameLocator => page.frameLocator("iframe#app");
 
 export const key = readFileSync(`${folder}/member.key`, "utf8");
+/** The key of another member. */
+export const second = readFileSync(`${folder}/second.key`, "utf8");
 export const button = (app: FrameLocator, name: string) => app.getByRole("button", { name, exact: true });
 export const box = (app: FrameLocator) => app.getByRole("textbox", { name: "SkeletonKey" });
 
@@ -38,6 +40,10 @@ export async function logout(app: FrameLocator) {
   await button(app, "I have a copy, log out").click();
   await expect(button(app, "Import ID")).toBeVisible();
 }
+
+/** As when the member comes back to this tab. A browser without a screen does not say so. */
+export const back = (tab: Page) =>
+  tab.frames().find((f) => f.url().includes("__sandbox"))!.evaluate(() => void window.dispatchEvent(new Event("focus")));
 
 export const field = (app: FrameLocator, name: string) => app.locator(".compose").getByLabel(name, { exact: true });
 

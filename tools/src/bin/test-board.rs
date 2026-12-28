@@ -322,5 +322,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     node.put(contract(&profile_code, pack(&params)), state)
         .await?;
     std::fs::write(folder.join("member.key"), members[0].export())?;
+    std::fs::write(folder.join("second.key"), members[1].export())?;
     Ok(())
 }

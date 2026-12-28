@@ -60,6 +60,14 @@ impl Votes {
         self.chosen.read().get(post).copied().unwrap_or(there)
     }
 
+    /// Forgets a choice that has arrived on the page, which then also shows what another tab changes.
+    fn settle(mut self, post: Id, there: Choice) {
+        let waits = self.states.read().get(&post) == Some(&State::Waits);
+        if !waits && self.chosen.read().get(&post) == Some(&there) {
+            self.chosen.write().remove(&post);
+        }
+    }
+
     /// Whether to show only one line of a post: for the member as they voted, and otherwise by the
     /// votes of all.
     pub fn is_folded(self, post: &Id, there: Choice, score: &Score) -> bool {
@@ -168,6 +176,9 @@ pub fn Buttons(at: PostRef, score: Score, there: Option<bool>, own: bool) -> Ele
     let votes = use_context::<Votes>();
     let board = use_context::<Board>();
     let choice = votes.choice(&at.post_id, there);
+    use_effect(use_reactive((&at.post_id, &there), move |(post, there)| {
+        votes.settle(post, there)
+    }));
     let state = votes.states.read().get(&at.post_id).cloned();
     let click = move |side: bool| {
         if session.member.peek().is_none() {

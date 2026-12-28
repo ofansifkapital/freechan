@@ -1,5 +1,5 @@
 import type { FrameLocator, Locator, Page } from "@playwright/test";
-import { button, expect, inside, links, login, test } from "./board";
+import { back, button, expect, inside, links, login, test, url } from "./board";
 
 const good = (post: Locator) => post.getByRole("button", { name: "good post" }).first();
 const junk = (post: Locator) => post.getByRole("button", { name: "junk" }).first();
@@ -150,5 +150,23 @@ test("two clicks that both fail are both undone", async ({ page, app }) => {
   await pressed(junk(post), true);
   await expect(post.getByRole("alert")).toBeVisible();
   await pressed(junk(post), false);
+  await pressed(good(post), false);
+});
+
+test("a tab shows a vote that the member changed in another tab", async ({ page, app }) => {
+  await login(app);
+  await page.goto(`${url}${links[23]}`);
+  const post = posts(app).nth(1);
+  await good(post).click();
+  await expect(post.getByText("received")).toBeVisible();
+  const tab = await page.context().newPage();
+  await tab.goto(page.url());
+  const other = posts(inside(tab)).nth(1);
+  await pressed(good(other), true);
+  await junk(other).click();
+  await expect(other.getByText("received")).toBeVisible();
+  await page.bringToFront();
+  await back(page);
+  await pressed(junk(post), true);
   await pressed(good(post), false);
 });

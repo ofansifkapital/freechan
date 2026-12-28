@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
-import { box, button, expect, field, folder, inside, key, login, logout, start, test } from "./board";
+import { back, box, button, expect, field, folder, inside, key, login, logout, second, start, test } from "./board";
 
 const file = `${folder}/member.key`;
 // The whole lines between BEGIN and END, and the 32 secret bytes in them.
@@ -84,14 +84,12 @@ test("a member stays logged in, and only a yes to Freenet's question gives the k
 });
 
 test("all tabs share the login", async ({ page, app }) => {
-  const second = await page.context().newPage();
-  await second.goto(page.url());
-  const other = inside(second);
+  const tab = await page.context().newPage();
+  await tab.goto(page.url());
+  const other = inside(tab);
   await expect(button(other, "Import ID")).toBeVisible();
   await login(other);
   await expect(button(other, "Log out")).toBeVisible();
-  // As when the member comes back to this tab. A browser without a screen does not say so.
-  const back = (tab: Page) => tab.frames().find((f) => f.url().includes("__sandbox"))!.evaluate(() => void window.dispatchEvent(new Event("focus")));
   await back(page);
   await expect(button(app, "Log out")).toBeVisible();
   await logout(app);
@@ -99,8 +97,72 @@ test("all tabs share the login", async ({ page, app }) => {
   const good = other.locator("article").getByRole("button", { name: "good post", disabled: false, pressed: false }).nth(5);
   await good.click();
   await expect(other.getByRole("alert").first()).toHaveText(/You are logged out|log in to judge/);
-  await back(second);
+  await back(tab);
   await expect(button(other, "Import ID")).toBeVisible();
+});
+
+test("a member cannot push out another one, who may have no copy", async ({ page, app }) => {
+  await button(app, "Import ID").click();
+  await box(app).fill(second);
+  const tab = await page.context().newPage();
+  await tab.goto(page.url());
+  await login(inside(tab));
+  const mine = await inside(tab).locator(".login .author").textContent();
+  await button(app, "Import").click();
+  await expect(app.getByRole("alert")).toContainText("Another member is logged in");
+  await tab.reload();
+  await expect(inside(tab).locator(".login .author")).toHaveText(mine!);
+});
+
+test("what is written comes back when a member was logged out in another tab, but not for somebody else", async ({ page, app }) => {
+  await login(app);
+  await start(app, "A long text");
+  const tab = await page.context().newPage();
+  await tab.goto(page.url());
+  const elsewhere = async () => {
+    await logout(inside(tab));
+    await back(page);
+    await expect(button(app, "Import ID")).toBeVisible();
+    await expect(app.locator(".compose")).toHaveCount(0);
+  };
+  await elsewhere();
+  await login(app);
+  await expect(field(app, "Title")).toHaveValue("A long text");
+  await expect(field(app, "Text")).toHaveValue("The first post.");
+  await back(tab);
+  await elsewhere();
+  await login(app, second);
+  await expect(app.locator(".compose")).toBeVisible();
+  await expect(field(app, "Text")).toHaveValue("");
+});
+
+test("while a key is on its way, nothing pretends to stop it", async ({ page, app }) => {
+  // The node hears it later.
+  await page.routeWebSocket(/contract.command/, (socket) => {
+    const node = socket.connectToServer();
+    socket.onMessage((message) => void setTimeout(() => node.send(message), 1500));
+  });
+  await page.reload();
+  await button(app, "Import ID").click();
+  await box(app).fill(key);
+  await button(app, "Import").click();
+  await expect(button(app, "Cancel")).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(app.locator(".login .author")).toHaveText(name);
+  await expect(app.getByRole("dialog")).toHaveCount(0);
+});
+
+test("a page that gets no answer does not say that nobody is logged in, and asks again", async ({ page, app }) => {
+  await login(app);
+  let broken = true;
+  await page.routeWebSocket(/contract.command/, (socket) => void (broken ? socket.close() : socket.connectToServer()));
+  await page.reload();
+  await expect(app.getByRole("link", { name: "front page" }).first()).toBeVisible();
+  await page.waitForTimeout(3000);
+  await expect(button(app, "Import ID")).toHaveCount(0);
+  broken = false;
+  await expect(button(app, "Log out")).toBeVisible();
 });
 
 test("a key can come from a file", async ({ app }) => {

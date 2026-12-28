@@ -28,7 +28,13 @@ impl Keeper {
     }
 
     async fn ask_on(&self, node: &mut Node, ask: Ask) -> Result<Say, String> {
-        let said = node.tell_delegate(&self.delegate, pack(&ask)).await?;
+        let Some(said) = node.tell_delegate(&self.delegate, pack(&ask)).await? else {
+            // Nobody has logged in on this node.
+            return match ask {
+                Ask::Who | Ask::Forget => Ok(Say::Member(None)),
+                _ => Err("You are logged out.".into()),
+            };
+        };
         match ciborium::from_reader(&said[..]).map_err(|_| ODD)? {
             Say::Refused(why) => Err(why),
             say => Ok(say),
@@ -46,11 +52,12 @@ impl Keeper {
         self.ask_on(&mut node, Ask::Keep(key)).await.map(drop)
     }
 
-    /// The member that is logged in. An error also if nobody ever was on this node.
+    /// The member that is logged in.
     pub async fn who(&self, board: &Board) -> Result<Option<Pass>, String> {
         match self.ask(Ask::Who).await? {
             Say::Member(None) => Ok(None),
-            Say::Member(Some(certificate)) => Pass::read(&certificate, board).map(Some),
+            // The board may have dropped the issuer. The member then needs a new certificate.
+            Say::Member(Some(certificate)) => Ok(Pass::read(&certificate, board).ok()),
             _ => Err(ODD.into()),
         }
     }

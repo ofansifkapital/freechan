@@ -5,8 +5,9 @@ use crate::{
     thread::By,
     window,
 };
-use dioxus::{prelude::*, web::WebEventExt};
+use dioxus::{core::spawn_forever, prelude::*, web::WebEventExt};
 use freechan_client::{Author, Board, Member, Signer};
+use std::future::Future;
 use wasm_bindgen::JsCast;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -55,28 +56,48 @@ pub fn Login(board: Board) -> Element {
     }
 }
 
+/// Runs to its end also when Escape closes the window, so that the page then shows how it ended.
+fn finish(
+    mut waits: Signal<bool>,
+    mut wrong: Signal<Option<String>>,
+    done: EventHandler<()>,
+    task: impl Future<Output = Result<(), String>> + 'static,
+) {
+    waits.set(true);
+    spawn_forever(async move {
+        let ended = task.await;
+        // The rest is gone with the window.
+        if waits.try_write().map(|mut waits| *waits = false).is_err() {
+            return;
+        }
+        match ended {
+            Ok(()) => done.call(()),
+            Err(why) => wrong.set(Some(why)),
+        }
+    });
+}
+
 #[component]
 fn LogOut(done: EventHandler<()>) -> Element {
     let session = use_context::<Session>();
-    let mut wrong = use_signal(|| None::<String>);
-    let log_out = move |_| async move {
-        match async { keeper().await?.forget().await }.await {
-            Ok(()) => {
-                session.forget();
-                done.call(());
-            }
-            Err(why) => wrong.set(Some(why)),
-        }
+    let waits = use_signal(|| false);
+    let wrong = use_signal(|| None::<String>);
+    let log_out = move |_| {
+        finish(waits, wrong, done, async move {
+            keeper().await?.forget().await?;
+            session.forget();
+            Ok(())
+        })
     };
     rsx! {
         h2 { "Log out" }
-        p { "This removes your SkeletonKey from your Freenet node, and logs out all your tabs. Do you have a copy of it? Without one, you can never write as this member again. \"Export ID\" gives you one." }
+        p { "This removes your SkeletonKey from your Freenet node, and logs out all your tabs. Do you have a copy of it? Without one, you can never write as this member again. \"Export ID\" gives you one. What you wrote here and did not send is lost too." }
         if let Some(wrong) = &*wrong.read() {
             p { role: "alert", "{wrong}" }
         }
         p { class: "buttons",
-            button { onclick: move |_| done.call(()), "Cancel" }
-            button { onclick: log_out, "I have a copy, log out" }
+            button { disabled: waits(), onclick: move |_| done.call(()), "Cancel" }
+            button { disabled: waits(), onclick: log_out, "I have a copy, log out" }
         }
     }
 }
@@ -84,27 +105,17 @@ fn LogOut(done: EventHandler<()>) -> Element {
 #[component]
 fn Import(board: Board, done: EventHandler<()>) -> Element {
     let session = use_context::<Session>();
-    let mut waits = use_signal(|| false);
+    let waits = use_signal(|| false);
     let mut text = use_signal(String::new);
     let mut wrong = use_signal(|| None::<String>);
     let import = move |_| {
-        let board = board.clone();
-        async move {
-            waits.set(true);
-            let kept = async {
-                let member = Member::read(&text.peek(), &board)?;
-                keeper().await?.keep(&member).await?;
-                Ok(member.pass())
-            };
-            match kept.await {
-                Ok(pass) => {
-                    session.log_in(pass, board.clone());
-                    done.call(());
-                }
-                Err(why) => wrong.set(Some(why)),
-            }
-            waits.set(false);
-        }
+        let (board, text) = (board.clone(), text.peek().clone());
+        finish(waits, wrong, done, async move {
+            let member = Member::read(&text, &board)?;
+            keeper().await?.keep(&member).await?;
+            session.log_in(member.pass(), board);
+            Ok(())
+        })
     };
     rsx! {
         h2 { "Import ID" }
@@ -137,7 +148,7 @@ fn Import(board: Board, done: EventHandler<()>) -> Element {
             p { role: "alert", "{wrong}" }
         }
         p { class: "buttons",
-            button { onclick: move |_| done.call(()), "Cancel" }
+            button { disabled: waits(), onclick: move |_| done.call(()), "Cancel" }
             button { disabled: waits(), onclick: import, "Import" }
         }
     }

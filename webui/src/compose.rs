@@ -9,6 +9,7 @@ use crate::{
 use dioxus::{core::spawn_forever, prelude::*};
 use freechan_client::*;
 use freechan_common::v2::{Attachment, File, PostRef, PostV2, MAX_NICKNAME, MAX_TITLE_V2};
+use gloo_timers::future::TimeoutFuture;
 use std::{cell::Cell, collections::HashMap, future::Future, rc::Rc};
 use wasm_bindgen::JsCast;
 
@@ -27,6 +28,8 @@ pub struct Session {
     nickname: Signal<String>,
     /// By thread. A new thread has none yet.
     writings: Signal<HashMap<Option<Id>, Writing>>,
+    /// Who wrote them.
+    writer: Signal<Option<Id>>,
     votes: Votes,
 }
 
@@ -64,6 +67,7 @@ impl Session {
             known: use_signal(|| false),
             nickname: use_signal(String::new),
             writings: use_signal(HashMap::new),
+            writer: use_signal(|| None),
             votes: use_context(),
         };
         use_context_provider(|| session);
@@ -92,11 +96,16 @@ impl Session {
     /// Follows the delegate: another tab may have logged in or out.
     async fn look(mut self, board: Board) {
         let before = self.member.peek().clone();
-        let there = async { keeper().await?.who(&board).await };
-        // Without an answer, all stays as it is.
-        let there = there.await.unwrap_or(before.clone());
+        let there = loop {
+            match async { keeper().await?.who(&board).await }.await {
+                Ok(there) => break there,
+                // Without an answer, all stays as it is.
+                Err(_) if *self.known.peek() => return,
+                Err(_) => TimeoutFuture::new(3000).await,
+            }
+        };
         if there != before && before == *self.member.peek() && !self.busy() {
-            self.forget();
+            self.leave();
             if let Some(there) = there {
                 self.log_in(there, board);
             }
@@ -117,6 +126,10 @@ impl Session {
     /// Also looks up the name that the member used last.
     pub fn log_in(mut self, member: Pass, board: Board) {
         let id = member.member;
+        if self.writer.replace(Some(id)) != Some(id) {
+            self.nickname.set(String::new());
+            self.writings.write().clear();
+        }
         self.member.set(Some(member));
         spawn_forever(async move {
             // The node throws them away when a newer webUI arrives, and this page may need them then.
@@ -137,12 +150,18 @@ impl Session {
         });
     }
 
-    /// Clears this page. The key itself stays in the delegate.
-    pub fn forget(mut self) {
+    /// Nobody is logged in any more. What the member wrote stays, for when they come back.
+    fn leave(mut self) {
         self.member.set(None);
+        self.votes.forget();
+    }
+
+    /// As `leave`, and clears what the member wrote.
+    pub fn forget(mut self) {
+        self.leave();
+        self.writer.set(None);
         self.nickname.set(String::new());
         self.writings.write().clear();
-        self.votes.forget();
     }
 
     /// Whether something is on its way.

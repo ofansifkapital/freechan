@@ -1,8 +1,8 @@
 //! The connection to a Freenet node.
 
 use freenet_stdlib::client_api::{
-    ClientError, ClientRequest, ContractError, ContractRequest, ContractResponse, DelegateRequest,
-    ErrorKind, HostResponse, RequestError, WebApi,
+    ClientError, ClientRequest, ContractError, ContractRequest, ContractResponse,
+    DelegateError as NoDelegate, DelegateRequest, ErrorKind, HostResponse, RequestError, WebApi,
 };
 use freenet_stdlib::prelude::*;
 use serde::de::DeserializeOwned;
@@ -148,15 +148,15 @@ impl Node {
             nonce: [0; 24],
         };
         self.send_any(ClientRequest::DelegateOp(request)).await?;
-        self.delegate_says(|_| Some(())).await
+        self.delegate_says(|_| Some(())).await.map(drop)
     }
 
-    /// Sends a message to a delegate that the node has, and waits for the answer.
+    /// Sends a message to a delegate, and waits for the answer. `None` if the node does not have it.
     pub async fn tell_delegate(
         &mut self,
         delegate: &Delegate<'static>,
         message: Vec<u8>,
-    ) -> Result<Vec<u8>, String> {
+    ) -> Result<Option<Vec<u8>>, String> {
         let message = ApplicationMessage::new(message);
         let request = DelegateRequest::ApplicationMessages {
             key: delegate.key().clone(),
@@ -176,14 +176,22 @@ impl Node {
     async fn delegate_says<T>(
         &mut self,
         wanted: impl Fn(Vec<OutboundDelegateMsg>) -> Option<T>,
-    ) -> Result<T, String> {
+    ) -> Result<Option<T>, String> {
         in_time(async {
             loop {
-                let answer = self.next().await.map_err(|e| e.to_string())?;
-                if let HostResponse::DelegateResponse { values, .. } = answer {
-                    if let Some(found) = wanted(values) {
-                        return Ok(found);
+                match self.next().await {
+                    Ok(HostResponse::DelegateResponse { values, .. }) => {
+                        if let Some(found) = wanted(values) {
+                            return Ok(Some(found));
+                        }
                     }
+                    Ok(_) => {}
+                    Err(e) => match e.kind() {
+                        ErrorKind::RequestError(RequestError::DelegateError(
+                            NoDelegate::Missing(_),
+                        )) => return Ok(None),
+                        _ => return Err(e.to_string()),
+                    },
                 }
             }
         })
