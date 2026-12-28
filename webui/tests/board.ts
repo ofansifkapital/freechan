@@ -8,6 +8,9 @@ const address = readFileSync(`${folder}/address`, "utf8").trim();
 export const motto: string = JSON.parse(readFileSync(`${folder}/board.json`, "utf8")).motto;
 export const url = `http://127.0.0.1:7572/v1/contract/web/${address}/`;
 
+/** The link of each thread, from 0 on. */
+export const links = readFileSync(`${folder}/links`, "utf8").split("\n");
+
 export const inside = (page: Page): FrameLocator => page.frameLocator("iframe#app");
 
 export const key = readFileSync(`${folder}/member.key`, "utf8");

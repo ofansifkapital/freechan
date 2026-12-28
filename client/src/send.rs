@@ -2,12 +2,12 @@
 //! changes nothing, so after a failure a client can simply start over.
 
 use crate::{
-    bans, deliver, gather, open, pack_file, quoted, Board, Id, List, Member, Month, Node,
-    ProfileBox, ThreadBox,
+    bans, deliver, gather, open, pack_file, quoted, thread::over, Board, Id, List, Member, Month,
+    Node, ProfileBox, ThreadBox,
 };
 use freechan_common::v2::*;
 use freechan_index::IndexState;
-use freechan_thread_shard::{ThreadShardState, MAX_POSTS, MAX_REPLIES_PER_AUTHOR};
+use freechan_thread_shard::{ThreadShardState, MAX_REPLIES_PER_AUTHOR};
 use freechan_user_shard::UserShardState;
 
 /// What a member writes.
@@ -234,12 +234,10 @@ pub fn left_out(thread: &ThreadShardState, post: &PostV2) -> Option<String> {
     }
     Some(if thread.moderation.is_banned(&post.body.issuer, author) {
         BANNED.into()
-    } else if thread.closed.is_some() {
-        "This thread is closed.".into()
     } else if thread.replies.values().filter(by_author).count() >= MAX_REPLIES_PER_AUTHOR {
         format!("You have {MAX_REPLIES_PER_AUTHOR} replies in this thread, which is the limit.")
-    } else if thread.replies.len() >= MAX_POSTS - 1 {
-        format!("This thread is full: it has {MAX_POSTS} posts.")
+    } else if let Some(over) = over(thread) {
+        over
     } else {
         "The thread did not take the post. Try again.".into()
     })

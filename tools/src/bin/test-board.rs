@@ -17,6 +17,7 @@
 //!   post has a preview. 21: its preview is not the one that the post promises.
 //! - 24: it claims to have the picture of thread 6, but links to something else. 27: its preview
 //!   has 3 MB.
+//! - 39: it is full.
 //!
 //! The file `links` in the folder of the board has a line for each thread, from 0 on.
 
@@ -24,7 +25,7 @@ use freechan_client::{contract, send_file, short, Board, List, Member, Month, No
 use freechan_common::{ssh::midnight, v2::*, Id};
 use freechan_index::{IndexContract, Page};
 use freechan_reputation::ReputationContract;
-use freechan_thread_shard::{ThreadShard, ThreadShardState};
+use freechan_thread_shard::{ThreadShard, ThreadShardState, MAX_POSTS};
 use freechan_tools::{agent::Agent, *};
 use freechan_user_shard::UserShardContract;
 use std::{collections::BTreeMap, path::Path};
@@ -91,7 +92,11 @@ fn thread(
     let mut replies = vec![];
     (body.thread_id, body.title, body.attachment) = (Some(id), None, None);
     body.tags.clear();
-    for r in 0..t * 7 % 25 {
+    let replies_wanted = match t {
+        39 => MAX_POSTS - 1,
+        _ => t * 7 % 25,
+    };
+    for r in 0..replies_wanted {
         let author = &members[(t + r + 1) % members.len()];
         body.nickname = nickname(author, members);
         body.timestamp = started + 120 * (r as i64 + 1);

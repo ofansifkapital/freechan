@@ -74,7 +74,7 @@ fn posts_come_by_date_after_the_first_one() {
     let page = thread_page(id(1), &thread(), &Weights::default()).unwrap();
     let order: Vec<_> = page.posts.iter().map(|p| p.at.post_id[0]).collect();
     assert_eq!(order, [1, 3, 2, 4]);
-    assert_eq!((page.title.as_deref(), page.closed), (Some("Title"), false));
+    assert_eq!((page.title.as_deref(), page.over), (Some("Title"), None));
     assert_eq!(
         thread_page(id(1), &ThreadShardState::default(), &Weights::default()),
         None
@@ -109,19 +109,31 @@ fn a_hidden_post_leaves_only_its_place_and_the_reason() {
 }
 
 #[test]
-fn a_closed_thread_says_so() {
+fn a_full_or_closed_thread_says_so() {
     let mut thread = thread();
+    let over = |thread: &ThreadShardState| {
+        let page = thread_page(id(1), thread, &Weights::default());
+        page.unwrap().over.unwrap_or_default()
+    };
+    let reply = thread.replies.values().next().unwrap().clone();
+    for n in 0u16.. {
+        if thread.replies.len() == 498 {
+            break;
+        }
+        let mut id = Id::new([99; 32]);
+        id[..2].copy_from_slice(&n.to_le_bytes());
+        thread.replies.insert(id, reply.clone());
+    }
+    assert_eq!(over(&thread), "");
+    thread.replies.insert(Id::new([100; 32]), reply);
+    assert!(over(&thread).contains("full"));
     thread.closed = Some(CloseRecord {
         thread_id: id(1),
         kept: Default::default(),
         timestamp: 0,
         signature: nobody(),
     });
-    assert!(
-        thread_page(id(1), &thread, &Weights::default())
-            .unwrap()
-            .closed
-    );
+    assert!(over(&thread).contains("closed"));
 }
 
 fn list(list: List, page: usize) -> Route {

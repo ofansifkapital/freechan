@@ -1,13 +1,11 @@
 import type { FrameLocator, Locator, Page } from "@playwright/test";
-import { readFileSync } from "node:fs";
-import { button, expect, folder, inside, login, test } from "./board";
+import { button, expect, inside, links, login, test } from "./board";
 
 const good = (post: Locator) => post.getByRole("button", { name: "good post" }).first();
 const junk = (post: Locator) => post.getByRole("button", { name: "junk" }).first();
 const posts = (app: FrameLocator) => app.locator("article.post");
 
 // By their links: other tests move the front page.
-const links = readFileSync(`${folder}/links`, "utf8").split("\n");
 const entry = (app: FrameLocator, number: number) =>
   app.locator("article").filter({ has: app.locator(`h2 a[href="${links[number]}"]`) });
 

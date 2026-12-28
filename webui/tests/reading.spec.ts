@@ -1,4 +1,4 @@
-import { expect, inside, motto, test, url } from "./board";
+import { button, expect, inside, links, login, motto, test, url } from "./board";
 
 const novels = "Reading thread: long novels";
 const maps = "Maps drawn by hand";
@@ -47,6 +47,15 @@ test("a thread shows its posts, quotes and what the admin hid", async ({ app }) 
 test("a closed thread says so", async ({ app }) => {
   await app.getByRole("link", { name: maps }).first().click();
   await expect(app.getByText("This thread is closed.")).toBeVisible();
+});
+
+test("a full thread says so, and has no form", async ({ page }) => {
+  await page.goto(`${url}${links[39]}`);
+  const app = inside(page);
+  await login(app);
+  await expect(app.getByText("This thread is full: it has 500 posts.")).toBeVisible();
+  await expect(app.locator(".compose")).toHaveCount(0);
+  await expect(button(app, "reply")).toHaveCount(0);
 });
 
 test("a link to a reply opens its thread at that reply", async ({ page, app }) => {

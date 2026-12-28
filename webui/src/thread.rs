@@ -33,14 +33,14 @@ pub fn Thread(board: Board, thread: Id, page: ThreadPage, wanted: Option<[u8; 8]
             Post {
                 key: "{hex(&post.at.post_id[..])}",
                 wanted: found == Some(post.at),
-                answers: !page.closed && me.is_some(),
+                answers: page.over.is_none() && me.is_some(),
                 own: me == Some(post.author.id),
                 vote: vote(&post.at.post_id),
                 post,
             }
         }
-        if page.closed {
-            Note { text: "This thread is closed." }
+        if let Some(over) = &page.over {
+            Note { text: over }
         } else if me.is_some() {
             Compose { board, thread }
         }

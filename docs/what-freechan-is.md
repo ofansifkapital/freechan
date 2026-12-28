@@ -28,6 +28,8 @@ talks to a running Freenet and signs with a member's key.
 - **The admin** runs the board: chooses the tags, hides posts and bans keys. A ban is
   permanent, and removes everything the member wrote, except the first posts of threads
   they started. The admin can stop giving out keys, or raise the price.
+  A board needs an admin who is present: noticing floods and false dates, banning those who make them, and
+  closing full threads are a person's work, and we do not try to replace it with rules.
 
 ## Masks
 

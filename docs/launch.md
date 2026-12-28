@@ -177,6 +177,21 @@ Someone else, such as a bot on another computer, can admit members with an issue
    `tools/build.sh` does not build `freechan-admin` for a Raspberry Pi yet.)
 5. Copy its `issued` often, and keep the older copies too. After a theft, that list says who stays.
 
+## The admin's duties
+
+The boxes limit what one key can do, but no program can tell a flood from a lively evening. That is the admin's
+work, and a board needs an admin who looks in often:
+
+- **Watch for floods, and for posts with false dates.** Only the author sets the date of a post. With dates in the future, a few
+  keys together can fill the front page. With old dates, they can push honest replies out of a thread.
+- **Ban those keys, soon.** A ban removes what they wrote. It does not bring back the replies that they pushed out: those are
+  gone, unless some copy still has them.
+- **If it goes on, raise the price of a SkeletonKey, or stop issuing them.** This is the real defence, because each attack
+  needs new keys.
+- **Close full threads.** With 500 posts, a thread takes no more replies with honest dates, and people start a new one. Until you
+  close it, old dates can still push replies out. `freechan-annals` writes "full, to be closed:" with the link in
+  its log, once a day until you do. After `freechan-admin close`, nothing can change the replies any more, except a ban.
+
 ## Running it
 
 ```

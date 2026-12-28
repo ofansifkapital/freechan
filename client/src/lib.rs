@@ -31,5 +31,5 @@ pub use node::{read, Node};
 pub use route::{from_hex, hex, short, Route};
 pub use send::{left_out, lists_with, nickname, send, send_file, Draft};
 pub use text::{plain, quoted, read_text, Piece, TextLine};
-pub use thread::{thread_page, Body, Post, ThreadPage};
+pub use thread::{is_full, thread_page, Body, Post, ThreadPage};
 pub use vote::{judge, scores, vote, weights, Judged, Score, Weights};

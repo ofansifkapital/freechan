@@ -118,7 +118,9 @@ post was written before or after a ban or a closing:
   A client brings the bans of the front page to every box that it writes to, because a new box knows of none.
 - Closing a thread names the replies that stay. Votes go on.
 - A full thread keeps the replies with the oldest dates. With false dates, someone can push
-  out newer replies for good. The limit for each member keeps that to 100 a key.
+  out newer replies for good. The limit for each member keeps that to 100 a key. A box cannot close itself: two copies can
+  each get another last reply, and nobody can prove which came first. So the admin closes full threads, and
+  `freechan-annals` reports them.
 - A full front page keeps the notes with the newest dates, and the first posts of their
   threads. No contract can tell a date in the future, because it may not read the clock. A
   client counts such a date as the oldest. But ten keys with such dates can fill the page and

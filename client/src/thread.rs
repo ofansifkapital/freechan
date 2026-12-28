@@ -2,7 +2,7 @@
 
 use crate::{read_text, scores, Author, Id, Score, TextLine, Weights};
 use freechan_common::v2::{Attachment, PostRef, PostV2};
-use freechan_thread_shard::ThreadShardState;
+use freechan_thread_shard::{ThreadShardState, MAX_POSTS};
 use std::{collections::BTreeMap, rc::Rc};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -10,7 +10,8 @@ pub struct ThreadPage {
     /// `None` if the first post is hidden.
     pub title: Option<String>,
     pub tags: Vec<String>,
-    pub closed: bool,
+    /// Why nobody can reply any more.
+    pub over: Option<String>,
     /// The first post, then the replies by date.
     pub posts: Vec<Post>,
     /// By voter and post.
@@ -58,6 +59,19 @@ pub enum Body {
     },
     /// With the reason that the admin gave.
     Hidden(String),
+}
+
+/// Only a closed thread is safe from replies with false old dates.
+pub fn is_full(thread: &ThreadShardState) -> bool {
+    thread.replies.len() >= MAX_POSTS - 1
+}
+
+/// Why nobody can reply to a thread any more.
+pub(crate) fn over(thread: &ThreadShardState) -> Option<String> {
+    if thread.closed.is_some() {
+        return Some("This thread is closed.".into());
+    }
+    is_full(thread).then(|| format!("This thread is full: it has {MAX_POSTS} posts."))
 }
 
 /// `None` if the thread has no first post.
@@ -136,7 +150,7 @@ pub fn thread_page(
         } else {
             first.body.tags.clone()
         },
-        closed: thread.closed.is_some(),
+        over: over(thread),
         posts: posts.into_iter().map(&mut show).collect(),
         votes: Rc::new(votes.collect()),
     })

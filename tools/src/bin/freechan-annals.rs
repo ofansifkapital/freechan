@@ -6,7 +6,7 @@
 //! it finds, so that another node can be compared with this one.
 
 use freechan_client::{
-    read, Board, List, Node, Place, ProfileBox, ReputationBox, ThreadBox, MAX_FILE,
+    is_full, read, Board, List, Node, Place, ProfileBox, ReputationBox, Route, ThreadBox, MAX_FILE,
 };
 use freechan_common::v2::Note;
 use freechan_index::IndexState;
@@ -17,6 +17,7 @@ use futures::future::select_all;
 use std::{
     collections::{BTreeSet, HashMap, HashSet, VecDeque},
     convert::Infallible,
+    mem::replace,
     time::{Duration, Instant},
 };
 use tokio::time::{sleep, timeout};
@@ -67,6 +68,8 @@ struct Followed {
     of: BTreeSet<usize>,
     connection: usize,
     found: bool,
+    /// A thread that the admin should close.
+    full: bool,
 }
 
 struct Annals {
@@ -120,6 +123,7 @@ impl Annals {
             of: [of].into(),
             connection,
             found: false,
+            full: false,
         };
         self.boxes.insert(address, new);
         // Before those that were asked for already.
@@ -218,6 +222,15 @@ impl Annals {
             }
             Kind::Thread => {
                 let thread: ThreadShardState = read(contents)?;
+                let full = of.contains(&0) && is_full(&thread) && thread.closed.is_none();
+                let known = self
+                    .boxes
+                    .get_mut(&address)
+                    .map(|b| replace(&mut b.full, full));
+                if let Some(first) = thread.op.as_ref().filter(|_| full && known == Some(false)) {
+                    let (thread, post) = (first.post_id(), None);
+                    println!("full, to be closed: {}", Route::Thread { thread, post });
+                }
                 for post in thread.op.iter().chain(thread.replies.values()) {
                     self.add(Kind::Profile, of.clone(), &ProfileBox(post.body.author));
                     let shown = !thread.moderation.is_hidden(&post.post_id());
@@ -357,7 +370,7 @@ mod tests {
     use super::*;
     use freechan_client::Id;
     use freechan_common::v2::{pack, Attachment, File};
-    use freechan_tools::{hide, tag_list, testing::*};
+    use freechan_tools::{close, hide, tag_list, testing::*};
 
     #[test]
     fn it_finds_every_box_but_the_files_of_hidden_posts() {
@@ -493,6 +506,32 @@ mod tests {
             let thread = board.thread(note.post_id());
             assert!(annals.boxes.contains_key(thread.id()));
         }
+    }
+
+    #[test]
+    fn it_reports_a_full_thread_until_it_is_closed() {
+        let board = board();
+        let first = first_post(&member(1), "first", 1, &["books"]);
+        let id = first.post_id();
+        let replies = (0..499).map(|n| reply(&member(2), id, "text", n));
+        let mut thread = ThreadShardState {
+            op: Some(first),
+            replies: replies.map(|r| (r.post_id(), r)).collect(),
+            ..Default::default()
+        };
+        let mut annals = Annals::new(&board);
+        annals.add(Kind::Thread, [0], &ThreadBox(id));
+        let address = *board.thread(id).id();
+        let mut full = |thread: &ThreadShardState| {
+            annals.learn(address, Some(&pack(thread))).unwrap();
+            annals.boxes[&address].full
+        };
+        assert!(full(&thread));
+        thread.closed = Some(close(&admin(), &id, 1, &[]));
+        assert!(!full(&thread));
+        thread.closed = None;
+        thread.replies.pop_first();
+        assert!(!full(&thread));
     }
 
     /// Right after a move, the new front page is not there yet, and it leads to all new threads.
