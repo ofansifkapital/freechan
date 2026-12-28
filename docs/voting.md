@@ -1,6 +1,6 @@
 # Voting: what to choose
 
-Written on 28 December 2026 for the session on voting. Nothing here is built, and only decisions 1 and 2 are made. When all is
+Written on 28 December 2026 for the session on voting. Nothing here is built, and decision 3 is made only in part. When all is
 built, the result goes into `docs/design.md`, and this file goes.
 
 Today a member's vote for or against a post is one signed record in the thread. The contracts take votes, and the
@@ -129,6 +129,22 @@ Recommended: B is the aim, but launch with A, and store from the first day what 
 B has nothing to work with yet, and it can then come later without a move.
 
 ## Decision 3: what the score does
+
+**Decided by the user on 28 December 2026: the buttons look and behave as on sofiechan.** Seen there that day, in Chromium and
+in the page's code:
+
+- A tick and a cross, at the right end of the line above a post, and below each entry on the front page. Each has a number of its own
+  beside it, and none when nobody has clicked it.
+- Grey at first. Under the mouse, the button is filled, green (`#5a9`) or red (`#c65`). After a click, its own symbol and number stay
+  in that colour, and another click takes the vote back.
+- After a click, a small sign turns until the server has the vote. Then it says "received".
+- Without a login the buttons are there too, but a click says "log in to judge".
+- The cross also folds the post at once, for the one who clicked it.
+
+Ours differ in this: whole numbers only, "good post" and "junk" as the tooltips, and nobody can vote on their own posts.
+
+What was known before the decision:
+
 
 - Show it as one whole number.
 - Under a thread on the front page: the best reply and the newest, as decided in session 5. The front page holds notes and no
