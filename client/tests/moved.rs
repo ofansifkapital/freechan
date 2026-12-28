@@ -199,6 +199,51 @@ fn the_page_shows_what_has_arrived_from_any_of_the_boxes() {
 }
 
 #[test]
+fn a_missing_box_is_sent_once_for_each_time_it_is_asked_for() {
+    let named = |n: char| Contracts {
+        thread: format!("1111111111111111111111111111111{n}"),
+        ..board().contracts
+    };
+    let board = Board {
+        contracts: named('4'),
+        earlier: vec![named('3'), named('2')],
+        ..board()
+    };
+    let old = || Some(thread(&[&answer(2, "a")]));
+    let new = || Gathered::new(&board, ThreadBox(first().post_id()));
+    // How often a client sends when these boxes answer in this order.
+    let sends = |page: &mut Gathered<ThreadBox>, answers: &[(usize, Option<ThreadShardState>)]| {
+        let boxes: Vec<_> = page.addresses().collect();
+        let sends = answers.iter().filter(|(from, held)| {
+            page.answer(&boxes[*from], held.clone());
+            let (whole, missing) = page.whole(&board, &NONE).unwrap_or_default();
+            if missing.is_some() {
+                page.sent(whole);
+            }
+            missing.is_some()
+        });
+        sends.count()
+    };
+    for answers in [
+        vec![(2, old()), (0, None), (1, None)],
+        vec![(0, None), (1, old()), (2, old())],
+        // Asked for several times before the first answer.
+        vec![(1, old()), (2, old()), (0, None), (0, None), (0, None)],
+    ] {
+        let mut page = new();
+        assert_eq!(sends(&mut page, &answers), 1);
+        page.ask_again();
+        assert_eq!(sends(&mut page, &answers), 1);
+        // Once it is there, only what it lacks.
+        page.ask_again();
+        assert_eq!(sends(&mut page, &[(0, Some(thread(&[])))]), 1);
+        assert_eq!(sends(&mut page, &[(1, old()), (2, old())]), 0);
+        let more = Some(thread(&[&answer(2, "b")]));
+        assert_eq!(sends(&mut page, &[(1, more)]), 1);
+    }
+}
+
+#[test]
 fn a_vote_through_a_banned_issuer_does_not_replace_a_good_one() {
     let stolen = key(77);
     let (good, bad) = (member(5), member_of(&stolen, 5));

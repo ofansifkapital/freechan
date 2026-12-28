@@ -1,7 +1,7 @@
 # Voting: what to choose
 
-Written on 28 December 2026 for the session on voting. Nothing here is decided or built. When it is, the result goes
-into `docs/design.md`, and this file goes.
+Written on 28 December 2026 for the session on voting. Nothing here is built, but the three decisions are made. When all is
+built, the result goes into `docs/design.md`, and this file goes.
 
 Today a member's vote for or against a post is one signed record in the thread. The contracts take votes, and the
 webUI has no buttons for them yet.
@@ -28,6 +28,19 @@ Not known: how merit becomes weight, and how exactly that second number falls. S
 formula.
 
 ## Decision 1: how a vote is stored
+
+**Decided by the user on 28 December 2026: ballots (A below), with these limits.**
+
+| | limit |
+| --- | --- |
+| votes of a member in a thread, all on one ballot | 100 |
+| ballots in a thread | 1,000 |
+
+If there are more than 1,000 ballots, those of the members who joined first stay. "Member since" is signed by the issuer, so a
+voter cannot fake it, unlike the date of a vote. A vote can be taken back, by a new ballot without it. A full thread would
+hold about 4 MB of ballots and take less than 2 s to check (calculated from the table below; measure it once built).
+
+What was known before the decision:
 
 This is in the contract, so it must be settled before the launch. The problem today: each vote has a signature of its own,
 and Freenet stops a check after 5 s. 40 members who vote on each of 500 posts make 20,000 votes.
@@ -63,6 +76,45 @@ With both, a limit for all needs a rule for who is left out. The date in a vote 
 
 ## Decision 2: what a vote weighs
 
+**Decided by the user on 28 December 2026: B (one step), if the box below works well enough. It does, see the measurements.** The
+weight of a member is the same on the whole board. It comes from how many members like or dislike their posts.
+
+A **reputation box**, one for the whole board, holds one ballot for each member. A line on it is another member, with how
+many plus and minus votes the voter has given to all their posts:
+
+```
+bob's ballot:   alice   +12  -1
+```
+
+- Whoever votes on a post changes two ballots: that of the thread, and their own in this box. So nobody has to collect votes, and
+  a browser learns all weights from one box, not from a profile for each voter.
+- From each line, only the side with more votes counts, as one member for or against. So a false count gains nothing.
+- At most 100 lines on a ballot, and 1,000 ballots. If there are more, those of the members who joined first stay.
+- It is a box of its own, so it changes no other address. It comes with ballots and the vote buttons, as the first move of the
+  trial board. The real board has it from its first day.
+- Open: the formula. A few votes must not count for much yet.
+
+Measured with a throwaway contract on five private nodes with Freenet 1.0.0, all on this computer, mostly one run each. No vote
+was lost, and all copies ended up the same:
+
+| ballots of 100 lines | size | a full check | votes on the whole board | until all five nodes show a vote (middle / longest) |
+| --- | --- | --- | --- | --- |
+| 200 | 0.84 MB | 0.2 s | 5 a minute | 0.45 / 0.7 s |
+| 200 | | | 4 a second | 4.9 / 8.3 s |
+| 1,000 (full) | 4.2 MB | 0.9 s | 20 a minute | 1.8 / 2.3 s |
+| 1,000 (full) | | | 1 a second | 7.7 / 14.3 s |
+| 1,000 (full) | | | 4 a second | about 30 / 47 s |
+
+So the box works well enough for the condition above. With a full box, each vote costs every node about 1 s of processor time. A program
+reads a full box and works out all weights in less than 0.1 s; a browser was not measured. Also not tested: the real network, a
+Raspberry Pi, how much data goes between nodes, a node that was away, and a member who votes in two tabs at once.
+
+To settle when it is built: a member with two certificates from different days, in a box that is exactly full. Two orders of arrival
+gave different contents at first, and the same once the copies met.
+
+What was known before the decision:
+
+
 Clients work this out, so it can change at any time after the launch, with a new webUI.
 
 - **A. Every vote counts 1.** Everybody understands it, and the thread alone is enough to work it out.
@@ -94,6 +146,44 @@ Recommended: B is the aim, but launch with A, and store from the first day what 
 B has nothing to work with yet, and it can then come later without a move.
 
 ## Decision 3: what the score does
+
+**Decided by the user on 28 December 2026: the buttons look and behave as on sofiechan.** Seen there that day in Chromium,
+without a login:
+
+- A tick and a cross, at the right end of the line above a post, and below each entry on the front page. Each has a number of its own
+  beside it, and none when nobody has clicked it.
+- Grey at first. Under the mouse, the button is filled, green (`#5a9`) or red (`#c65`).
+- A click without a login says "log in to judge" beside the buttons, for 4 s, and changes nothing.
+
+What a member sees after a click was only read in the page's code. The pictures of it were tried by giving a post that state
+by hand, with nothing sent:
+
+- The symbol and its number stay green or red, and another click takes the vote back. The numbers do not change until the page loads again.
+- A small sign turns until the server has the vote, then it says "received" for 1 s.
+- The cross also folds the post at once, for the one who clicked it. One line stays, with its first 20 letters, "(view hidden)" and
+  the buttons. Opened again, the post has "(collapse hidden)" below it.
+
+Ours differ in this: whole numbers only, "good post" and "junk" as the tooltips, and nobody can vote on their own posts.
+
+**Folding, decided too.** The member's own cross folds the post for them, and it stays folded, because the vote is on their ballot.
+For everyone, a post starts folded when its cross number is at least 5 above its tick number. One vote weighs 3 at most, so no
+member can do that alone. One click opens it. Only the admin can hide a post completely.
+
+**The front page, decided too.** Under each thread stand its best reply and its newest, in place of the two newest. The browser
+reads the numbers from the boxes of the threads that are on the screen, one time and without following them. Until they are
+there, the page looks as it does today. Votes do not go to the front page.
+
+Measured on this computer, as WebAssembly in Node.js, which has the same engine as Chromium, with votes in the format of today:
+
+| a thread with | size | from the box to the numbers | 40 such threads |
+| --- | --- | --- | --- |
+| 25 posts, 200 votes | 134 KB | about 1 ms | 25 to 36 ms |
+| 500 posts, 6,000 votes | 3.8 MB | about 28 ms | 1.1 s |
+
+Ballots make the boxes smaller. Not measured: how long the node needs to fetch threads that it does not have.
+
+What was known before the decision:
+
 
 - Show it as one whole number.
 - Under a thread on the front page: the best reply and the newest, as decided in session 5. The front page holds notes and no

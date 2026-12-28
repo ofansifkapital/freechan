@@ -12,7 +12,7 @@ All are ordinary Ed25519 SSH keys, made with `ssh-keygen`.
 | Key | Who has it | What it signs |
 | --- | --- | --- |
 | admin | the admin | tags, bans, hiding, closing, and that the issuer may admit members |
-| issuer | the admin | the certificate of each member |
+| issuer | the admin, or a bot; there can be several | the certificate of each member |
 | page | the admin | the webUI |
 | member | each member | their posts and votes |
 
@@ -143,11 +143,22 @@ A new member needs the issuer once:
 The admin can also make the whole SkeletonKey and hand it out. That is simpler, but then the admin has
 seen the secret.
 
-## Changing the issuer key
+## More than one issuer
 
-The settings of a box name only the admin. Each post carries the admin's approval of its issuer, with a
-day. So a new issuer can start at any time, without new addresses: one for the admin's own hand, and one
-for each bot.
+A board can have several issuers at the same time, each with a key of its own: one for the admin's own hand,
+and one for each bot or shop. Their members are equal on the board. An issuer can only admit members, not
+ban, hide, or approve another issuer. If one key is stolen, the others go on as before.
+
+A new one can start at any time, without new addresses, because the settings of a box name only the admin, and
+each post carries the admin's approval of its issuer, with a day. `docs/launch.md`, "A second issuer", has the steps.
+
+Clients take the approvals from the settings in the webUI. So after approving an issuer, publish the webUI
+again: before that, its members cannot log in there. Their posts are genuine in every box at once.
+
+An SSH certificate cannot certify another one, so the approval is a text that the admin signs with
+`ssh-keygen -Y`, in a namespace of its own.
+
+## When an issuer key is stolen
 
 If an issuer key is stolen, the admin bans it like a member. A box asks whether the author or their issuer
 is banned. The ban has one more field, the members to keep:
@@ -159,17 +170,12 @@ keep    the public keys that this issuer really admitted
 
 The thief's members are out, and the others stay, with all their posts. This works only if the admin has a
 list of the public keys that were certified, in a place where the thief cannot change it. `freechan-admin`
-keeps that list for the keys that it certifies, in the folder `issued`. For a bot, copy its list now and then. The list
-costs each box 32 bytes for each member, but only once such a ban exists.
+keeps that list for the keys that it certifies, in the folder `issued`. For a bot, copy its list now and then,
+and keep the older copies too, because a thief can change the list. In a box, `keep` costs 32 bytes for each
+member, but only once such a ban exists.
 
 A thief can write any day into a certificate. So a client shows the later one of the certificate and the
 approval as "member since".
-
-Clients take the approvals from the settings in the webUI. So after approving an issuer, publish the webUI
-again: before that, its members cannot log in there. Their posts are genuine in every box at once.
-
-An SSH certificate cannot certify another one, so the approval is a text that the admin signs with
-`ssh-keygen -Y`, in a namespace of its own.
 
 ## Bans must travel
 

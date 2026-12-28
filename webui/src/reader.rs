@@ -341,10 +341,7 @@ fn carry<P: Place + Clone + 'static>(
 ) {
     let Some(missing) = missing else { return };
     let again = (!boxes.is_there()).then(|| again.clone());
-    if again.is_none() {
-        let new = boxes.addresses().next().expect("a page has a box");
-        boxes.answer(&new, Some(whole));
-    }
+    boxes.sent(whole);
     let (board, place) = (board.clone(), boxes.place.clone());
     wasm_bindgen_futures::spawn_local(async move {
         let sent = async {

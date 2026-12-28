@@ -196,7 +196,7 @@ seemed sensible and nobody has tested another.
 
 | What | Number | Name | Why |
 | --- | --- | --- | --- |
-| Questions open at the same time | 32 | `OPEN` | Freenet searches 60 s for a missing box, and that must not hold up the others |
+| Questions open at the same time | 16 in each of three lines: likely there, perhaps missing, files | `PLACES` | Freenet searches 60 s for a missing box, and that must not hold up the others |
 | Boxes for each connection | 400 | `BOXES_PER_CONNECTION` | Freenet allows 500 |
 | Asking again for lists, threads and profiles that were not there | every 5 minutes | `RETRY` | the node may have had no connection yet |
 | Asking again for everything | each hour | `RETRIES_IN_A_ROUND` | a busy node drops news |

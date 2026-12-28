@@ -123,7 +123,7 @@ test("a page in the background loads the new version, although browsers slow it 
     Object.defineProperty(document, "hidden", { get: () => true });
     // As Chromium does after some minutes, but with 10 s instead of 60.
     const soon = window.setTimeout;
-    window.setTimeout = ((run: () => void, wait = 0) => soon(run, wait < 1000 ? wait : 10_000)) as typeof setTimeout;
+    window.setTimeout = ((run: () => void, wait = 0) => soon(run, wait < 1000 ? wait : Math.max(wait, 10_000))) as typeof setTimeout;
     Math.random = () => 0;
   });
   await page.goto(url);

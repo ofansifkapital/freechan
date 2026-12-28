@@ -1,20 +1,22 @@
 # Handoff
 
-Written on commit: ec913d1
+Written on commit: bc8cce6
 Date: 28 December 2026
-Branch: claude/voting-research
+Branch: claude/tidy-folders
 
-Sessions 1 to 10 and 14 are done, except what stands under "The night of 27 December". Step 1 of the trial is
-done, and the code of step 2. **Next: ask the user for the name of the board for friends, and then for its first
-tags** (step 2 of "The trial"). Then comes the trial on the real Freenet, aim 29 December.
+Sessions 1 to 10 and 14 are done, except what stands under "The night of 27 December". Voting (11) and the delegate (15)
+are decided, but not built. **Next: the user tries a private test board in Firefox, above all new posts that appear by
+themselves. Then testchan, the trial board, on the real Freenet** (step 3 of "The trial"), aim 29 December. After that, in this order: build
+voting, the session on limits, the delegate.
 
-Four branches wait for the user, each built on the one before, so merge them in this order. Merging only the last
+Five branches wait for the user, each built on the one before, so merge them in this order. Merging only the last
 one brings all of them:
 
 1. `claude/tags-only-add`
 2. `claude/move-to-new-contracts`
 3. `claude/live-posts`
-4. `claude/voting-research`, with this file and what was found out about staying logged in
+4. `claude/voting-research`
+5. `claude/tidy-folders`, with this file, all decisions of 28 December, and repairs after the fourth review
 
 What freechan is: `docs/what-freechan-is.md`. How we work: `AGENTS.md`. We finish it with the user, one topic
 per session, in the order below. First a trial board for friends with throwaway keys, then the launch with
@@ -30,9 +32,19 @@ One at a time, before the launch. The first two change the addresses, so they ar
    a Raspberry Pi 5 at least. So the limit stays for the trial. But a Pi 5 is slower than this computer too, so
    measure on a Pi during the trial, and then ask once more. Building the cryptography for speed makes a
    check a fifth faster. A thief of an issuer key could make so many authors on purpose.
-2. **How votes are stored, and what they weigh.** `docs/voting.md` has the alternatives, with a recommendation for
-   each. It also needs a limit for quotes.
-3. **Whether members can stay logged in, and how.** `docs/delegate.md` has five choices. They change no address.
+2. **What else can grow without end?** The user's principle, now in `AGENTS.md`: whatever people can add to a contract has
+   a limit. A session of its own, after voting. Known cases: quotes in a thread (a limit for each author, none for all), and the
+   files that a member can attach. Session 17 belongs to it.
+
+## Decided on 28 December
+
+- **Voting:** `docs/voting.md`. One ballot for each member and thread, one reputation box for the whole board, so that votes of
+  well-liked members weigh more, and buttons as on sofiechan. It comes to testchan as its first real move.
+- **Staying logged in:** `docs/delegate.md`. `freechan-delegate` keeps the SkeletonKey and signs, nothing else.
+- **Folders:** everything about running boards is in `~/freechan-admin`, so that one copy is a whole backup: `docs/launch.md`.
+- **Several issuers** at once, for a bot of the user: `docs/keys.md`, "More than one issuer".
+- **Where Freenet's own apps have a way of doing something, follow it**, judging case by case.
+- "Live: on" stays as it is. If the moving front page annoys people, they turn it off.
 
 ## The night of 27 December
 
@@ -63,14 +75,10 @@ needs a new one. Only the trial of 27 December had one, and it was deleted.
 **New posts appear by themselves** (session 14). On by default, for the page that is open. "Live: on" in the header turns
 it off and on. A new tab starts with it on, because Freenet lets a page keep nothing.
 
-**Voting** (session 11): only research, in `docs/voting.md`, with measurements of what votes cost. Nothing is decided.
-
-**Staying logged in** (session 15): only research, in `docs/delegate.md`, with a trial that worked. Nothing is decided. It
-changes no contract, so it can come before or after the launch.
-
-Three fresh reviews found 9, 6 and 3 points, fewer and smaller each time. All are fixed or written down, here or in
-`docs/launch.md`. Nobody has reviewed the newest commit with code, which repairs two side effects of the fixes before it and the
-hidden tab; it has tests.
+Four fresh reviews found 9, 6, 3 and 5 points. The fourth, on 28 December, found that missing files held up `freechan-annals`, by
+minutes with 500 of them. That is repaired, with its points 2 and 5. Nobody has reviewed these repairs; they have tests, and a
+simulation of a whole day. Left alone, both small: the first thread opened after a move is carried about a minute later than
+it could be, and a tab in the background waits longer if the computer's clock is set back.
 
 All 51 browser tests and all Rust tests pass. The front page now moves while somebody looks at it, so a browser
 test must find its thread by title or in the archive, and not by its place.
@@ -118,11 +126,9 @@ for some fields of a vote it is the only test that notices.
 
 1. Done on 27 December. What was learned is in `docs/launch.md`. Each signature opens a connection of its own,
    so Qubes asks each time: `members 10` asks ten times.
-2. `freechan-admin tags` now only adds, and `remove-tag` removes one.
-
-   Then settle what is open, one question at a time: the name, and a few tags to start with. The user will never
-   remove a tag, so begin with few. The name can change later. Settled: the short name is `trial`, the motto is
-   in the private notes, and friends make their own keys, so SkeletonKeys are only for those who cannot.
+2. Done on 28 December. Name: testchan. Short name: `trial`. First tags: `meta`, `freenet`, `books`, `film`. Folder:
+   `~/freechan-admin/freechan_test`. The motto is in the private notes. Friends make their own keys, so SkeletonKeys
+   are only for those who cannot.
 3. Publish the trial on the real Freenet with `docs/launch.md`, with the user there and saying yes.
    Look at it through another node, but not through the Raspberry Pi.
 4. The user installs `freechan-annals` on our VPS. The first lines of `tools/freechan-annals.service`
@@ -160,12 +166,12 @@ Outside this repository, on this computer:
 - `~/freechan-survey.md`, and its tests in `~/freechan-survey-work`: keep them until the faults are
   fixed. The cards (`t_...`) are the notes of Hermes, an earlier agent, in
   `watch/freenet-watch/kanban.db` there. Keep that file until the launch.
-- `~/board-keys`: the public halves of the three throwaway keys, for the trial with friends (the user's decision).
-  They have the names that `freechan-admin start` wants. The secret halves are in the user's vault. The forwarders of
-  these keys were started by hand, so they are gone after a restart: put them into `rc.local` then. Everything
-  else of the private trial was deleted.
-- `~/freechan-programs`: `freechan-admin` and `freechan-annals`, built on 28 December from the code of this branch.
-  `freechan-keys` there is old and useless.
+- `~/freechan-admin`: `programs` has `freechan-admin` and `freechan-annals`, built on 28 December from the code of this branch.
+  `freechan_test` has the public halves of the three throwaway keys for testchan (the user's decision), with the names that
+  `freechan-admin start` wants. The secret halves are in the user's vault. The forwarders of these keys were started by hand,
+  so they are gone after a restart: put them into `rc.local` then.
+- `~/freechan-night`: also the measurements for voting (`vote`, `reputation`, `weigh`), pictures of sofiechan's buttons
+  (`sofie`), and `layout.sh` and `two.sh`, which follow `docs/launch.md` with throwaway keys.
 - `~/freechan-ssh-work`: scratch work of the session on keys. `board.sh` makes a fresh test board in `net`,
   `actions.sh` tries every action of the admin on it, `merge.sh` runs Freenet's merge check, and
   `review-a/mut.py` removes 80 safety checks one at a time. The user can delete the folder after the launch.
@@ -362,9 +368,9 @@ Before the trial, except 7's ideas:
 Before the launch:
 
 10. **Moving a board to new contracts.** Done; see "The night of 27 December".
-11. **Voting**, added to the trial board as our first real move. `docs/voting.md` has what is known of sofiechan's
-    math, and the alternatives for the user to choose from. How a vote is stored is in the contract, so settle that
-    before the launch. Then the vote buttons and the score in the webUI. Remove `web/` after this.
+11. **Voting**, added to the trial board as our first real move. All is decided, in `docs/voting.md`. First the contracts: ballots,
+    the reputation box, and no votes on one's own posts. Then the buttons, the numbers, folding, and the best reply on the front
+    page. Remove `web/` after this.
 12. **Keys made in the browser.** The webUI makes a key, shows
     its public half to send to the admin, and takes the certificate. Losing a key loses years of
     reputation, so keeping a safe copy must be easy.
@@ -374,18 +380,8 @@ Before the launch:
     sees every change and could write the pages. Discuss that with the user first. Then our web
     server must stop passing pages from the node; see the private notes.
 14. **New posts appear by themselves.** Done; see "The night of 27 December".
-15. **A freechan delegate for SkeletonKeys** (first read `docs/delegate.md`), to stay logged in after a reload and keep
-    posts that were not sent yet. Delegates do not need Freenet's Ghost Keys (read in
-    the source; prove it on a local node first).
-    - The new keys fit this (read in Freenet 1.0.0 and in the Ghost Key delegate, not tried): the delegate
-      keeps the key and signs, as an agent does for the admin. No post or contract changes for it, so it can
-      follow the launch.
-    - It should sign only posts and votes, only for our webUI, whose address Freenet tells it, and ask the
-      member before every export. A false webUI could still ask for signatures.
-    - Today each tab has a login of its own (tested). With a delegate, all tabs may share one. Decide how two
-      members in one browser work.
-    - It must be our own: the one for Ghost Keys is made for their certificates. A changed delegate is a new
-      one, and the keys must be carried across. The Ghost Key project has a list of its old ones for this.
+15. **`freechan-delegate`**, to stay logged in after a reload. All is decided, in `docs/delegate.md`. It changes no contract, so it
+    can follow the launch if time is short.
 16. **Faster posting.** On the old webUI, a thread with an image took 7 s on a fast
     connection and 11 s on a slow one. Show the user's own post at once, show the
     progress of an upload, and make the sending itself faster. Retry when a node is busy

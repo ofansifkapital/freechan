@@ -273,6 +273,8 @@ pub struct Gathered<P: Place> {
 enum Answer<C> {
     Waiting,
     Missing,
+    /// It was missing, and was sent what the older boxes have.
+    Sent,
     Held(C),
 }
 
@@ -292,7 +294,7 @@ impl<P: Place> Gathered<P> {
 
     /// For when the boxes are asked for once more. A new box that was missing may be there now.
     pub fn ask_again(&mut self) {
-        if let Some((_, answer @ Answer::Missing)) = self.boxes.first_mut() {
+        if let Some((_, answer @ (Answer::Missing | Answer::Sent))) = self.boxes.first_mut() {
             *answer = Answer::Waiting;
         }
     }
@@ -300,7 +302,22 @@ impl<P: Place> Gathered<P> {
     /// Notes what a box holds. `None` if Freenet cannot find it.
     pub fn answer(&mut self, from: &ContractInstanceId, held: Option<P::Held>) {
         for (_, answer) in self.boxes.iter_mut().filter(|(a, _)| a == from) {
-            *answer = held.clone().map_or(Answer::Missing, Answer::Held);
+            match (&held, &answer) {
+                (None, Answer::Sent) => {}
+                _ => *answer = held.clone().map_or(Answer::Missing, Answer::Held),
+            }
+        }
+    }
+
+    /// Notes that the new box was sent what it lacks of this whole. One that is missing gets it only
+    /// once, until it is asked for again.
+    pub fn sent(&mut self, whole: P::Held) {
+        let answer = match self.is_there() {
+            true => Answer::Held(whole),
+            false => Answer::Sent,
+        };
+        if let Some((_, first)) = self.boxes.first_mut() {
+            *first = answer;
         }
     }
 
@@ -323,7 +340,7 @@ impl<P: Place> Gathered<P> {
             _ => None,
         };
         let first = self.boxes.first();
-        let known = !matches!(first, Some((_, Answer::Waiting)));
+        let known = !matches!(first, Some((_, Answer::Waiting | Answer::Sent)));
         let new = first.and_then(held);
         let older: Vec<_> = self.boxes.iter().skip(1).filter_map(held).collect();
         if new.is_none() && older.is_empty() {
