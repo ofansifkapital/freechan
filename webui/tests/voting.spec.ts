@@ -170,3 +170,27 @@ test("a tab shows a vote that the member changed in another tab", async ({ page,
   await pressed(junk(post), true);
   await pressed(good(post), false);
 });
+
+test("a vote from the front page stays, but does not hide what another tab changed", async ({ page, app }) => {
+  await login(app);
+  const [one, two] = [entry(app, 24), entry(app, 26)];
+  for (const thread of [one, two]) {
+    await good(thread).click();
+    await expect(thread.getByText("received").first()).toBeVisible();
+  }
+  await one.locator("h2 a").click();
+  await pressed(good(posts(app).first()), true);
+  await app.getByRole("link", { name: "front page" }).click();
+  await pressed(good(one), true);
+  const tab = await page.context().newPage();
+  await tab.goto(`${url}${links[26]}`);
+  const other = posts(inside(tab)).first();
+  await pressed(good(other), true);
+  await junk(other).click();
+  await expect(other.getByText("received")).toBeVisible();
+  await page.bringToFront();
+  await back(page);
+  await pressed(good(two), true);
+  await two.locator("h2 a").click();
+  await pressed(junk(app.locator("article").first()), true);
+});

@@ -11,6 +11,8 @@ use std::collections::{HashMap, VecDeque};
 const TRIES: usize = 5;
 
 type Choice = Option<bool>;
+/// And what the page showed at the click.
+type Chosen = (Choice, Choice);
 
 #[derive(Clone, PartialEq)]
 enum State {
@@ -23,11 +25,11 @@ enum State {
 #[derive(Clone, Copy)]
 pub struct Votes {
     /// By post. The page may still show an older ballot.
-    chosen: Signal<HashMap<Id, Choice>>,
+    chosen: Signal<HashMap<Id, Chosen>>,
     states: Signal<HashMap<Id, State>>,
     /// One after the other, because each new ballot builds on the last. With what was chosen before,
     /// for when it fails.
-    queue: Signal<VecDeque<(PostRef, Choice, Option<Choice>)>>,
+    queue: Signal<VecDeque<(PostRef, Choice, Option<Chosen>)>>,
     tally: Signal<Tally>,
     busy: Signal<bool>,
 }
@@ -57,13 +59,16 @@ impl Votes {
 
     /// The vote of the member. `there` is the one on the page.
     pub fn choice(self, post: &Id, there: Choice) -> Choice {
-        self.chosen.read().get(post).copied().unwrap_or(there)
+        let chosen = self.chosen.read().get(post).copied();
+        chosen.map_or(there, |(choice, _)| choice)
     }
 
-    /// Forgets a choice that has arrived on the page, which then also shows what another tab changes.
+    /// Forgets a choice when the page shows it, or something newer than at the click. So the page also
+    /// shows what another tab changes.
     fn settle(mut self, post: Id, there: Choice) {
         let waits = self.states.read().get(&post) == Some(&State::Waits);
-        if !waits && self.chosen.read().get(&post) == Some(&there) {
+        let arrived = |(choice, seen): &Chosen| *choice == there || *seen != there;
+        if !waits && self.chosen.peek().get(&post).is_some_and(arrived) {
             self.chosen.write().remove(&post);
         }
     }
@@ -86,9 +91,9 @@ impl Votes {
         });
     }
 
-    fn cast(mut self, session: Session, board: Board, at: PostRef, choice: Choice) {
+    fn cast(mut self, session: Session, board: Board, at: PostRef, choice: Choice, there: Choice) {
         let post = at.post_id;
-        let mut before = self.chosen.write().insert(post, choice);
+        let mut before = self.chosen.write().insert(post, (choice, there));
         self.states.write().insert(post, State::Waits);
         let mut queue = self.queue.write();
         // One that has not gone out yet need not.
@@ -186,7 +191,7 @@ pub fn Buttons(at: PostRef, score: Score, there: Option<bool>, own: bool) -> Ele
             return votes.say(at.post_id, State::Wrong(why), 4000);
         }
         let choice = (choice != Some(side)).then_some(side);
-        votes.cast(session, board.clone(), at, choice);
+        votes.cast(session, board.clone(), at, choice, there);
     };
     let sides = [
         (true, "good post", "M3 10 L8 15 L17 5", score.good),
