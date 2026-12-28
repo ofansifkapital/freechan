@@ -1,7 +1,7 @@
 # Handoff
 
-Written on commit: 64e01518472133232a5519c63c2ff9d17743c1c6
-Date: 28 December 2026
+Written on commit: 16aa5902e3d2bd01fd7645d9d67af1fdcca9ba21
+Date: 29 December 2026
 Branch: claude/delegate. It stands on `claude/voting`, which is not merged either.
 
 Done: sessions 1 to 10, voting (11), new posts by themselves (14) and staying logged in (15).
@@ -45,12 +45,18 @@ are: 100 replies in a thread, 200 notes on the front page.
 `delegate/freechan-delegate.wasm` logs everyone out**, and carrying a key from an old delegate to a new one is not built. After the
 first release, change it only together with that.
 
-A fresh review found that the key never left the node without the member's yes. It also found a fault in the delegate: "Import ID" threw
-away the key of another member who was logged in. The delegate now refuses that, so its file is another one than before the review. Four
-faults of the page and one in the counts of votes are repaired as well, each with a test that failed before. Nobody has reviewed
-these repairs yet: **start the next session with a fresh review of the last commits**, before the delegate is published anywhere.
+Two fresh reviews found no way to get the key out without the member's yes. They found that "Import ID" and "Log out" could throw away the
+key of another member who had logged in in another tab. The delegate now refuses both, so its file is another one than at first. The other
+faults were in the page and in the counts of votes, and are repaired too, each with a test that notices when the repair is gone. Nobody
+has reviewed the repairs of the second review (the last commits before this handoff). They are small. Whether to have them read
+before the first move is for the user to say.
 
-The user tried it on 28 December, all steps worked, and they like it. Unsent text that is lost when a node restarts is not our concern.
+**A rehearsal of the trial**, on three private nodes, with the words of `docs/launch.md`: publishing from `master`, certifying, writing at two
+nodes, banning, closing, `freechan-annals` on the third node, and then the first move to `claude/delegate`. All of it worked, and the
+address stayed the same. It used `d31ffcb`, without the last repairs. `~/freechan-admin/programs` is byte for byte what `master` builds. Not rehearsed: `cargo install` in step 1, the
+real vault, our VPS and the real network.
+
+The user tried staying logged in on 28 December, before the second review: all steps worked, and they like it. Unsent text that is lost when a node restarts is not our concern.
 
 **A key is certified only once.** `freechan-admin certify` refuses a key that this issuer has admitted already. A second certificate is
 the admin's error, says the user, and whoever lost their SkeletonKey gets no help. In the boxes the older of two certificates still
@@ -59,7 +65,8 @@ counts, so that all copies agree; the user agreed to keep that. testchan's progr
 In a real Firefox (153, without a screen) importing, exporting, signing and logging out work. There we also found that after a move, a
 reply to one's own thread could fail for good. This is repaired in `05c77fa`.
 
-Tested, on private networks with Freenet 1.0.0 only: 179 Rust tests and all 65 browser tests on a new board; `fdev verify-merge` on
+Tested, on private networks with Freenet 1.0.0 only: 181 Rust tests and 67 browser tests on new boards (66 of them in one run, and the last alone after
+its test was corrected); `fdev verify-merge` on
 327 sets of copies; a board made with exactly `contracts/built` moved to the contracts with voting, and its threads, votes and bans
 came along. Not tested: the real network, a Raspberry Pi and Safari.
 
@@ -74,10 +81,17 @@ Left alone:
 - When a node restarts, Freenet loads the page again, and unsent text is lost.
 - If the board drops an issuer, a member with a certificate from it looks logged out, and only the same key with a new certificate can log
   in on that node. A change of the page alone can repair this.
+- `certify` looks only in the list of the issuer that signs. So after an issuer key was stolen, a member can get a second certificate from
+  the new one. That is on purpose: whoever the ban of the old issuer threw out by mistake needs it.
+- An import that fails after Escape has closed its window does not say why. The page goes on saying that nobody is logged in.
+- When a member clicks twice on a vote within a second, "received" can disappear early. The vote is right.
 - No test notices if `freechan-annals` prints a full thread more than once, or if the page follows a login elsewhere while a post is on
   its way.
 
 ## The trial
+
+`wasm-bindgen` is not on the user's path. Instead of `cargo install`, use the copy that is here already, the same version:
+`export PATH=~/freechan-webui-work/tools/bin:${PATH}`
 
 1. Done on 27 December. Each signature opens a connection of its own, so Qubes asks each time: `members 10` asks ten times.
 2. Done on 28 December. Name: testchan. Short name: `trial`. First tags: `meta`, `freenet`, `books`, `film`. Folder:
@@ -116,12 +130,13 @@ A stress test of the real network gets a board of its own, `stresschan`.
   Rust tests side by side, and `commit.sh` commits what is staged in the way that `AGENTS.md` wants.
 - `~/freechan-voting`: from this session. `ff.py` tries the login in a real Firefox. `all.sh` runs every browser test on a fresh board (about 5 minutes; only once at a time),
   `moves.sh` only the moves, and `break.py` takes checks out of the voting code to see whether tests notice.
+- `~/freechan-rehearsal`: the rehearsal. `net.sh` starts three private nodes, `use.cjs` plays the members. Can go after the trial.
+- `~/freechan-session-12.md`: a proposal for session 12, with three questions for the user. Nothing in it is decided.
 - `~/freechan-node-work`: the source of Freenet 1.0.0, and networks of 5 and 14 nodes. Keep it until after the trial.
 - `~/freechan-survey.md` and `~/freechan-survey-work`: keep them until the launch. The cards (`t_...`) are the notes of an earlier
   agent, in `watch/freenet-watch/kanban.db` there.
-- Can go when the user agrees: `~/freechan-review-voting`, `~/freechan-review-delegate`, `~/freechan-review-repairs`. After the trial
-  `~/freechan-night`, after the launch `~/freechan-ssh-work` and `~/freechan-audit-work`. The disk is nearly full (99 GB), so watch it:
-  a build folder takes up to 10 GB.
+- Can go when the user agrees: `~/freechan-review-voting`, `~/freechan-review-delegate`, `~/freechan-review-repairs`, `~/freechan-review-last`. After the trial
+  `~/freechan-night`, after the launch `~/freechan-ssh-work` and `~/freechan-audit-work`. The disk has 200 GB since 28 December.
 
 Freenet runs here as a user service that updates itself, connected to the real network on port 7509. **Never test on that node.** Use
 copies of the programs, so that an update cannot change them halfway, and give every test node its own `--ws-api-port`.
@@ -176,7 +191,7 @@ The user pictures a contract as a box with two compartments: the rules, and the 
 
 The numbers are those of 25 December. Older notes may use others.
 
-12. **Keys made in the browser.** The webUI makes a key, shows its public half to send to the admin, and takes the certificate. Losing a
+12. **Keys made in the browser.** The proposal is in `~/freechan-session-12.md`. The webUI makes a key, shows its public half to send to the admin, and takes the certificate. Losing a
     key loses years of reputation, so keeping a safe copy must be easy. A key made there can go straight into the delegate.
 13. **The read-only website**, for readers without Freenet: plain HTML and CSS, without JavaScript, so it also works in Tor Browser at its
     strictest setting. It runs on our VPS, beside `freechan-annals`, which already sees every change and could write the pages. Discuss
