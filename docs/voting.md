@@ -1,6 +1,6 @@
 # Voting: what to choose
 
-Written on 28 December 2026 for the session on voting. Nothing here is built, and decision 3 is made only in part. When all is
+Written on 28 December 2026 for the session on voting. Nothing here is built, but the three decisions are made. When all is
 built, the result goes into `docs/design.md`, and this file goes.
 
 Today a member's vote for or against a post is one signed record in the thread. The contracts take votes, and the
@@ -151,6 +151,19 @@ Ours differ in this: whole numbers only, "good post" and "junk" as the tooltips,
 **Folding, decided too.** The member's own cross folds the post for them, and it stays folded, because the vote is on their ballot.
 For everyone, a post starts folded when its cross number is at least 5 above its tick number. One vote weighs 3 at most, so no
 member can do that alone. One click opens it. Only the admin can hide a post completely.
+
+**The front page, decided too.** Under each thread stand its best reply and its newest, in place of the two newest. The browser
+reads the numbers from the boxes of the threads that are on the screen, one time and without following them. Until they are
+there, the page looks as it does today. Votes do not go to the front page.
+
+Measured on this computer, as WebAssembly in Node.js, which has the same engine as Chromium, with votes in the format of today:
+
+| a thread with | size | from the box to the numbers | 40 such threads |
+| --- | --- | --- | --- |
+| 25 posts, 200 votes | 134 KB | about 1 ms | 25 to 36 ms |
+| 500 posts, 6,000 votes | 3.8 MB | about 28 ms | 1.1 s |
+
+Ballots make the boxes smaller. Not measured: how long the node needs to fetch threads that it does not have.
 
 What was known before the decision:
 
