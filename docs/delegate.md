@@ -38,14 +38,17 @@ It is called `freechan-delegate`, as `ghostkey-delegate`, `mail-delegate` and `c
 and no unsent posts (the user, 28 December 2026).
 
 When: after voting and the session on limits, because those change contracts and this does not. Before the launch if there is
-time, otherwise after it (the user, the same day). That settles choice 1.
+time, otherwise after it (the user, the same day).
+For whom: for everyone, without asking. An imported key stays in the node until "Log out", which removes it. The window "Import ID"
+says so: "It stays in your Freenet node until you log out. Everyone who uses this computer can write as you until then." River,
+Mail, Ghost Keys, Delta and Raven all keep keys in their delegate without asking (read in their code), and members should find
+what they know (the user, the same day). It also leaves one way to log in, not two.
+
+What it protects against: other pages and programs that run in Freenet. Harmful programs on the member's own computer are the
+member's responsibility (the user, the same day).
 
 ## Choices
 
-1. **When?** Before the trial, between the trial and the launch, or never. Recommended: between them. The trial need not wait, and
-   at the launch everyone imports a key anyway.
-2. **For everyone, or on request?** Recommended: a box to tick, "Stay logged in on this computer", empty at first, with one
-   sentence that says that everyone who uses this computer can then write as you. Without it, all is as today.
 3. **One member for each node, or several?** Recommended: one. Several need a list, and it is easy to post under the wrong
    name.
 4. **When does Freenet's question appear?** Only before "Export ID", or before each post and vote too. Recommended: only before
