@@ -12,18 +12,24 @@ mod route;
 mod send;
 mod text;
 mod thread;
+mod vote;
 
 pub use board::{Board, Contracts, Id};
 pub use file::{
     contract, fits, is_preview, kind, link, pack_file, path, read_link, Kind, MAX_FILE,
     MAX_PREVIEW, MAX_PREVIEW_SIDE,
 };
-pub use list::{ago, day, known, listing, posts, Author, Line, List, Listing, Month, Row};
+pub use list::{
+    ago, best_and_newest, day, known, listing, posts, Author, Line, List, Listing, Month, Row,
+};
 pub use member::{certificate_text, Member};
-pub use moved::{bans, carry, deliver, gather, open, Gathered, Place, ProfileBox, ThreadBox};
+pub use moved::{
+    bans, carry, deliver, gather, open, Gathered, Place, ProfileBox, ReputationBox, ThreadBox,
+};
 pub use name::name;
 pub use node::{read, Node};
 pub use route::{from_hex, hex, short, Route};
 pub use send::{left_out, lists_with, nickname, send, send_file, Draft};
 pub use text::{plain, quoted, read_text, Piece, TextLine};
 pub use thread::{thread_page, Body, Post, ThreadPage};
+pub use vote::{judge, scores, vote, weights, Judged, Score, Weights};

@@ -4,9 +4,10 @@
 //! Whoever opens a page then reads the older boxes too, and carries what the new one lacks into it.
 //! They need no key, because the new contract checks every signature.
 
-use crate::{contract, Board, Id, List, Node};
+use crate::{board::address, contract, Board, Id, List, Node};
 use freechan_common::v2::{pack, Contents, DeltaPayload, Moderation};
 use freechan_index::IndexState;
+use freechan_reputation::ReputationState;
 use freechan_thread_shard::ThreadShardState;
 use freechan_user_shard::UserShardState;
 use freenet_stdlib::prelude::{CodeHash, ContractCode, ContractInstanceId, ContractKey};
@@ -23,6 +24,11 @@ pub trait Place {
 
     fn address(&self, board: &Board) -> ContractKey;
     fn settings(&self, board: &Board) -> Settings<Self>;
+
+    /// Whether the contracts of this board have such a box.
+    fn exists(&self, _board: &Board) -> bool {
+        true
+    }
 
     /// Anyone can make an empty box, also in the place of one that was not carried yet.
     fn has_begun(&self, _held: &Self::Held) -> bool {
@@ -82,6 +88,29 @@ impl Place for ProfileBox {
 
     fn settings(&self, board: &Board) -> Settings<Self> {
         board.profile_params(self.0)
+    }
+}
+
+/// Holds what the members think of each other. A board has one.
+#[derive(Clone, Copy)]
+pub struct ReputationBox;
+
+impl Place for ReputationBox {
+    type Held = ReputationState;
+    const PROGRAM: &'static str = "reputation";
+
+    fn address(&self, board: &Board) -> ContractKey {
+        let code = board.contracts.reputation.as_deref();
+        let code = code.expect("a board has this box since its threads have ballots");
+        address(code, &self.settings(board))
+    }
+
+    fn settings(&self, board: &Board) -> Settings<Self> {
+        board.reputation_params()
+    }
+
+    fn exists(&self, board: &Board) -> bool {
+        board.contracts.reputation.is_some()
     }
 }
 
@@ -161,7 +190,7 @@ pub async fn bans(node: &mut Node, board: &Board) -> Result<Moderation, String> 
 /// Where a box is, and then where it was before each move. A move need not change every contract.
 fn addresses(board: &Board, place: &impl Place) -> Vec<ContractInstanceId> {
     let mut all = vec![*place.address(board).id()];
-    for older in board.before() {
+    for older in board.before().filter(|older| place.exists(older)) {
         let address = *place.address(&older).id();
         if !all.contains(&address) {
             all.push(address);

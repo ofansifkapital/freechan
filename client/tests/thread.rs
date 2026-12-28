@@ -71,11 +71,14 @@ fn quoted_by(page: &ThreadPage, place: usize) -> Vec<PostRef> {
 
 #[test]
 fn posts_come_by_date_after_the_first_one() {
-    let page = thread_page(id(1), &thread()).unwrap();
+    let page = thread_page(id(1), &thread(), &Weights::default()).unwrap();
     let order: Vec<_> = page.posts.iter().map(|p| p.at.post_id[0]).collect();
     assert_eq!(order, [1, 3, 2, 4]);
     assert_eq!((page.title.as_deref(), page.closed), (Some("Title"), false));
-    assert_eq!(thread_page(id(1), &ThreadShardState::default()), None);
+    assert_eq!(
+        thread_page(id(1), &ThreadShardState::default(), &Weights::default()),
+        None
+    );
 }
 
 #[test]
@@ -84,7 +87,7 @@ fn a_post_lists_the_posts_that_quote_it() {
     let mut quoting = post(">>03030303", 35, None, &[at(1, 3)]);
     quoting.body.thread_id = Some(id(8));
     thread.quotes.insert(id(9), quoting.note());
-    let page = thread_page(id(1), &thread).unwrap();
+    let page = thread_page(id(1), &thread, &Weights::default()).unwrap();
     assert_eq!(quoted_by(&page, 0), [at(1, 4)]);
     assert_eq!(quoted_by(&page, 1), [at(8, 9), at(1, 4)]);
     assert_eq!(quoted_by(&page, 2), []);
@@ -94,13 +97,13 @@ fn a_post_lists_the_posts_that_quote_it() {
 fn a_hidden_post_leaves_only_its_place_and_the_reason() {
     let mut thread = thread();
     hide(&mut thread, 4);
-    let page = thread_page(id(1), &thread).unwrap();
+    let page = thread_page(id(1), &thread, &Weights::default()).unwrap();
     assert_eq!(page.posts[3].body, Body::Hidden("spam".into()));
     assert_eq!(quoted_by(&page, 0), []);
     assert_eq!(page.title.as_deref(), Some("Title"));
     thread.op.as_mut().unwrap().body.tags = vec!["bad".into()];
     hide(&mut thread, 1);
-    let page = thread_page(id(1), &thread).unwrap();
+    let page = thread_page(id(1), &thread, &Weights::default()).unwrap();
     assert_eq!(page.posts[0].body, Body::Hidden("spam".into()));
     assert_eq!((page.title, page.tags), (None, vec![]));
 }
@@ -114,7 +117,11 @@ fn a_closed_thread_says_so() {
         timestamp: 0,
         signature: nobody(),
     });
-    assert!(thread_page(id(1), &thread).unwrap().closed);
+    assert!(
+        thread_page(id(1), &thread, &Weights::default())
+            .unwrap()
+            .closed
+    );
 }
 
 fn list(list: List, page: usize) -> Route {

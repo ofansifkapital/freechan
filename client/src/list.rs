@@ -1,6 +1,6 @@
 //! The lists of threads: the front page, the page of a tag, and a month of the archive.
 
-use crate::{Board, Id};
+use crate::{Board, Id, ThreadPage};
 use freechan_common::v2::{Attachment, Note};
 use freechan_index::{IndexState, Page};
 use std::{cmp::Reverse, collections::BTreeMap, fmt};
@@ -186,6 +186,23 @@ pub fn listing(list: &List, index: &IndexState, now: i64) -> Listing {
     tags.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
 
     Listing { threads, tags }
+}
+
+/// The replies to show under a thread: the best and the newest. The two newest until the thread
+/// was read, and if none is good or the best is the newest.
+pub fn best_and_newest(row: &Row, thread: Option<&ThreadPage>) -> Vec<Line> {
+    let best = thread.and_then(ThreadPage::best);
+    match (best, row.newest.last()) {
+        (Some(best), Some(newest)) if best.at.post_id != newest.post => {
+            let best = Line {
+                post: best.at.post_id,
+                text: best.start.clone(),
+                posted: best.posted,
+            };
+            vec![best, newest.clone()]
+        }
+        _ => row.newest.clone(),
+    }
 }
 
 /// Those of the tags of a post that the admin made. `all` comes from the front page.

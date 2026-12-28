@@ -293,7 +293,7 @@ impl Pages<'_> {
         let found = boxes.whole(self.board, &self.bans);
         let page = found
             .as_ref()
-            .and_then(|(held, _)| thread_page(thread, held));
+            .and_then(|(held, _)| thread_page(thread, held, &Default::default()));
         let lookup = match page {
             Some(page) => Lookup::Found(page),
             None if boxes.is_complete() => Lookup::Missing,

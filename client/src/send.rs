@@ -87,23 +87,10 @@ pub async fn send(
     code: impl AsyncFn(&'static str) -> Result<Vec<u8>, String>,
     post: &PostV2,
 ) -> Result<(), String> {
-    let front = open(node, board, &code, &List::Front).await?;
-    let front = front.ok_or("Freenet cannot find the front page of this board. Try again.")?;
-    if front
-        .moderation
-        .is_banned(&post.body.issuer, &post.body.author)
-    {
-        return Err(BANNED.into());
-    }
-    // No box knows of the others, so clients carry the bans to each that they write to.
-    let bans = Moderation {
-        bans: front.moderation.bans,
-        ..Default::default()
-    };
+    let (issuer, author) = (&post.body.issuer, &post.body.author);
+    let (bans, tags) = bans_and_tags(node, board, &code, issuer, author).await?;
     // Without them, the post would miss its tag pages.
-    let tags = front
-        .tags
-        .ok_or("The tags of the board have not arrived yet. Try again.")?;
+    let tags = tags.ok_or("The tags of the board have not arrived yet. Try again.")?;
     let mut to = Sender {
         node,
         code,
@@ -142,6 +129,27 @@ pub async fn send(
     listed.map_err(|why| {
         format!("Your post is in the thread, but not on every page yet. Try again. ({why})")
     })
+}
+
+/// Those of the front page. An error if this member is banned.
+pub(crate) async fn bans_and_tags(
+    node: &mut Node,
+    board: &Board,
+    code: &impl AsyncFn(&'static str) -> Result<Vec<u8>, String>,
+    issuer: &Id,
+    member: &Id,
+) -> Result<(Moderation, Option<TagList>), String> {
+    let front = open(node, board, code, &List::Front).await?;
+    let front = front.ok_or("Freenet cannot find the front page of this board. Try again.")?;
+    if front.moderation.is_banned(issuer, member) {
+        return Err(BANNED.into());
+    }
+    // No box knows of the others, so clients carry the bans to each that they write to.
+    let bans = Moderation {
+        bans: front.moderation.bans,
+        ..Default::default()
+    };
+    Ok((bans, front.tags))
 }
 
 struct Sender<'a, C> {

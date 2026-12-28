@@ -1,11 +1,13 @@
 //! Keeps a whole board on one Freenet node, for as long as this runs.
 //!
 //! A node keeps, and keeps up to date, only what somebody follows through it. This follows every
-//! box of the board: the lists, and from them each thread, profile and attached file. It needs no
-//! keys, and changes nothing on the board. It prints the address of each box that it finds, so that
-//! another node can be compared with this one.
+//! box of the board: the reputation box, the lists, and from them each thread, profile and attached
+//! file. It needs no keys, and changes nothing on the board. It prints the address of each box that
+//! it finds, so that another node can be compared with this one.
 
-use freechan_client::{read, Board, List, Node, Place, ProfileBox, ThreadBox, MAX_FILE};
+use freechan_client::{
+    read, Board, List, Node, Place, ProfileBox, ReputationBox, ThreadBox, MAX_FILE,
+};
 use freechan_common::v2::Note;
 use freechan_index::IndexState;
 use freechan_thread_shard::ThreadShardState;
@@ -40,6 +42,7 @@ const MAX_BOX: usize = MAX_FILE + 64 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Kind {
+    Reputation,
     List,
     Profile,
     Thread,
@@ -107,7 +110,7 @@ impl Annals {
         };
         let line = match kind {
             Kind::File => Line::File,
-            Kind::List => Line::Likely,
+            Kind::List | Kind::Reputation => Line::Likely,
             _ if of + 1 < self.boards.len() => Line::Doubtful,
             _ => Line::Likely,
         };
@@ -151,7 +154,7 @@ impl Annals {
                 let line = &mut self.lines[b.line as usize].1;
                 match b.kind {
                     // They are few, and lead to all else.
-                    Kind::List => line.push_front(*address),
+                    Kind::List | Kind::Reputation => line.push_front(*address),
                     _ => line.push_back(*address),
                 }
             }
@@ -162,6 +165,9 @@ impl Annals {
         for of in 0..self.boards.len() {
             for list in &lists {
                 self.add(Kind::List, [of], list);
+            }
+            if ReputationBox.exists(&self.boards[of]) {
+                self.add(Kind::Reputation, [of], &ReputationBox);
             }
         }
     }
@@ -223,7 +229,7 @@ impl Annals {
                     }
                 }
             }
-            Kind::File => {}
+            Kind::File | Kind::Reputation => {}
         }
         Ok(())
     }

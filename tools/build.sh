@@ -2,7 +2,7 @@
 # Builds what goes to other computers. The same source gives the same files in any folder and
 # under any account, and they do not name either.
 #
-#   build.sh contracts <folder>    the contracts: index.wasm, thread.wasm, profile.wasm and page.wasm
+#   build.sh contracts <folder>    the contracts: index, thread, profile, reputation and page, as .wasm
 #   build.sh page <board>          the webUI of the board in this folder, as page.tar.xz there
 #   build.sh tools <folder>        freechan-annals (also for a Raspberry Pi) and freechan-admin
 #
@@ -21,8 +21,9 @@ export RUSTFLAGS="--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap
 case "$command" in
 contracts)
     cargo build -q --release --target $wasm \
-        -p freechan-index -p freechan-thread-shard -p freechan-user-shard -p freechan-page
-    for name in index:index thread_shard:thread user_shard:profile page:page; do
+        -p freechan-index -p freechan-thread-shard -p freechan-user-shard -p freechan-reputation \
+        -p freechan-page
+    for name in index:index thread_shard:thread user_shard:profile reputation:reputation page:page; do
         cp "$built/$wasm/release/freechan_${name%:*}.wasm" "$folder/${name#*:}.wasm"
     done ;;
 page)
@@ -35,7 +36,7 @@ page)
     cp logo.png "$page/"
     cp webui/style.css "$page/new/"
     # A client makes new boxes from these.
-    for name in index thread profile; do cp "$folder/contracts/$name.wasm" "$page/new/"; done
+    for name in index thread profile reputation; do cp "$folder/contracts/$name.wasm" "$page/new/"; done
     # Browsers may keep these files for days, so each build has names of its own. Only for
     # index.html does Freenet tell them not to.
     build="$({

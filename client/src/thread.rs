@@ -1,9 +1,9 @@
 //! What the page of a thread shows.
 
-use crate::{read_text, Author, Id, TextLine};
+use crate::{read_text, scores, Author, Id, Score, TextLine, Weights};
 use freechan_common::v2::{Attachment, PostRef, PostV2};
 use freechan_thread_shard::ThreadShardState;
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, rc::Rc};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ThreadPage {
@@ -13,12 +13,27 @@ pub struct ThreadPage {
     pub closed: bool,
     /// The first post, then the replies by date.
     pub posts: Vec<Post>,
+    /// By voter and post.
+    pub votes: Rc<BTreeMap<Id, BTreeMap<Id, bool>>>,
 }
 
 impl ThreadPage {
     /// The post with an ID that starts like this.
     pub fn find(&self, id: &[u8]) -> Option<&Post> {
         self.posts.iter().find(|p| p.at.post_id.starts_with(id))
+    }
+
+    pub fn vote(&self, voter: &Id, post: &Id) -> Option<bool> {
+        self.votes.get(voter)?.get(post).copied()
+    }
+
+    /// The reply with the best votes, the older one of two. `None` if no reply has more for it than
+    /// against it.
+    pub fn best(&self) -> Option<&Post> {
+        let replies = self.posts.iter().skip(1).rev();
+        let shown = replies.filter(|p| matches!(p.body, Body::Shown { .. }));
+        let good = shown.filter(|p| p.score.good > p.score.junk);
+        good.max_by_key(|p| p.score.good - p.score.junk)
     }
 }
 
@@ -27,7 +42,10 @@ pub struct Post {
     pub at: PostRef,
     pub author: Author,
     pub posted: i64,
+    /// The start of the text. Empty if the post is hidden.
+    pub start: String,
     pub body: Body,
+    pub score: Score,
     /// The posts that quote this one, the oldest first.
     pub quoted_by: Vec<PostRef>,
 }
@@ -43,7 +61,11 @@ pub enum Body {
 }
 
 /// `None` if the thread has no first post.
-pub fn thread_page(thread_id: Id, thread: &ThreadShardState) -> Option<ThreadPage> {
+pub fn thread_page(
+    thread_id: Id,
+    thread: &ThreadShardState,
+    weights: &Weights,
+) -> Option<ThreadPage> {
     let first = thread.op.as_ref()?;
     let mut replies: Vec<(Id, &PostV2)> = thread.replies.iter().map(|(id, p)| (*id, p)).collect();
     replies.sort_by_key(|(id, p)| (p.body.timestamp, *id));
@@ -70,6 +92,7 @@ pub fn thread_page(thread_id: Id, thread: &ThreadShardState) -> Option<ThreadPag
         }
     }
 
+    let scores = scores(thread, weights);
     let mut show = |(id, post): (Id, &PostV2)| {
         let mut quoted_by = quoted_by.remove(&id).unwrap_or_default();
         quoted_by.sort();
@@ -92,11 +115,20 @@ pub fn thread_page(thread_id: Id, thread: &ThreadShardState) -> Option<ThreadPag
                 since: post.credential.since(),
             },
             posted: post.body.timestamp,
+            start: match body {
+                Body::Shown { .. } => post.body.head().start,
+                Body::Hidden(_) => String::new(),
+            },
             body,
+            score: scores.get(&id).copied().unwrap_or_default(),
             quoted_by: quoted_by.into_iter().map(|(_, source)| source).collect(),
         }
     };
     let hidden = thread.moderation.is_hidden(&thread_id);
+    let votes = thread
+        .ballots
+        .iter()
+        .map(|(voter, b)| (*voter, b.lines.clone()));
     Some(ThreadPage {
         title: first.body.title.clone().filter(|_| !hidden),
         tags: if hidden {
@@ -106,5 +138,6 @@ pub fn thread_page(thread_id: Id, thread: &ThreadShardState) -> Option<ThreadPag
         },
         closed: thread.closed.is_some(),
         posts: posts.into_iter().map(&mut show).collect(),
+        votes: Rc::new(votes.collect()),
     })
 }

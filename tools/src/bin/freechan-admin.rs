@@ -3,11 +3,12 @@
 
 use freechan_client::{
     certificate_text, day, deliver, from_hex, gather, hex, lists_with, name, open, read, Board,
-    Contracts, Gathered, List, Member, Node, Place, ProfileBox, Route, ThreadBox,
+    Contracts, Gathered, List, Member, Node, Place, ProfileBox, ReputationBox, Route, ThreadBox,
 };
 use freechan_common::{ssh::midnight, v2::*, Approval, ByAdmin, Credential, Id, Issuer};
 use freechan_index::IndexState;
 use freechan_page::Page;
+use freechan_reputation::ReputationState;
 use freechan_thread_shard::ThreadShardState;
 use freechan_tools::{
     agent::{public_key, public_text, read_public, Agent},
@@ -41,6 +42,8 @@ const USAGE: &str = "usage:
 The agent that has the admin key listens at <folder>/admin.agent, and so for issuer and page.";
 
 const KEYS: [&str; 3] = ["admin", "issuer", "page"];
+/// The built contracts of the boxes that a move changes.
+const PROGRAMS: [&str; 4] = ["index", "thread", "profile", "reputation"];
 
 /// What was signed, and may have to be sent again.
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -671,6 +674,11 @@ impl Folder {
                 if let Some(member) = member {
                     note(self.change_profile(node, member, &change, done).await);
                 }
+                if ReputationBox.exists(&self.board) {
+                    let done = |held: &ReputationState| arrived(&held.moderation, &record);
+                    let name = "the reputation box";
+                    note(self.change(node, name, &ReputationBox, &change, done).await);
+                }
             }
             Signed::Close(record) => {
                 let thread = record.thread_id;
@@ -741,11 +749,12 @@ fn contracts_in(folder: &Path) -> Result<Contracts, String> {
         index: hash("index")?,
         thread: hash("thread")?,
         profile: hash("profile")?,
+        reputation: Some(hash("reputation")?),
     })
 }
 
-fn copy_contracts(from: &Path, board: &Path, programs: &[&str]) -> Result<(), String> {
-    for program in programs {
+fn copy_contracts(from: &Path, board: &Path) -> Result<(), String> {
+    for program in PROGRAMS {
         let file = Path::new(program).with_extension("wasm");
         write(
             &board.join("contracts").join(&file),
@@ -790,7 +799,9 @@ fn start(args: [&str; 7]) -> Result<(), String> {
     }
     let from = Path::new(contracts);
     let contracts = contracts_in(from)?;
-    copy_contracts(from, &path, &["index", "thread", "profile", "page"])?;
+    copy_contracts(from, &path)?;
+    let page = Path::new("contracts/page.wasm");
+    write(&path.join(page), bytes(&from.join("page.wasm"))?)?;
     let folder = Folder {
         board: Board {
             name: name.into(),
@@ -1012,7 +1023,7 @@ async fn run() -> Result<(), String> {
             let mut folder = Folder::open(path)?;
             folder.board = moved(&folder.board, contracts_in(from)?)?;
             // Never the one of the webUI: that would change its address.
-            copy_contracts(from, &folder.path, &["index", "thread", "profile"])?;
+            copy_contracts(from, &folder.path)?;
             folder.save()?;
             println!("done, and nothing is on Freenet yet. Next:");
             println!("  1. give {path}/board.json to every freechan-annals, and start it again");
