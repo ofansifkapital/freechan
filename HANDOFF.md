@@ -1,22 +1,23 @@
 # Handoff
 
-Written on commit: bc8cce6
+Written on commit: f35c9be
 Date: 28 December 2026
-Branch: claude/tidy-folders
+Branch: claude/handoff-voting, which has only this file. All earlier work is merged.
 
 Sessions 1 to 10 and 14 are done, except what stands under "The night of 27 December". Voting (11) and the delegate (15)
-are decided, but not built. **Next: the user tries a private test board in Firefox, above all new posts that appear by
-themselves. Then testchan, the trial board, on the real Freenet** (step 3 of "The trial"), aim 29 December. After that, in this order: build
-voting, the session on limits, the delegate.
+are decided, but not built.
 
-Five branches wait for the user, each built on the one before, so merge them in this order. Merging only the last
-one brings all of them:
+**Next: build voting.** In this order:
 
-1. `claude/tags-only-add`
-2. `claude/move-to-new-contracts`
-3. `claude/live-posts`
-4. `claude/voting-research`
-5. `claude/tidy-folders`, with this file, all decisions of 28 December, and repairs after the fourth review
+1. Start a fresh agent in the background that reviews `ff6a85d`, `ec0be11` and `2b74fb7`, the repairs of 28 December. This must be
+   done before testchan goes to the real Freenet.
+2. Read `docs/voting.md`. One thing in it is still open: **the formula** for how much a member's vote weighs. Show the user two
+   or three with small examples, and let them choose, before any code.
+3. Then the contracts, with tests, and then the webUI. Do not replace `contracts/built/` for this before testchan is
+   published: testchan starts with the contracts that are there now, and voting comes to it as its first real move.
+
+**On 29 December: testchan, the trial board, on the real Freenet** (step 3 of "The trial"), with the user there and saying yes.
+It does not wait for voting. After voting come the session on limits and then the delegate.
 
 What freechan is: `docs/what-freechan-is.md`. How we work: `AGENTS.md`. We finish it with the user, one topic
 per session, in the order below. First a trial board for friends with throwaway keys, then the launch with
@@ -63,7 +64,7 @@ needs a new one. Only the trial of 27 December had one, and it was deleted.
 - Tested too: one move of 30 threads to rules that really differ, with a new field and a lower limit. See `docs/design.md`.
 - Tested in Chromium with a really hidden tab: it saw the new version, but did not load it, because browsers wake such a page
   only once a minute. Fixed: it now loads it within two minutes or so. A browser test slows a page in the same way.
-- Not tested: the real network; a browser that kept an old file for days; Firefox.
+- Not tested: the real network; a browser that kept an old file for days; a move in Firefox.
 - Freenet takes 60 s to give up on a box that does not exist. So on the real network, the first reader after a move
   sees the old posts at once, but carries them only after a minute. A ban soon after a move can take half an hour
   with 500 threads (calculated), but it reaches the front page first. `freechan-annals` searches again and again for
@@ -73,7 +74,8 @@ needs a new one. Only the trial of 27 December had one, and it was deleted.
   that page in the webUI, other clients do not see older bans. The same if a front page from a move in between has bans but no tags. And a page can send the same missing box twice.
 
 **New posts appear by themselves** (session 14). On by default, for the page that is open. "Live: on" in the header turns
-it off and on. A new tab starts with it on, because Freenet lets a page keep nothing.
+it off and on. A new tab starts with it on, because Freenet lets a page keep nothing. The user tried it in Firefox on 28 December:
+new threads and replies came by themselves, and what they were typing stayed as it was. It does not bother them.
 
 Four fresh reviews found 9, 6, 3 and 5 points. The fourth, on 28 December, found that missing files held up `freechan-annals`, by
 minutes with 500 of them. That is repaired, with its points 2 and 5. Nobody has reviewed these repairs; they have tests, and a
@@ -166,12 +168,13 @@ Outside this repository, on this computer:
 - `~/freechan-survey.md`, and its tests in `~/freechan-survey-work`: keep them until the faults are
   fixed. The cards (`t_...`) are the notes of Hermes, an earlier agent, in
   `watch/freenet-watch/kanban.db` there. Keep that file until the launch.
-- `~/freechan-admin`: `programs` has `freechan-admin` and `freechan-annals`, built on 28 December from the code of this branch.
+- `~/freechan-admin`: `programs` has `freechan-admin` and `freechan-annals`, built on 28 December from the code that is now on `master`.
   `freechan_test` has the public halves of the three throwaway keys for testchan (the user's decision), with the names that
   `freechan-admin start` wants. The secret halves are in the user's vault. The forwarders of these keys were started by hand,
   so they are gone after a restart: put them into `rc.local` then.
 - `~/freechan-night`: also the measurements for voting (`vote`, `reputation`, `weigh`), pictures of sofiechan's buttons
-  (`sofie`), and `layout.sh` and `two.sh`, which follow `docs/launch.md` with throwaway keys.
+  (`sofie`), and `layout.sh` and `two.sh`, which follow `docs/launch.md` with throwaway keys. `writer.cjs` writes threads and
+  replies on a test board while somebody watches; its first line says how.
 - `~/freechan-ssh-work`: scratch work of the session on keys. `board.sh` makes a fresh test board in `net`,
   `actions.sh` tries every action of the admin on it, `merge.sh` runs Freenet's merge check, and
   `review-a/mut.py` removes 80 safety checks one at a time. The user can delete the folder after the launch.
