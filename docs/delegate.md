@@ -47,13 +47,15 @@ what they know (the user, the same day). It also leaves one way to log in, not t
 How many: one member for each board, as River has one identity for each room. Two boards are separate. To write as another member,
 log out and import the other SkeletonKey. All tabs share the login, and logging out in one logs out all (the user, the same day).
 
+When it asks: Freenet's own question appears only before "Export ID", as in Ghost Keys and Mail, never before a post, a vote or "Log
+out". Before "Log out", our page asks whether the member has a copy of their SkeletonKey, because it is then gone from the node
+(the user, the same day).
+
 What it protects against: other pages and programs that run in Freenet. Harmful programs on the member's own computer are the
 member's responsibility (the user, the same day).
 
 ## Choices
 
-4. **When does Freenet's question appear?** Only before "Export ID", or before each post and vote too. Recommended: only before
-   an export. If it comes too often, people say yes without reading.
 5. **When the delegate must change**, is the key carried over silently, or with one question? Silently means that the delegate
    gives the key to our webUI unasked, so whoever steals the page key could collect all keys. Recommended: one
    question, and a delegate so small that it hardly ever changes.
