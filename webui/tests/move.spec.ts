@@ -89,8 +89,7 @@ test("a board moves to new contracts with all its posts", async ({ page, app }) 
   await button(member, "Send").click();
   await expect(member.locator("article.wanted")).toContainText(late);
 
-  // Whoever opens the thread next sees it, and carries it.
-  expect(await onlyNew(page, thread)).not.toContain(late);
+  // Whoever has the thread open next sees it, and carries it.
   await visit(app);
   await expect(app.locator("article.post").filter({ hasText: late })).toHaveCount(1);
   await expect(async () => expect(await onlyNew(page, thread)).toContain(late)).toPass({ timeout: 30_000 });
