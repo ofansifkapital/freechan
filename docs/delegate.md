@@ -34,7 +34,7 @@ to a new one from start to end.
 
 ## Decided
 
-The delegate does one thing: it keeps the SkeletonKey safe, and signs with it. It keeps no settings, such as "Live: off",
+It is called `freechan-delegate`, as `ghostkey-delegate`, `mail-delegate` and `chat-delegate` (River) are. It does one thing: it keeps the SkeletonKey safe, and signs with it. It keeps no settings, such as "Live: off",
 and no unsent posts (the user, 28 December 2026).
 
 ## Choices

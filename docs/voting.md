@@ -1,7 +1,7 @@
 # Voting: what to choose
 
-Written on 28 December 2026 for the session on voting. Nothing here is decided or built. When it is, the result goes
-into `docs/design.md`, and this file goes.
+Written on 28 December 2026 for the session on voting. Nothing here is built, and only decision 1 is made. When all is
+built, the result goes into `docs/design.md`, and this file goes.
 
 Today a member's vote for or against a post is one signed record in the thread. The contracts take votes, and the
 webUI has no buttons for them yet.
@@ -28,6 +28,19 @@ Not known: how merit becomes weight, and how exactly that second number falls. S
 formula.
 
 ## Decision 1: how a vote is stored
+
+**Decided by the user on 28 December 2026: ballots (A below), with these limits.**
+
+| | limit |
+| --- | --- |
+| votes of a member in a thread, all on one ballot | 100 |
+| ballots in a thread | 1,000 |
+
+If there are more than 1,000 ballots, those of the members who joined first stay. "Member since" is signed by the issuer, so a
+voter cannot fake it, unlike the date of a vote. A vote can be taken back, by a new ballot without it. A full thread would
+hold about 4 MB of ballots and take less than 2 s to check (calculated from the table below; measure it once built).
+
+What was known before the decision:
 
 This is in the contract, so it must be settled before the launch. The problem today: each vote has a signature of its own,
 and Freenet stops a check after 5 s. 40 members who vote on each of 500 posts make 20,000 votes.
