@@ -247,7 +247,8 @@ test("a tag leads to the page of its threads", async ({ app }) => {
 test("the archive has every thread, by month", async ({ app }) => {
   await app.getByRole("link", { name: "archive" }).click();
   await expect(app.locator("h1")).toHaveText(/^archive \d{4}-\d\d$/);
-  const months = await app.locator(".months").locator("a").allTextContents();
+  await expect(app.locator(".months a").first()).toBeVisible();
+  const months = await app.locator(".months a").allTextContents();
   expect(months).toEqual([...months].sort().reverse());
   const seen = new Set<string>();
   for (const month of months) {
