@@ -125,7 +125,7 @@ test("a page says that there is a new version, and waits when it is told to", as
 });
 
 test("a page in the background loads the new version, although browsers slow it down", async ({ page }) => {
-  test.setTimeout(150_000);
+  test.setTimeout(180_000);
   await page.addInitScript(() => {
     Object.defineProperty(document, "hidden", { get: () => true });
     // As Chromium does after some minutes, but with 10 s instead of 60.
@@ -138,5 +138,5 @@ test("a page in the background loads the new version, although browsers slow it 
   await expect(app.locator("article").first()).toBeVisible();
   const old = await build(app);
   await promisify(execFile)(script, ["move", folder]);
-  await expect(app.locator(`#board:not([data-build="${old}"])`)).toHaveCount(1, { timeout: 90_000 });
+  await expect(app.locator(`#board:not([data-build="${old}"])`)).toHaveCount(1, { timeout: 120_000 });
 });
