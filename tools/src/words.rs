@@ -39,25 +39,38 @@ fn reason(why: &str) -> String {
     format!("  reason, for all to see: {}\n", plain(why, MAX_REASON))
 }
 
-pub fn tags(old: Option<&TagList>, new: &BTreeSet<String>) -> String {
-    let warning = match old {
-        Some(_) => "",
-        None => "  Freenet did not find the present list. That is right only for a new board.\n",
+/// `found` is the list that Freenet has, and `known` says whether there was any to start from.
+pub fn tags(found: Option<&TagList>, known: bool, new: &BTreeSet<String>) -> String {
+    let old: BTreeSet<String> = found.iter().flat_map(|l| &l.tags).cloned().collect();
+    let line = |what, tags: Vec<&String>| {
+        let tags: Vec<String> = tags.iter().map(|t| plain(t, MAX_TAG_LEN)).collect();
+        format!("  {what:8} {}\n", tags.join(", "))
     };
-    let old = old.iter().flat_map(|old| &old.tags).cloned().collect();
-    let list = |tags: Vec<&String>| match &tags[..] {
-        [] => "none".into(),
-        tags => {
-            let tags: Vec<String> = tags.iter().map(|t| plain(t, MAX_TAG_LEN)).collect();
-            tags.join(", ")
-        }
-    };
-    format!(
-        "SET THE TAGS OF THE BOARD\n  added:   {}\n  removed: {}\n  all:     {}\n{warning}",
-        list(new.difference(&old).collect()),
-        list(old.difference(new).collect()),
-        list(new.iter().collect())
-    )
+    let added: Vec<_> = new.difference(&old).collect();
+    let removed: Vec<_> = old.difference(new).collect();
+    let mut words = match (&added[..], &removed[..]) {
+        (_, []) => "ADD TAGS TO THE BOARD\n",
+        ([], _) => "REMOVE A TAG FROM THE BOARD\n",
+        _ => "CHANGE THE TAGS OF THE BOARD\n",
+    }
+    .to_string();
+    if !added.is_empty() {
+        words += &line("new:", added);
+    }
+    let removes = !removed.is_empty();
+    if removes {
+        words += &line("removed:", removed);
+    }
+    words += &line("all:", new.iter().collect());
+    if removes {
+        words += "  Its threads stay on the front page and in the archive, but no longer show this tag.\n  \
+            Its page gets no new posts. If you add the tag again later, those posts are missing there.\n";
+    }
+    if !known {
+        words += "  No earlier list was found, on Freenet or on this computer. That is right only for a \
+            new board.\n";
+    }
+    words
 }
 
 pub fn hide(post: &Note, why: &str) -> String {
@@ -152,17 +165,24 @@ mod tests {
     #[test]
     fn the_list_of_tags_shows_what_changes() {
         let old = tag_list(&admin(), 1, &["books", "old"]);
-        let new = ["books", "craft"].map(String::from).into();
-        let words = tags(Some(&old), &new);
-        for line in [
-            "added:   craft\n",
-            "removed: old\n",
-            "all:     books, craft\n",
-        ] {
-            assert!(words.contains(line), "{words}");
-        }
-        assert!(!words.contains("new board"), "{words}");
-        assert!(tags(None, &new).contains("right only for a new board"));
+        let words = |found, known, new: &[&str]| {
+            tags(found, known, &new.iter().map(|t| t.to_string()).collect())
+        };
+        assert_eq!(
+            words(Some(&old), true, &["books", "craft", "old"]),
+            "ADD TAGS TO THE BOARD\n  new:     craft\n  all:     books, craft, old\n"
+        );
+        let removed = words(Some(&old), true, &["books"]);
+        let start = "REMOVE A TAG FROM THE BOARD\n  removed: old\n  all:     books\n  Its threads";
+        assert!(removed.starts_with(start), "{removed}");
+        // What was signed before never arrived.
+        let both = words(Some(&old), true, &["craft", "old"]);
+        assert!(
+            both.contains("new:     craft\n  removed: books\n"),
+            "{both}"
+        );
+        assert!(!both.contains("No earlier list"), "{both}");
+        assert!(words(None, false, &["books"]).contains("No earlier list was found"));
     }
 
     #[test]

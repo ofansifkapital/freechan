@@ -103,7 +103,7 @@ Nothing before step 6 reaches Freenet, so until then every mistake can be undone
    tools/build.sh page ~/board
    ```
 
-6. **Send the tags.** This makes the front page.
+6. **Send the first tags.** This makes the front page. It says that it found no earlier list, which is right here.
 
    ```
    freechan-admin tags ~/board <tag> <tag> ...
@@ -152,11 +152,12 @@ you have handed it out: whoever has it can post as that member.
 ## Running it
 
 ```
-freechan-admin tags  ~/board <all tags>            the whole list, not only the new ones
-freechan-admin hide  ~/board <link> "<reason>"     everyone can read the reason
-freechan-admin ban   ~/board <link> "<reason>"     the author of this post
-freechan-admin close ~/board <link>
-freechan-admin page  ~/board                       after tools/build.sh page ~/board
+freechan-admin tags       ~/board <tag> <tag> ...       adds these tags
+freechan-admin remove-tag ~/board <tag>
+freechan-admin hide       ~/board <link> "<reason>"     everyone can read the reason
+freechan-admin ban        ~/board <link> "<reason>"     the author of this post
+freechan-admin close      ~/board <link>
+freechan-admin page       ~/board                       after tools/build.sh page ~/board
 ```
 
 Each shows what will happen and asks. After your `yes` it has the agent sign, keeps the result in
@@ -166,6 +167,8 @@ the newer one.
 
 A `<link>` is what the webUI shows in the address bar for a post or a thread. Put it in quotes.
 
+- **Tags** are one signed list, and the newest list counts. So `freechan-admin` starts from the newest that
+  Freenet or `~/board/sent` has. If it finds none on a board that has tags, say no: it would remove them all.
 - **"not found"** is no failure. Anyone can put a thread in the lists that does not exist. But if it
   should exist, send the file again later. `freechan-admin` remembers every thread that it has heard
   of.
