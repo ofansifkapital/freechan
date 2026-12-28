@@ -114,6 +114,23 @@ fn honest_records_are_accepted() {
     }
 }
 
+/// Threads had single votes once, and no ballots.
+#[test]
+fn a_thread_from_before_the_ballots_can_still_be_read() {
+    use ciborium::Value;
+    let (_, now, _) = thread();
+    let Value::Map(mut fields) = freechan_client::read(&pack(&now)).unwrap() else {
+        panic!()
+    };
+    let count = fields.len();
+    fields.retain(|(name, _)| name.as_text() != Some("ballots"));
+    assert_eq!(fields.len(), count - 1);
+    fields.push(("votes".into(), Value::Map(vec![(1.into(), true.into())])));
+    let before: Shard = freechan_client::read(&pack(&Value::Map(fields))).unwrap();
+    let ballots = Default::default();
+    assert_eq!(before, Shard { ballots, ..now });
+}
+
 #[test]
 fn forged_records_are_refused() {
     let (p, s, reply) = thread();
