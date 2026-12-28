@@ -157,6 +157,26 @@ ssh-ed25519-cert-v01@openssh.com AAAA... zhoosughzuul.c6de3d
 The secret key must have no passphrase, or the webUI cannot read it. With `members`, delete each file once
 you have handed it out: whoever has it can post as that member.
 
+### A second issuer
+
+Someone else, such as a bot on another computer, can admit members with an issuer key of their own.
+`docs/keys.md`, "More than one issuer", says what that key can do.
+
+1. There, make the key: `ssh-keygen -t ed25519 -C issuer -f issuer`
+2. Copy its public half to `${board}/<its name>.pub`. Approve it, and publish the webUI, or its members cannot log in:
+
+   ```
+   freechan-admin approve ${board} ${board}/<its name>.pub
+   tools/build.sh page ${board}
+   freechan-admin page ${board}
+   ```
+
+3. Give the other computer a small folder. From `${board}`: `admin.pub`, `page.pub`, `node` and `board.json`. Its own:
+   `issuer.pub`, and `issuer.agent`, the socket of an `ssh-agent` that has the key.
+4. There, `freechan-admin certify <folder> "ssh-ed25519 AAAA..."` now works, without a Freenet node. (Tested, but
+   `tools/build.sh` does not build `freechan-admin` for a Raspberry Pi yet.)
+5. Copy its `issued` often, and keep the older copies too. After a theft, that list says who stays.
+
 ## Running it
 
 ```
