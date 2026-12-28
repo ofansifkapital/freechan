@@ -158,6 +158,7 @@ freechan-admin hide       ~/board <link> "<reason>"     everyone can read the re
 freechan-admin ban        ~/board <link> "<reason>"     the author of this post
 freechan-admin close      ~/board <link>
 freechan-admin page       ~/board                       after tools/build.sh page ~/board
+freechan-admin move       ~/board <contracts>           see "Moving to new contracts"
 ```
 
 Each shows what will happen and asks. After your `yes` it has the agent sign, keeps the result in
@@ -180,6 +181,21 @@ A `<link>` is what the webUI shows in the address bar for a post or a thread. Pu
   sure, look through another node.
 - **Closing** keeps the replies that this computer sees at that moment. One that is still on its way is
   lost.
+
+## Moving to new contracts
+
+A change to a contract, even a small one, gives its boxes new addresses. The posts come along by themselves:
+`docs/design.md`, "Moving to new contracts", says how. New rules must accept the old posts, so try the move with a
+test board first.
+
+1. Build the new contracts and commit them: `tools/build.sh contracts contracts/built`
+2. Take them for the board. This changes only `~/board`: `freechan-admin move ~/board contracts/built`
+3. Give the new `~/board/board.json` to every `freechan-annals`, and start it again. Then it also keeps the old boxes.
+4. Build and send the webUI, as in steps 5 and 7 above: `tools/build.sh page ~/board`, then
+   `freechan-admin page ~/board`
+5. Open the front page and a few threads. That carries them.
+
+The contract of the webUI itself never changes, or everyone would need a new address.
 
 ## When the issuer key is stolen
 

@@ -3,7 +3,7 @@
 
 use crate::attachment::{fetch, source, FileLink};
 use crate::reader::{Lookup, Shown};
-use crate::{preview::preview, window, Note};
+use crate::{code, preview::preview, server, window, Note};
 use dioxus::{core::spawn_forever, prelude::*};
 use freechan_client::*;
 use freechan_common::v2::{Attachment, File, PostRef, PostV2, MAX_NICKNAME, MAX_TITLE_V2};
@@ -61,7 +61,14 @@ impl Session {
         let id = member.id();
         self.member.set(Some(member));
         spawn_forever(async move {
-            let last = async { nickname(&mut Node::connect(&server()).await?, &board, id).await };
+            // The node throws them away when a newer webUI arrives, and this page may need them then.
+            for place in [List::PROGRAM, ThreadBox::PROGRAM, ProfileBox::PROGRAM] {
+                let _ = code(place).await;
+            }
+        });
+        spawn_forever(async move {
+            let last =
+                async { nickname(&mut Node::connect(&server()).await?, &board, code, id).await };
             let same = |member: &Option<Member>| member.as_ref().is_some_and(|m| m.id() == id);
             if let Ok(Some(last)) = last.await {
                 if same(&self.member.peek()) && self.nickname.peek().is_empty() {
@@ -108,10 +115,6 @@ impl Session {
     fn change(mut self, thread: Option<Id>, change: impl FnOnce(&mut Writing)) {
         change(self.writings.write().entry(thread).or_default());
     }
-}
-
-fn server() -> String {
-    window().location().origin().unwrap_or_default()
 }
 
 /// Without `thread`, it starts a new one.
@@ -379,7 +382,6 @@ async fn send_writing(
     };
     session.change(thread, |w| w.signed = Some(post.clone()));
 
-    let code = |name: &'static str| async move { fetch(&format!("{name}.wasm"), usize::MAX).await };
     send(&mut node, board, code, &post).await?;
     let post_id = post.post_id();
     Ok(PostRef {

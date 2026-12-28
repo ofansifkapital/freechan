@@ -2,8 +2,8 @@
 //! that needs it, and reads each again. It never sees a secret key of the board.
 
 use freechan_client::{
-    certificate_text, day, deliver, from_hex, hex, lists_with, name, read, Board, List, Member,
-    Node, Route,
+    certificate_text, day, deliver, from_hex, gather, hex, lists_with, name, open, read, Board,
+    Contracts, Gathered, List, Member, Node, Place, ProfileBox, Route, ThreadBox,
 };
 use freechan_common::{ssh::midnight, v2::*, Approval, ByAdmin, Credential, Id, Issuer};
 use freechan_index::IndexState;
@@ -35,11 +35,11 @@ const USAGE: &str = "usage:
       after an issuer key was stolen. <members to keep> is a file like those in <folder>/issued
   freechan-admin close <folder> <link>                closes a thread, and keeps the replies it has now
   freechan-admin page <folder>                        a new webUI, from page.tar.xz in the folder
+  freechan-admin move <folder> <contracts>            changes to new contracts, with the next webUI
   freechan-admin send <folder> <file>...              sends what was signed before, again
 
 The agent that has the admin key listens at <folder>/admin.agent, and so for issuer and page.";
 
-const PROGRAMS: [&str; 4] = ["index", "thread", "profile", "page"];
 const KEYS: [&str; 3] = ["admin", "issuer", "page"];
 
 /// What was signed, and may have to be sent again.
@@ -320,11 +320,29 @@ impl Folder {
     }
 
     async fn front(&self, node: &mut Node) -> Result<Option<IndexState>, String> {
-        node.read(self.board.list(&List::Front).id()).await
+        let code = async |program| self.code(program);
+        open(node, &self.board, &code, &List::Front).await
     }
 
     async fn thread(&self, node: &mut Node, id: Id) -> Result<Option<ThreadShardState>, String> {
-        node.read(self.board.thread(id).id()).await
+        let code = async |program| self.code(program);
+        open(node, &self.board, &code, &ThreadBox(id)).await
+    }
+
+    /// What these boxes and, after a move, the older ones hold together. `bans` are those of the front
+    /// page. Says whether the new one is there.
+    async fn whole<P: Place>(
+        &self,
+        node: &mut Node,
+        places: impl IntoIterator<Item = P>,
+        bans: &Moderation,
+    ) -> Result<Vec<(Option<P::Held>, bool)>, String> {
+        let all = gather(node, &self.board, places).await?.into_iter();
+        let whole = |one: Gathered<P>| {
+            let held = one.whole(&self.board, bans).map(|(held, _)| held);
+            (held, one.is_there())
+        };
+        Ok(all.map(whole).collect())
     }
 
     /// Every list of the board. It says which are empty, or not found.
@@ -335,9 +353,9 @@ impl Folder {
         let tags = tags.cloned().map(List::Tag);
         let months = self.board.months(now()).into_iter().map(List::Archive);
         let others: Vec<List> = tags.chain(months).collect();
-        let addresses: Vec<_> = others.iter().map(|l| *self.board.list(l).id()).collect();
-        let found = node.read_all::<IndexState>(&addresses).await?;
-        let found = found.into_iter().map(Option::unwrap_or_default);
+        let found = self.whole(node, others.iter().cloned(), &front.moderation);
+        let found = found.await?.into_iter();
+        let found = found.map(|(held, _)| held.unwrap_or_default());
         let mut lists = vec![(List::Front, front)];
         lists.extend(others.into_iter().zip(found));
         for (list, _) in lists.iter().filter(|(_, held)| held.notes.is_empty()) {
@@ -384,8 +402,12 @@ impl Folder {
     /// Every list, and every thread that they, the profile of this member or an earlier ban name.
     async fn everything(&self, node: &mut Node, member: Option<Id>) -> Result<Everything, String> {
         let mut lists = self.lists(node).await?;
+        let bans = lists[0].1.moderation.clone();
         let profile: Option<UserShardState> = match member {
-            Some(member) => node.read(self.board.profile(member).id()).await?,
+            Some(member) => {
+                let mut found = self.whole(node, [ProfileBox(member)], &bans).await?;
+                found.pop().and_then(|(held, _)| held)
+            }
             None => None,
         };
         if member.is_some() && profile.is_none() {
@@ -403,12 +425,19 @@ impl Folder {
         let all: String = ids.iter().map(|id| hex(&id[..]) + "\n").collect();
         write(&file, all)?;
 
-        let addresses: Vec<_> = ids.iter().map(|id| *self.board.thread(*id).id()).collect();
-        let found = node.read_all::<ThreadShardState>(&addresses).await?;
+        let found = self
+            .whole(node, ids.iter().copied().map(ThreadBox), &bans)
+            .await?;
         let mut threads = vec![];
-        for (thread, held) in ids.into_iter().zip(found) {
+        let mut unmoved = BTreeSet::new();
+        for (thread, (held, there)) in ids.into_iter().zip(found) {
             match held {
-                Some(held) => threads.push((thread, held)),
+                Some(held) => {
+                    threads.push((thread, held));
+                    if !there {
+                        unmoved.insert(thread);
+                    }
+                }
                 None => println!("not found: {}", Route::Thread { thread, post: None }),
             }
         }
@@ -416,15 +445,18 @@ impl Folder {
         let first = threads.iter().filter_map(|(_, held)| held.op.as_ref());
         let first = first.map(PostV2::note).chain(notes);
         let others = other_months(&lists, first);
-        let addresses: Vec<_> = others.iter().map(|l| *self.board.list(l).id()).collect();
-        let found = node.read_all::<IndexState>(&addresses).await?;
-        for (list, held) in others.into_iter().zip(found) {
+        let found = self.whole(node, others.iter().cloned(), &bans).await?;
+        for (list, (held, _)) in others.into_iter().zip(found) {
             match held {
                 Some(held) => lists.push((list, held)),
                 None => println!("not found: {}", link(&list)),
             }
         }
-        Ok(Everything { lists, threads })
+        Ok(Everything {
+            lists,
+            threads,
+            unmoved,
+        })
     }
 
     /// The replies that a ban deletes, and the first posts of the threads that leave a list. The
@@ -453,7 +485,22 @@ impl Folder {
         (replies, unlisted)
     }
 
-    /// Adds a change to a list, and checks that it is there.
+    /// Adds a change to a box, and checks that it is there. `name` is for the messages.
+    async fn change<P: Place>(
+        &self,
+        node: &mut Node,
+        name: &str,
+        place: &P,
+        change: &DeltaPayload,
+        done: impl Fn(&P::Held) -> bool,
+    ) -> Result<(), String> {
+        let code = async |program| self.code(program);
+        let contents = P::Held::from_change(change.clone())?;
+        let sent = deliver(node, &self.board, &code, place, &contents).await;
+        let address = place.address(&self.board);
+        self.confirm(node, name, sent, address.id(), done).await
+    }
+
     async fn change_list(
         &self,
         node: &mut Node,
@@ -461,12 +508,8 @@ impl Folder {
         change: &DeltaPayload,
         done: impl Fn(&IndexState) -> bool,
     ) -> Result<(), String> {
-        let (address, settings) = (self.board.list(list), self.board.index_params(list.page()));
-        let code = async |program| self.code(program);
-        let contents = IndexState::from_change(change.clone())?;
-        let sent = deliver(node, &code, "index", address, &settings, &contents).await;
-        self.confirm(node, &link(list).to_string(), sent, address.id(), done)
-            .await
+        let name = link(list).to_string();
+        self.change(node, &name, list, change, done).await
     }
 
     async fn change_profile(
@@ -476,15 +519,8 @@ impl Folder {
         change: &DeltaPayload,
         done: impl Fn(&UserShardState) -> bool,
     ) -> Result<(), String> {
-        let (address, settings) = (
-            self.board.profile(member),
-            self.board.profile_params(member),
-        );
-        let code = async |program| self.code(program);
-        let contents = UserShardState::from_change(change.clone())?;
-        let sent = deliver(node, &code, "profile", address, &settings, &contents).await;
-        self.confirm(node, "the profile", sent, address.id(), done)
-            .await
+        let place = ProfileBox(member);
+        self.change(node, "the profile", &place, change, done).await
     }
 
     async fn change_thread(
@@ -595,7 +631,14 @@ impl Folder {
                 }
                 let record = newest.unwrap_or(record);
                 let change = DeltaPayload::Ban(record.clone());
-                for (thread, _) in &all.threads {
+                if !all.unmoved.is_empty() {
+                    println!(
+                        "{} threads were not opened since the move. The ban reaches them when they are",
+                        all.unmoved.len()
+                    );
+                }
+                let there = |(thread, _): &&(Id, _)| !all.unmoved.contains(thread);
+                for (thread, _) in all.threads.iter().filter(there) {
                     let done = |held: &ThreadShardState| arrived(&held.moderation, &record);
                     note(self.change_thread(node, *thread, &change, done).await);
                 }
@@ -642,6 +685,8 @@ fn arrived(held: &Moderation, ban: &BanRecord) -> bool {
 struct Everything {
     lists: Vec<(List, IndexState)>,
     threads: Vec<(Id, ThreadShardState)>,
+    /// Threads that are still only in an older box.
+    unmoved: BTreeSet<Id>,
 }
 
 fn link(list: &List) -> Route {
@@ -666,6 +711,45 @@ fn settled<C: Contents>(held: &C, change: &DeltaPayload, settings: &C::Settings)
     after
 }
 
+fn contracts_in(folder: &Path) -> Result<Contracts, String> {
+    let hash = |program: &str| {
+        let code = bytes(&folder.join(program).with_extension("wasm"))?;
+        Ok::<_, String>(ContractCode::from(code).hash_str())
+    };
+    Ok(Contracts {
+        index: hash("index")?,
+        thread: hash("thread")?,
+        profile: hash("profile")?,
+    })
+}
+
+fn copy_contracts(from: &Path, board: &Path, programs: &[&str]) -> Result<(), String> {
+    for program in programs {
+        let file = Path::new(program).with_extension("wasm");
+        write(
+            &board.join("contracts").join(&file),
+            bytes(&from.join(&file))?,
+        )?;
+    }
+    Ok(())
+}
+
+/// The new contracts take the place of the present ones, which clients then know as earlier ones.
+fn moved(board: &Board, new: Contracts) -> Result<Board, String> {
+    if new == board.contracts {
+        return Err("the board has these contracts already".into());
+    }
+    let mut earlier = vec![board.contracts.clone()];
+    earlier.extend(board.earlier.iter().cloned());
+    // A move back.
+    earlier.retain(|contracts| *contracts != new);
+    Ok(Board {
+        contracts: new,
+        earlier,
+        ..board.clone()
+    })
+}
+
 fn start(args: [&str; 7]) -> Result<(), String> {
     let [folder, node, keys, contracts, name, motto, tag] = args;
     let path = PathBuf::from(folder);
@@ -683,14 +767,9 @@ fn start(args: [&str; 7]) -> Result<(), String> {
         write(&path.join(file), public_text(&key, name))?;
         public.push(key);
     }
-    let mut hashes = vec![];
-    for program in PROGRAMS {
-        let file = Path::new(program).with_extension("wasm");
-        let code = bytes(&Path::new(contracts).join(&file))?;
-        write(&path.join("contracts").join(file), &code)?;
-        hashes.push(ContractCode::from(code).hash_str());
-    }
-    let [index_code, thread_code, profile_code, _] = hashes.try_into().expect("one of each");
+    let from = Path::new(contracts);
+    let contracts = contracts_in(from)?;
+    copy_contracts(from, &path, &["index", "thread", "profile", "page"])?;
     let folder = Folder {
         board: Board {
             name: name.into(),
@@ -699,9 +778,8 @@ fn start(args: [&str; 7]) -> Result<(), String> {
             admin: public[0],
             began: now(),
             issuers: vec![],
-            index_code,
-            thread_code,
-            profile_code,
+            contracts,
+            earlier: vec![],
         },
         node: node.into(),
         path,
@@ -905,6 +983,22 @@ async fn run() -> Result<(), String> {
             let page = Page::sign(version, archive, |bytes| agent.sign_bytes(bytes))?;
             folder.send_new("page", Signed::Page(page.to_bytes())).await
         }
+        ["move", path, contracts] => {
+            let from = Path::new(contracts);
+            let board = moved(&Folder::open(path)?.board, contracts_in(from)?)?;
+            ask(&words::moved(&board))?;
+            // It may have changed while the question was open.
+            let mut folder = Folder::open(path)?;
+            folder.board = moved(&folder.board, contracts_in(from)?)?;
+            // Never the one of the webUI: that would change its address.
+            copy_contracts(from, &folder.path, &["index", "thread", "profile"])?;
+            folder.save()?;
+            println!("done, and nothing is on Freenet yet. Next:");
+            println!("  1. give {path}/board.json to every freechan-annals, and start it again");
+            println!("  2. tools/build.sh page {path}");
+            println!("  3. freechan-admin page {path}");
+            Ok(())
+        }
         ["send", folder, ref files @ ..] if !files.is_empty() => {
             let folder = Folder::open(folder)?;
             let mut failed = false;
@@ -975,6 +1069,7 @@ mod tests {
         };
         front.moderation = Moderation::from_ban(ban(&admin(), one.id(), 3, ""));
         let all = Everything {
+            unmoved: BTreeSet::new(),
             lists: vec![(List::Front, front)],
             threads: vec![],
         };
@@ -998,12 +1093,33 @@ mod tests {
             ..Default::default()
         };
         let all = Everything {
+            unmoved: BTreeSet::new(),
             lists: vec![(List::Front, front)],
             threads: vec![],
         };
         let ban = ban_issuer(&admin(), public(&stolen), &[kept.id()], 5, "");
         let [_, lost, unlisted, _] = notes;
         assert_eq!(folder().lost(&all, &ban), (vec![lost], vec![unlisted]));
+    }
+
+    #[test]
+    fn a_move_keeps_the_earlier_contracts_once_and_the_newest_first() {
+        let named = |name: &str| Contracts {
+            index: name.into(),
+            ..board().contracts
+        };
+        let first = Board {
+            contracts: named("one"),
+            ..board()
+        };
+        assert!(moved(&first, named("one")).is_err());
+        let third = moved(&moved(&first, named("two")).unwrap(), named("three")).unwrap();
+        assert_eq!(third.contracts, named("three"));
+        assert_eq!(third.earlier, [named("two"), named("one")]);
+        assert_eq!((&third.admin, &third.tag), (&first.admin, &first.tag));
+        let back = moved(&third, named("one")).unwrap();
+        assert_eq!(back.contracts, named("one"));
+        assert_eq!(back.earlier, [named("three"), named("two")]);
     }
 
     fn folder_on_disk(name: &str) -> Folder {
@@ -1043,6 +1159,7 @@ mod tests {
         ]
         .map(|(key, day, keep)| ban_issuer(&admin(), key, &keep, day, ""));
         let mut all = Everything {
+            unmoved: BTreeSet::new(),
             lists: vec![(List::Front, IndexState::default())],
             threads: vec![],
         };

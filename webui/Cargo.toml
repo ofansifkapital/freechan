@@ -8,6 +8,7 @@ license = "GPL-3.0-only"
 [dependencies]
 freechan-client = { path = "../client" }
 freechan-common = { path = "../common" }
+freenet-stdlib = { version = "0.12.4", features = ["net"] }
 dioxus = { version = "0.7.10", default-features = false, features = ["minimal", "mounted", "web"] }
 blake3.workspace = true
 futures = { version = "0.3", default-features = false }

@@ -9,10 +9,12 @@ mod place;
 mod preview;
 mod reader;
 mod thread;
+mod version;
 
 use dioxus::prelude::*;
 use freechan_client::{known, Board, List, Route};
 use reader::{Lookup, Shown};
+use std::{cell::RefCell, collections::HashMap};
 
 fn main() {
     dioxus::launch(App);
@@ -20,6 +22,25 @@ fn main() {
 
 fn window() -> web_sys::Window {
     web_sys::window().expect("this only runs in a browser")
+}
+
+fn server() -> String {
+    window().location().origin().unwrap_or_default()
+}
+
+thread_local! {
+    static CODES: RefCell<HashMap<&'static str, Vec<u8>>> = RefCell::default();
+}
+
+/// The built contract with this name, to make new boxes from.
+async fn code(program: &'static str) -> Result<Vec<u8>, String> {
+    if let Some(code) = CODES.with_borrow(|codes| codes.get(program).cloned()) {
+        return Ok(code);
+    }
+    let file = format!("{}/{program}.wasm", version::build());
+    let code = attachment::fetch(&file, usize::MAX).await?;
+    CODES.with_borrow_mut(|codes| codes.insert(program, code.clone()));
+    Ok(code)
 }
 
 /// In seconds.
@@ -119,6 +140,7 @@ fn Page(board: Board) -> Element {
                 p { "{motto}" }
             }
         }
+        version::Newer { shown }
         hover::HoverBox { shown }
     }
 }

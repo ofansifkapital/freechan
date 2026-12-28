@@ -132,7 +132,7 @@ test("a link to a file on Freenet can be posted", async ({ app }) => {
   await app.locator("h2 a", { hasText: "What did you repair this winter?" }).first().click();
   const allowed = (await app.locator("article.post a", { hasText: "freenet:" }).first().getAttribute("title"))!;
   await app.getByRole("link", { name: "front page" }).click();
-  await open(app, 13);
+  await open(app, 17);
   await field(app, "Link to a file").fill("https://example.org/image.avif");
   await button(app, "Add").click();
   await expect(alert(app)).toContainText("not a link to a file on Freenet");
@@ -170,11 +170,11 @@ test("what is written stays while the member looks around, and log out clears it
 });
 
 test("sending again after a failure does not make a second post", async ({ page, app }) => {
+  await page.route("**/index.wasm", (route) => route.abort());
   await login(app);
   const title = unique("Sent twice");
   await start(app, title);
   // The thread arrives, but then the page of the archive cannot be made.
-  await page.route("**/index.wasm", (route) => route.abort());
   await field(app, "empty").check();
   await button(app, "Send").click();
   await expect(alert(app)).toContainText("Your post is in the thread, but not on every page yet.");
@@ -191,7 +191,7 @@ test("sending again after a failure does not make a second post", async ({ page,
 });
 
 test("nothing is sent before the tags of the board are there", async ({ page, app }) => {
-  await open(app, 13);
+  await open(app, 21);
   // The front page is the only large box here.
   let release = () => {};
   const waiting = new Promise<void>((resolve) => (release = resolve));

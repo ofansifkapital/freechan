@@ -187,6 +187,8 @@ seemed sensible and nobody has tested another.
 | Dates ahead of our clock | 1 hour | | a later date counts as the oldest |
 | Threads on a page | 40 | `THREADS_ON_A_PAGE` | |
 | Newest replies under a thread | 2 | `NEWEST` | decided by the user, until voting works |
+| Countdown before a page loads a new version | 15 s | `COUNTDOWN` | as River |
+| The same for a page in the background | 30 to 120 s | `HIDDEN`, `SPREAD` | as River; not all at once |
 | Lines before a post is folded | 40 | `LINES` | |
 | Characters of a post's ID | 8 shown, 16 in links and in `>>` of the reply button | | a post whose ID starts with the same 8 can be made in under an hour |
 
@@ -216,6 +218,7 @@ ten, with their replies and files. It needs no keys and only the settings of the
 central server: anyone can run one, and the board goes on without it.
 `tools/freechan-annals.service` starts it on Linux.
 
+- After a move it follows the older boxes too, because they hold what nobody has opened since.
 - It does not follow the files of hidden posts and banned members. Those that it followed before,
   it forgets within a day. Freenet then throws them away when it needs the room, not at once.
 - A member can attach the address of anything on Freenet. `freechan-annals` lets go of what is
@@ -261,6 +264,38 @@ change at a time: an error does not say which change it is about.
 
 Freenet cannot change several boxes as one step. When something fails, the same signed post is
 sent again to all of them. That is safe, because sending the same record twice changes nothing.
+
+## Moving to new contracts
+
+When a contract changes, its boxes get new addresses and start empty. The settings of the board
+(`board.json`) name the contracts it uses now and all `earlier` ones. The webUI contains these settings,
+so publishing a new webUI is the whole move. Nobody copies the board: whoever opens a page carries it, as in
+River. `client/src/moved.rs` does it for every client:
+
+- A page is read from its new box and from each older one. They are put together with the rules of the new
+  contract. What the new box lacks is shown at once, and sent to it. So a reply that somebody still wrote to the
+  old box comes along too, whenever that is.
+- No key is needed for this, because the new contract checks every signature. A post that the new rules
+  refuse is left out and does not hold up the others.
+- The bans of the front page go along. Nothing is sent before they are known, or the posts of somebody who was
+  banned after the move would come back.
+- A thread that nobody opens stays in its old box. `freechan-annals` follows the old boxes too, so it is not lost.
+  A profile moves when its member logs in or writes.
+- A program that needs one box, such as when a post is sent, looks at the older ones only when the new one
+  is not there. Before a ban, `freechan-admin` reads them all, to show what the ban deletes.
+- Links stay the same: they name the thread and the post, not a box.
+
+A page that was opened before the move still writes to the old boxes. `webui/src/version.rs` follows the box of the
+webUI itself. When that changes, it waits until the node serves another build, and offers to load it. As in River,
+a page that is seen counts down first, and one in the background loads by itself. A member's page only says so,
+because loading it again logs them out.
+
+Each build of the webUI is in a folder that is named after its contents. Freenet tells browsers nothing about how
+long they may keep a file, and they could mix an old program with a new page for days (read in the source, and seen
+in the headers that a node sends).
+
+Tested on a private network with contracts that differ but have the same rules: up to seven moves of a board
+of 90 threads. The first visitor's browser needs a quarter of a second for each older front page.
 
 ## Attachments
 
