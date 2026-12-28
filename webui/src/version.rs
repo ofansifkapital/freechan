@@ -10,7 +10,7 @@ use js_sys::Reflect;
 /// Seconds until a page that somebody looks at loads again.
 const COUNTDOWN: u32 = 15;
 /// Seconds until one that nobody looks at does. Not all of them at the same moment.
-const HIDDEN: u32 = 30;
+const HIDDEN: f64 = 30.0;
 const SPREAD: f64 = 90.0;
 /// Seconds between looks at what the node serves. It can serve the old webUI for 30 s more.
 const LOOKS: [u32; 4] = [0, 10, 25, 10];
@@ -86,7 +86,8 @@ pub fn Newer(shown: Shown) -> Element {
     let session = use_context::<Session>();
     let mut newer = use_signal(|| false);
     let mut left = use_signal(|| None::<u32>);
-    let mut later = use_signal(|| {
+    let mut later = use_signal(|| false);
+    let failed = use_hook(|| {
         let address = window().location().search().unwrap_or_default();
         address.contains(&format!("{REPLACED}={}", build()))
     });
@@ -104,22 +105,23 @@ pub fn Newer(shown: Shown) -> Element {
         }
     });
     use_future(move || async move {
-        let hidden_for = HIDDEN + (js_sys::Math::random() * SPREAD) as u32;
-        let mut unseen = 0;
+        let hidden_for = 1000.0 * (HIDDEN + js_sys::Math::random() * SPREAD);
+        let mut since = None;
         loop {
             TimeoutFuture::new(1000).await;
             if !*newer.peek() {
                 continue;
             }
             let hidden = window().document().is_some_and(|d| d.hidden());
-            let next = if is_busy(session, shown) || (*later.peek() && !hidden) {
-                unseen = 0;
+            let next = if failed || is_busy(session, shown) || (*later.peek() && !hidden) {
+                since = None;
                 None
             } else if hidden {
-                unseen += 1;
-                (unseen >= hidden_for).then_some(0)
+                // By the clock: after 5 minutes, browsers wake a hidden page only once a minute.
+                let now = js_sys::Date::now();
+                (now - *since.get_or_insert(now) >= hidden_for).then_some(0)
             } else {
-                unseen = 0;
+                since = None;
                 Some(left.peek().map_or(COUNTDOWN, |left| left.saturating_sub(1)))
             };
             if *left.peek() != next {

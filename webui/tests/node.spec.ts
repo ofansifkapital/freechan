@@ -4,6 +4,8 @@ import { expect, folder, test } from "./board";
 
 test("the page recovers by itself when the node restarts", async ({ page, app }) => {
   const title = "Reading thread: long novels";
+  // There its place never changes.
+  await app.getByRole("link", { name: "Archive" }).click();
   await app.getByRole("link", { name: title }).first().click();
   await expect(app.locator("article.post").nth(7)).toBeVisible();
   const restarted = promisify(execFile)("../../tools/test-board.sh", ["restart", folder]);

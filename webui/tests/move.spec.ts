@@ -3,7 +3,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { button, expect, folder, inside, login, test, url } from "./board";
 
-// Both move the same board.
+// All move the same board.
 test.describe.configure({ mode: "default" });
 
 const novels = "Reading thread: long novels";
@@ -115,4 +115,21 @@ test("a page says that there is a new version, and waits when it is told to", as
   // From two moves ago.
   await app.locator("article").nth(20).locator("h2 a").click();
   await expect(app.locator("article.post").first()).toBeVisible();
+});
+
+test("a page in the background loads the new version, although browsers slow it down", async ({ page }) => {
+  test.setTimeout(150_000);
+  await page.addInitScript(() => {
+    Object.defineProperty(document, "hidden", { get: () => true });
+    // As Chromium does after some minutes, but with 10 s instead of 60.
+    const soon = window.setTimeout;
+    window.setTimeout = ((run: () => void, wait = 0) => soon(run, wait < 1000 ? wait : 10_000)) as typeof setTimeout;
+    Math.random = () => 0;
+  });
+  await page.goto(url);
+  const app = inside(page);
+  await expect(app.locator("article").first()).toBeVisible();
+  const old = await build(app);
+  await promisify(execFile)(script, ["move", folder]);
+  await expect(app.locator(`#board:not([data-build="${old}"])`)).toHaveCount(1, { timeout: 90_000 });
 });

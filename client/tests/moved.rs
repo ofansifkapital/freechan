@@ -97,6 +97,32 @@ fn what_the_new_rules_refuse_does_not_keep_the_rest_out() {
 }
 
 #[test]
+fn what_the_new_rules_refuse_does_not_take_the_place_of_the_rest() {
+    let cheat = cheats().remove(0).1;
+    let page = |first: u8, count: u8, from: i64, cheat: Option<&Member>| {
+        let mut page = IndexState::default();
+        for (by, i) in (first..first + count).flat_map(|by| (0..200).map(move |i| (by, i))) {
+            let mut by = member(by);
+            if let Some(cheat) = cheat {
+                by = Member {
+                    key: by.key,
+                    ..cheat.clone()
+                };
+            }
+            let note = first_post(&by, "text", from + i, &["books"]).note();
+            page.notes.insert(note.post_id(), note);
+        }
+        page
+    };
+    let new = page(1, 7, 5000, None);
+    let mut old = page(20, 5, 1000, None);
+    old.add(page(40, 5, 9000, Some(&cheat)));
+    let settings = List::Front.settings(&board());
+    let (whole, _) = carry(&settings, &new, [&old], &NONE);
+    assert_eq!(whole.notes.len(), 2000);
+}
+
+#[test]
 fn the_front_page_moves_with_its_tags_and_the_newest_list_counts() {
     let notes = [first().note(), answer(2, "answer").note()];
     let old = IndexState {
@@ -154,6 +180,14 @@ fn the_page_shows_what_has_arrived_from_any_of_the_boxes() {
     page.answer(&boxes[1], Some(thread(&[&a, &b])));
     assert_eq!(texts(&page), some("a b", Some("a b")));
     assert!(page.is_complete());
+    // Asked once more, it is sent once more, and not for each answer.
+    page.ask_again();
+    page.answer(&boxes[1], Some(thread(&[&a, &b])));
+    page.answer(&boxes[2], Some(thread(&[&a])));
+    assert!(!page.is_complete());
+    assert_eq!(texts(&page), some("a b", None));
+    page.answer(&boxes[0], None);
+    assert_eq!(texts(&page), some("a b", Some("a b")));
     page.answer(&boxes[0], Some(thread(&[&a, &b, &c])));
     assert_eq!(texts(&page), some("a b c", None));
 
@@ -162,4 +196,22 @@ fn the_page_shows_what_has_arrived_from_any_of_the_boxes() {
     let only = page.addresses().next().unwrap();
     page.answer(&only, Some(thread(&[&a])));
     assert_eq!((texts(&page), page.is_complete()), (some("a", None), true));
+}
+
+#[test]
+fn a_vote_through_a_banned_issuer_does_not_replace_a_good_one() {
+    let stolen = key(77);
+    let (good, bad) = (member(5), member_of(&stolen, 5));
+    let place = ThreadBox(first().post_id());
+    let old = |by: &Member, ts| {
+        let vote = freechan_tools::vote(by, VoteTarget::Post(first().post_id()), true, ts);
+        let mut old = thread(&[]);
+        old.add(ThreadShardState::from_change(DeltaPayload::Vote(vote)).unwrap());
+        old
+    };
+    let bans = Moderation::from_ban(ban(&admin(), bad.issuer, 5, "stolen"));
+    let settings = place.settings(&board());
+    let older = [&old(&bad, 9), &old(&good, 3)];
+    let (whole, _) = carry(&settings, &Default::default(), older, &bans);
+    assert_eq!(whole.votes.len(), 1);
 }

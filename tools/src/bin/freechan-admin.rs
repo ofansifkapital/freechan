@@ -425,6 +425,9 @@ impl Folder {
         let all: String = ids.iter().map(|id| hex(&id[..]) + "\n").collect();
         write(&file, all)?;
 
+        if !self.board.earlier.is_empty() {
+            println!("reading {} threads, also from before the move. For each 32 that nobody has opened since, Freenet can take a minute", ids.len());
+        }
         let found = self
             .whole(node, ids.iter().copied().map(ThreadBox), &bans)
             .await?;
@@ -622,6 +625,24 @@ impl Folder {
                 // The members of a banned issuer can be too many to look at each profile. Clients
                 // bring the ban there.
                 let member = Some(record.key).filter(|key| !self.is_issuer(key));
+                if !self.board.earlier.is_empty() {
+                    // The rest can take long, and pages take the ban from here.
+                    let front = self
+                        .front(node)
+                        .await?
+                        .ok_or("Freenet cannot find the front page")?;
+                    let front = Everything {
+                        lists: vec![(List::Front, front)],
+                        threads: vec![],
+                        unmoved: BTreeSet::new(),
+                    };
+                    let newest = self.banned(&front, &record.key)?;
+                    if !newest.is_some_and(|ban| replaces(&ban, &record, |b| b.timestamp)) {
+                        let change = DeltaPayload::Ban(record.clone());
+                        let done = |held: &IndexState| arrived(&held.moderation, &record);
+                        note(self.change_list(node, &List::Front, &change, done).await);
+                    }
+                }
                 let all = self.everything(node, member).await?;
                 // An older ban may keep fewer members, and what it deletes does not come back.
                 let newest = self.banned(&all, &record.key)?;

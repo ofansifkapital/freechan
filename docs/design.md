@@ -265,6 +265,12 @@ change at a time: an error does not say which change it is about.
 Freenet cannot change several boxes as one step. When something fails, the same signed post is
 sent again to all of them. That is safe, because sending the same record twice changes nothing.
 
+## New posts appear by themselves
+
+The webUI follows the box of the page that is open, and stops when the reader leaves it, so the node keeps no more up
+to date than somebody looks at. Each change brings the whole box again. "Live: on" in the header turns this off and
+on. The tab forgets the choice when it closes, because Freenet lets a page keep nothing.
+
 ## Moving to new contracts
 
 When a contract changes, its boxes get new addresses and start empty. The settings of the board
@@ -276,11 +282,12 @@ River. `client/src/moved.rs` does it for every client:
   contract. What the new box lacks is shown at once, and sent to it. So a reply that somebody still wrote to the
   old box comes along too, whenever that is.
 - No key is needed for this, because the new contract checks every signature. A post that the new rules
-  refuse is left out and does not hold up the others.
-- The bans of the front page go along. Nothing is sent before they are known, or the posts of somebody who was
+  refuse is left out and does not hold up the others. It stays in the old box, where no page shows it.
+- A new field in a box needs `#[serde(default)]`, or the new contract cannot read the old boxes.
+- The bans of the front page go along. Nothing is sent before the new front page is there and has them, or the posts of somebody who was
   banned after the move would come back.
 - A thread that nobody opens stays in its old box. `freechan-annals` follows the old boxes too, so it is not lost.
-  A profile moves when its member logs in or writes.
+  A profile moves when its member logs in.
 - A program that needs one box, such as when a post is sent, looks at the older ones only when the new one
   is not there. Before a ban, `freechan-admin` reads them all, to show what the ban deletes.
 - Links stay the same: they name the thread and the post, not a box.
@@ -295,7 +302,9 @@ long they may keep a file, and they could mix an old program with a new page for
 in the headers that a node sends).
 
 Tested on a private network with contracts that differ but have the same rules: up to seven moves of a board
-of 90 threads. The first visitor's browser needs a quarter of a second for each older front page.
+of 90 threads. The first visitor's browser needs a quarter of a second for each older front page. Also one move of 30 threads
+to rules that really differ: a new field, and 2 replies for each member in a thread. What was too much was left out,
+all else came along, and later visits sent nothing.
 
 ## Attachments
 

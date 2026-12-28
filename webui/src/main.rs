@@ -13,7 +13,7 @@ mod version;
 
 use dioxus::prelude::*;
 use freechan_client::{known, Board, List, Route};
-use reader::{Lookup, Shown};
+use reader::{Lookup, Shown, Want};
 use std::{cell::RefCell, collections::HashMap};
 
 fn main() {
@@ -126,6 +126,7 @@ fn Page(board: Board) -> Element {
                 if let Some(month) = board.months(now()).first() {
                     Go { to: Route::List { list: List::Archive(*month), page: 1 }, "Archive" }
                 }
+                Live { shown }
                 login::Login { board }
             }
         }
@@ -142,6 +143,24 @@ fn Page(board: Board) -> Element {
         }
         version::Newer { shown }
         hover::HoverBox { shown }
+    }
+}
+
+/// Turns off and on that new posts appear by themselves.
+#[component]
+fn Live(mut shown: Shown) -> Element {
+    let reader = use_coroutine_handle::<Want>();
+    let live = *shown.live.read();
+    rsx! {
+        button {
+            title: "Whether new posts appear by themselves",
+            "aria-pressed": live,
+            onclick: move |_| {
+                shown.live.set(!live);
+                reader.send(Want::Again);
+            },
+            if live { "Live: on" } else { "Live: off" }
+        }
     }
 }
 

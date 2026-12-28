@@ -185,15 +185,20 @@ A `<link>` is what the webUI shows in the address bar for a post or a thread. Pu
 ## Moving to new contracts
 
 A change to a contract, even a small one, gives its boxes new addresses. The posts come along by themselves:
-`docs/design.md`, "Moving to new contracts", says how. New rules must accept the old posts, so try the move with a
-test board first.
+`docs/design.md`, "Moving to new contracts", says how. New contracts must read the old format and accept the old posts. A box
+that a client cannot read is missing from the page, and a ban fails. `tools/test-board.sh move` keeps the rules,
+so try a real change on a copy of a board that was made before it.
+
+After a move, a command of `freechan-admin` may carry the front page or a thread before it asks you. That
+sends only what was public already.
 
 1. Build the new contracts and commit them: `tools/build.sh contracts contracts/built`
 2. Take them for the board. This changes only `~/board`: `freechan-admin move ~/board contracts/built`
 3. Give the new `~/board/board.json` to every `freechan-annals`, and start it again. Then it also keeps the old boxes.
 4. Build and send the webUI, as in steps 5 and 7 above: `tools/build.sh page ~/board`, then
    `freechan-admin page ~/board`
-5. Open the front page and a few threads. That carries them.
+5. Open the front page and a few threads, and leave the tab open for two minutes. That carries them. Freenet
+   needs a minute to be sure that a new box is not there yet.
 
 The contract of the webUI itself never changes, or everyone would need a new address.
 

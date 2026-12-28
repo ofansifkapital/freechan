@@ -2,7 +2,8 @@
 //! changes nothing, so after a failure a client can simply start over.
 
 use crate::{
-    deliver, open, pack_file, quoted, Board, Id, List, Member, Month, Node, ProfileBox, ThreadBox,
+    bans, deliver, gather, open, pack_file, quoted, Board, Id, List, Member, Month, Node,
+    ProfileBox, ThreadBox,
 };
 use freechan_common::v2::*;
 use freechan_index::IndexState;
@@ -244,7 +245,18 @@ pub async fn nickname(
     code: impl AsyncFn(&'static str) -> Result<Vec<u8>, String>,
     member: Id,
 ) -> Result<Option<String>, String> {
-    let profile = open(node, board, &code, &ProfileBox(member)).await?;
+    // Not only the newest box: a hidden post, a reply or a stranger may have made it before this.
+    let bans = match board.earlier.is_empty() {
+        true => Moderation::default(),
+        false => bans(node, board).await?,
+    };
+    let place = ProfileBox(member);
+    let boxes = gather(node, board, [place]).await?.remove(0);
+    let (profile, missing) = boxes.whole(board, &bans).unzip();
+    if let Some(missing) = missing.flatten() {
+        // If this fails, the next login does it.
+        let _ = deliver(node, board, &code, &place, &missing).await;
+    }
     let notes = profile.iter().flat_map(|p| p.notes.values());
     let last = notes.max_by_key(|n| n.head.timestamp);
     Ok(last.and_then(|n| n.head.nickname.clone()))
