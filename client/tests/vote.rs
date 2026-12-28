@@ -7,8 +7,9 @@ use freechan_common::v2::*;
 use freechan_index::IndexState;
 use freechan_reputation::ReputationState;
 use freechan_thread_shard::ThreadShardState;
-use freechan_tools::{ban, tag_list, testing::*};
-use node::*;
+use freechan_tools::{admit, ban, tag_list, testing::*};
+use node::{Trouble::*, *};
+use std::mem::replace;
 
 // ─── What they mean ──────────────────────────────────────────────────
 
@@ -166,6 +167,7 @@ struct Voter {
     node: Node,
     board: Board,
     member: Member,
+    tally: Tally,
 }
 
 impl Voter {
@@ -174,14 +176,16 @@ impl Voter {
             node: Node::connect(server).await.unwrap(),
             board: new_board(),
             member,
+            tally: Tally::default(),
         }
     }
 
     /// Both steps, as a client takes them.
     async fn vote(&mut self, at: &PostRef, choice: Option<bool>) -> Result<(), String> {
         let (node, board, by) = (&mut self.node, &self.board, &self.member);
-        let judged = vote(node, board, code2, by, at, choice, 1_798_000_100).await?;
-        judge(node, board, code2, by, &[judged], 1_798_000_100).await
+        let tally = &mut self.tally;
+        vote(node, board, code2, by, (at, choice), tally, 1_798_000_100).await?;
+        judge(node, board, code2, by, tally, 1_798_000_100).await
     }
 
     async fn votes(&mut self, thread: Id) -> Vec<(Id, bool)> {
@@ -250,7 +254,11 @@ async fn a_vote_that_cannot_count_is_refused_with_the_reason() {
     let mut again = Voter::new(&server, admitted_again(&member(3))).await;
     let older = why(again.vote(&answer, Some(true)).await);
     assert!(older.contains("older SkeletonKey"), "{older}");
-    again.vote(&two, Some(true)).await.unwrap();
+    // Nor does its ballot in the reputation box count, and trying again would not help.
+    let older = why(again.vote(&two, Some(true)).await);
+    assert!(older.contains("older SkeletonKey"), "{older}");
+    assert!(again.tally.is_empty());
+    assert_eq!(by.opinions().await, [(member(1).id(), (1, 0))]);
 
     // The ban is only on the front page, and the vote does not get as far as the thread.
     let ban = DeltaPayload::Ban(ban(&admin(), member(3).id(), 1, "spam"));
@@ -276,4 +284,127 @@ async fn the_first_vote_carries_the_thread_and_makes_the_reputation_box() {
     by.vote(&answer, Some(true)).await.unwrap();
     assert_eq!(by.votes(one.thread_id).await, [(answer.post_id, true)]);
     assert_eq!(by.opinions().await, [(member(2).id(), (1, 0))]);
+}
+
+#[tokio::test]
+async fn a_vote_counts_once_when_the_reputation_box_took_it_but_the_answer_was_lost() {
+    let (server, _store) = node().await;
+    let [one, two, answer] = posts(&server, &new_board(), "2").await;
+    let mut by = Voter::new(&server, member(3)).await;
+    by.vote(&two, Some(true)).await.unwrap();
+    // The first change is for the thread.
+    let good = replace(&mut by.node, bad_line(&server, true, 1, NoAnswer).await);
+    by.vote(&one, Some(true)).await.unwrap_err();
+    assert!(!by.tally.is_empty());
+    by.node = good;
+    // It goes along with the next vote.
+    by.vote(&answer, Some(true)).await.unwrap();
+    let mut both = [(member(1).id(), (2, 0)), (member(2).id(), (1, 0))];
+    both.sort();
+    assert_eq!(by.opinions().await, both);
+}
+
+#[tokio::test]
+async fn a_vote_that_the_thread_took_without_an_answer_counts_after_the_next_click() {
+    let (server, _store) = node().await;
+    let [one, ..] = posts(&server, &new_board(), "2").await;
+    let first = member(1).id();
+    // Either the answer to the change is lost, or that to the check, after the front page and the thread.
+    for (by, changes, n) in [(3, true, 0), (4, false, 2)] {
+        let mut by = Voter::new(&server, member(by)).await;
+        let good = replace(&mut by.node, bad_line(&server, changes, n, NoAnswer).await);
+        by.vote(&one, Some(true)).await.unwrap_err();
+        by.node = good;
+        assert_eq!(by.votes(one.thread_id).await, [(one.post_id, true)]);
+        assert_eq!(by.opinions().await, []);
+        by.vote(&one, Some(true)).await.unwrap();
+        assert_eq!(by.opinions().await, [(first, (1, 0))]);
+        by.vote(&one, None).await.unwrap();
+        assert_eq!(by.opinions().await, []);
+    }
+}
+
+#[tokio::test]
+async fn a_ballot_that_a_box_leaves_out_is_noticed() {
+    let (server, _store) = node().await;
+    let [one, two, answer] = posts(&server, &new_board(), "2").await;
+    let mut by = Voter::new(&server, member(3)).await;
+    by.vote(&two, Some(true)).await.unwrap();
+    // So both boxes have an older ballot of this member.
+    by.vote(&answer, Some(true)).await.unwrap();
+    by.vote(&answer, None).await.unwrap();
+    let good = replace(&mut by.node, bad_line(&server, true, 0, LeftOut).await);
+    let why = by.vote(&one, Some(true)).await.unwrap_err();
+    assert!(why.contains("did not take the vote"), "{why}");
+    assert!(by.tally.is_empty());
+    by.node = bad_line(&server, true, 1, LeftOut).await;
+    by.vote(&one, Some(true)).await.unwrap_err();
+    assert!(!by.tally.is_empty());
+    by.node = good;
+    by.vote(&one, Some(true)).await.unwrap();
+    assert_eq!(by.opinions().await, [(member(1).id(), (2, 0))]);
+}
+
+/// Somebody made the new reputation box before anyone carried the older one, for example with a ban.
+#[tokio::test]
+async fn an_older_ballot_in_the_reputation_box_is_not_lost_after_a_move() {
+    let (server, _store) = node().await;
+    let [one, two, _] = posts(&server, &new_board(), "2").await;
+    let mut by = Voter::new(&server, member(3)).await;
+    let lines = (20..60).map(|n| (member(n).id(), (1, 0))).collect();
+    let old = by.member.ballot(None, lines, 1_798_000_000_000);
+    let old = ReputationState {
+        ballots: [(old.voter, old)].into(),
+        ..Default::default()
+    };
+    deliver(&mut by.node, &by.board, &code2, &ReputationBox, &old)
+        .await
+        .unwrap();
+    by.board.earlier.insert(0, by.board.contracts.clone());
+    by.board.contracts.reputation = contracts("3").reputation;
+    let code = async |p| Ok(code_of(p, if p == "reputation" { "3" } else { "2" }));
+    let ban = DeltaPayload::Ban(ban(&admin(), member(9).id(), 1, "spam"));
+    let ban = ReputationState::from_change(ban).unwrap();
+    deliver(&mut by.node, &by.board, &code, &ReputationBox, &ban)
+        .await
+        .unwrap();
+    for (at, now) in [(one, 1_798_000_100), (two, 1_798_000_200)] {
+        let (node, board, tally) = (&mut by.node, &by.board, &mut by.tally);
+        vote(node, board, code, &by.member, (&at, Some(true)), tally, now)
+            .await
+            .unwrap();
+        judge(node, board, code, &by.member, tally, now)
+            .await
+            .unwrap();
+    }
+    let all = by.opinions().await;
+    assert_eq!(all.len(), 41);
+    assert!(all.contains(&(member(1).id(), (2, 0))));
+}
+
+#[tokio::test]
+async fn a_member_who_comes_after_the_last_ballot_hears_why() {
+    let (server, _store) = node().await;
+    let [one, ..] = posts(&server, &new_board(), "2").await;
+    // The day after all others.
+    let mut late = Voter::new(&server, admitted_again(&member(3))).await;
+    let full = (0..MAX_BALLOTS as u32).map(|n| {
+        let mut seed = [77; 32];
+        seed[..4].copy_from_slice(&n.to_le_bytes());
+        let key = ed25519_dalek::SigningKey::from_bytes(&seed);
+        let approval = &late.member.credential.approval;
+        let by = admit(late.member.board, &issuer(), approval, key, 0);
+        let ballot = by.ballot(Some(&one.thread_id), [(one.post_id, true)].into(), 1);
+        (by.id(), ballot)
+    });
+    let full = ThreadShardState {
+        ballots: full.collect(),
+        ..Default::default()
+    };
+    let thread = ThreadBox(one.thread_id);
+    deliver(&mut late.node, &late.board, &code2, &thread, &full)
+        .await
+        .unwrap();
+    let why = late.vote(&one, Some(true)).await.unwrap_err();
+    assert!(why.contains("1000 members have voted"), "{why}");
 }

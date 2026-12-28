@@ -145,3 +145,22 @@ test("a vote that does not arrive is undone, with the reason", async ({ page, ap
   await expect(post.getByRole("alert")).toBeVisible();
   await pressed(good(post), false);
 });
+
+test("two clicks that both fail are both undone", async ({ page, app }) => {
+  await login(app);
+  await open(app, 19);
+  const post = posts(app).first();
+  await expect(good(post)).toBeEnabled();
+  // The second click comes while the first is on its way.
+  await page.routeWebSocket(/contract.command/, async (socket) => {
+    await new Promise((done) => setTimeout(done, 1500));
+    socket.close();
+  });
+  await good(post).click();
+  await pressed(good(post), true);
+  await junk(post).click();
+  await pressed(junk(post), true);
+  await expect(post.getByRole("alert")).toBeVisible();
+  await pressed(junk(post), false);
+  await pressed(good(post), false);
+});

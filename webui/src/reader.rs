@@ -19,7 +19,7 @@ use std::{
     pin::pin,
 };
 
-/// How long the weights of the votes stay as they are, in seconds. A full reputation box has 4 MB.
+/// How long the weights of the votes stay as they are, in seconds. A full reputation box has 4.5 MB.
 const WEIGHTS_STAY: i64 = 600;
 
 #[derive(Clone, PartialEq)]

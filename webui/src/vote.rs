@@ -2,7 +2,7 @@
 
 use crate::{code, compose::Session, now, server};
 use dioxus::{core::spawn_forever, prelude::*};
-use freechan_client::{judge, vote, Board, Id, Judged, Node, Score};
+use freechan_client::{judge, vote, Board, Id, Node, Score, Tally};
 use freechan_common::v2::PostRef;
 use gloo_timers::future::TimeoutFuture;
 use std::collections::{HashMap, VecDeque};
@@ -28,7 +28,7 @@ pub struct Votes {
     /// One after the other, because each new ballot builds on the last. With what was chosen before,
     /// for when it fails.
     queue: Signal<VecDeque<(PostRef, Choice, Option<Choice>)>>,
-    judged: Signal<Vec<Judged>>,
+    tally: Signal<Tally>,
     busy: Signal<bool>,
 }
 
@@ -38,7 +38,7 @@ impl Votes {
             chosen: use_signal(HashMap::new),
             states: use_signal(HashMap::new),
             queue: use_signal(VecDeque::new),
-            judged: use_signal(Vec::new),
+            tally: use_signal(Tally::default),
             busy: use_signal(|| false),
         };
         use_context_provider(|| votes);
@@ -52,7 +52,7 @@ impl Votes {
     pub fn forget(mut self) {
         self.chosen.write().clear();
         self.states.write().clear();
-        self.judged.write().clear();
+        self.tally.set(Tally::default());
     }
 
     /// The vote of the member. `there` is the one on the page.
@@ -102,26 +102,39 @@ impl Votes {
             return;
         };
         let mut tries = 0;
+        // Nothing else changes it meanwhile.
+        let mut tally = self.tally.peek().clone();
         loop {
+            self.tally.set(tally.clone());
             let next = self.queue.write().pop_front();
             if let Some((at, choice, before)) = next {
                 let sent = async {
                     let mut node = Node::connect(&server()).await?;
-                    vote(&mut node, board, code, &by, &at, choice, now()).await
+                    vote(
+                        &mut node,
+                        board,
+                        code,
+                        &by,
+                        (&at, choice),
+                        &mut tally,
+                        now(),
+                    )
+                    .await
                 };
                 let sent = sent.await;
                 // The member may have clicked again meanwhile.
-                let waits = |(other, ..): &(PostRef, _, _)| other.post_id == at.post_id;
-                let last = !self.queue.peek().iter().any(waits);
-                match sent {
-                    Ok(judged) => {
-                        self.judged.write().push(judged);
+                let same = |next: &(PostRef, _, _)| next.0.post_id == at.post_id;
+                let next = self.queue.peek().iter().position(same);
+                match (sent, next) {
+                    (Ok(()), next) => {
                         tries = 0;
-                        if last {
+                        if next.is_none() {
                             self.say(at.post_id, State::Received, 1000);
                         }
                     }
-                    Err(why) if last => {
+                    // If that one fails too, this one must not stay on the page.
+                    (Err(_), Some(next)) => self.queue.write()[next].2 = before,
+                    (Err(why), None) => {
                         let mut chosen = self.chosen.write();
                         match before {
                             Some(before) => chosen.insert(at.post_id, before),
@@ -130,26 +143,21 @@ impl Votes {
                         drop(chosen);
                         self.say(at.post_id, State::Wrong(why), 10_000);
                     }
-                    Err(_) => {}
                 }
                 continue;
             }
-            let all = self.judged.peek().clone();
-            if all.is_empty() || tries == TRIES {
+            if tally.is_empty() || tries == TRIES {
                 return;
             }
             let sent = async {
                 let mut node = Node::connect(&server()).await?;
-                judge(&mut node, board, code, &by, &all, now()).await
+                judge(&mut node, board, code, &by, &mut tally, now()).await
             };
-            match sent.await {
-                Ok(()) => self.judged.write().clear(),
-                Err(why) => {
-                    tries += 1;
-                    let why = format!("the reputation box did not take the vote: {why}");
-                    web_sys::console::warn_1(&why.into());
-                    TimeoutFuture::new(5000).await;
-                }
+            if let Err(why) = sent.await {
+                tries += 1;
+                let why = format!("the reputation box did not take the vote: {why}");
+                web_sys::console::warn_1(&why.into());
+                TimeoutFuture::new(5000).await;
             }
         }
     }

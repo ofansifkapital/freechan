@@ -177,6 +177,24 @@ async fn newest<P: Place>(
     Ok((new, None))
 }
 
+/// What a box and all its predecessors hold together, for when somebody may have made the new box
+/// before the older ones were carried. `bans` are those of the front page.
+pub(crate) async fn read_whole<P: Place + Copy>(
+    node: &mut Node,
+    board: &Board,
+    code: &impl AsyncFn(&'static str) -> Result<Vec<u8>, String>,
+    place: &P,
+    bans: &Moderation,
+) -> Result<Option<P::Held>, String> {
+    let boxes = gather(node, board, [*place]).await?.remove(0);
+    let (whole, missing) = boxes.whole(board, bans).unzip();
+    if let Some(missing) = missing.flatten() {
+        // If this fails, whoever needs the box next does it.
+        let _ = deliver(node, board, code, place, &missing).await;
+    }
+    Ok(whole)
+}
+
 /// Those of the front page, which must go along with whatever is carried.
 pub async fn bans(node: &mut Node, board: &Board) -> Result<Moderation, String> {
     let (new, old) = newest(node, board, &List::Front).await?;

@@ -1,5 +1,8 @@
 //! A stand-in for a Freenet node that runs the real rules, and boards on it.
 
+// Not every test needs all of it.
+#![allow(dead_code)]
+
 use freechan_client::*;
 use freechan_common::v2::updated;
 use freechan_index::IndexState;
@@ -160,4 +163,60 @@ pub fn new_board() -> Board {
 }
 pub async fn code2(p: &'static str) -> Result<Vec<u8>, String> {
     Ok(code_of(p, "2"))
+}
+
+/// What goes wrong with one request.
+pub enum Trouble {
+    /// The connection breaks after the request has arrived, and before the answer.
+    NoAnswer,
+    /// The box says yes, but leaves it all out.
+    LeftOut,
+}
+
+/// The same node through a bad connection. The trouble is with the request number `n`, from 0, of
+/// those that change a box (`true`) or read one.
+pub async fn bad_line(node: &str, changes: bool, n: usize, trouble: Trouble) -> Node {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let to = node.replace("http", "ws");
+    tokio::spawn(async move {
+        let (socket, _) = listener.accept().await.unwrap();
+        let mut client = tokio_tungstenite::accept_async(socket).await.unwrap();
+        let (mut node, _) = tokio_tungstenite::connect_async(to).await.unwrap();
+        let mut seen = 0;
+        while let Some(Ok(message)) = client.next().await {
+            let bytes = message.clone().into_data();
+            let mut now = false;
+            let mut false_yes = None;
+            if let Ok(ClientRequest::ContractOp(request)) = bincode::deserialize(&bytes) {
+                let of_that_kind = match &request {
+                    ContractRequest::Update { .. } => changes,
+                    ContractRequest::Get { .. } => !changes,
+                    _ => false,
+                };
+                if of_that_kind {
+                    now = seen == n;
+                    seen += 1;
+                }
+                if let ContractRequest::Update { key, .. } = request {
+                    let summary = StateSummary::from(vec![]);
+                    false_yes = Some(ContractResponse::UpdateResponse { key, summary });
+                }
+            }
+            if now && matches!(trouble, Trouble::LeftOut) {
+                let yes = false_yes.map(HostResponse::ContractResponse).unwrap();
+                let yes: Result<HostResponse, ClientError> = Ok(yes);
+                let yes = Message::Binary(bincode::serialize(&yes).unwrap().into());
+                client.send(yes).await.unwrap();
+                continue;
+            }
+            node.send(message).await.unwrap();
+            let answer = node.next().await.unwrap().unwrap();
+            if now {
+                return;
+            }
+            client.send(answer).await.unwrap();
+        }
+    });
+    Node::connect(&address).await.unwrap()
 }
