@@ -198,10 +198,22 @@ impl Folder {
         let approved = self.board.issuers.iter().find(|i| i.key == issuer.key);
         let approved =
             approved.ok_or("the issuer key is not approved yet: freechan-admin approve")?;
-        let (today, nonce) = (midnight(now()), public(&new_key()));
-        let certificate = certify(&issuer, member, today, nonce)?;
         make(self.path.join("issued"))?;
         let list = self.issued(&issuer.key);
+        // The boxes count votes only under the older of two certificates.
+        let known = if list.exists() {
+            text(&list)?
+        } else {
+            String::new()
+        };
+        let mut known = known.lines();
+        if let Some(line) = known.find(|line| public_key(line).as_ref() == Ok(member)) {
+            let who = line.splitn(3, ' ').last().unwrap_or_default();
+            let list = list.display();
+            return Err(format!("this key is certified already: {who}, in {list}"));
+        }
+        let (today, nonce) = (midnight(now()), public(&new_key()));
+        let certificate = certify(&issuer, member, today, nonce)?;
         let comment = format!("{} {}", name(member), day(today).unwrap_or_default());
         // Its own line, also when someone edited the file.
         let line = "\n".to_string() + &public_text(member, &comment);

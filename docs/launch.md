@@ -154,6 +154,10 @@ ssh-ed25519-cert-v01@openssh.com AAAA... zhoosughzuul.c6de3d
 -----END SKELETONKEY CERTIFICATE-----
 ```
 
+A key is certified only once: with a second certificate, a member could not change the votes they gave under the first. So
+`certify` refuses a key that is in `issued` already. Whoever lost the certificate still has it in each of their posts, but no
+command takes it from there yet. Without posts, they make a new key and lose nothing.
+
 The secret key must have no passphrase, or the webUI cannot read it. With `members`, delete each file once
 you have handed it out: whoever has it can post as that member.
 
