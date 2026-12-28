@@ -45,8 +45,11 @@ Freenet's format for websites, so a node serves it in the same way. **It must ne
 launch**, or everyone needs a new address.
 
 A **SkeletonKey** is the member key with its certificate, as a text that `ssh-keygen` reads too.
-"Export ID" gives it, and "Import ID" takes it. The webUI keeps it in the memory of the tab and nowhere
-else.
+"Import ID" takes it and "Export ID" gives it back. In between, `freechan-delegate` (`delegate/`) keeps it in the member's
+own node and signs. `docs/keys.md`, "Staying logged in", says what that protects from and what not. The page itself knows only the certificate. It asks the
+delegate who is logged in when it opens, and again whenever the member comes back to the tab, because another tab may have
+logged in or out. `client/src/delegate.rs` does the talking. A client that has the key itself, or an agent for it, signs with the
+same code: both are a `Signer` (`client/src/member.rs`).
 
 ## Names
 
@@ -355,7 +358,7 @@ River. `client/src/moved.rs` does it for every client:
 A page that was opened before the move still writes to the old boxes. `webui/src/version.rs` follows the box of the
 webUI itself. When that changes, it waits until the node serves another build, and offers to load it. As in River,
 a page that is seen counts down first, and one in the background loads by itself. A member's page only says so,
-because loading it again logs them out.
+because loading it again would lose what they are writing.
 
 Each build of the webUI is in a folder that is named after its contents. Freenet tells browsers nothing about how
 long they may keep a file, and they could mix an old program with a new page for days (read in the source, and seen
