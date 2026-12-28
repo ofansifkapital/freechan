@@ -37,6 +37,9 @@ to a new one from start to end.
 It is called `freechan-delegate`, as `ghostkey-delegate`, `mail-delegate` and `chat-delegate` (River) are. It does one thing: it keeps the SkeletonKey safe, and signs with it. It keeps no settings, such as "Live: off",
 and no unsent posts (the user, 28 December 2026).
 
+When: after voting and the session on limits, because those change contracts and this does not. Before the launch if there is
+time, otherwise after it (the user, the same day). That settles choice 1.
+
 ## Choices
 
 1. **When?** Before the trial, between the trial and the launch, or never. Recommended: between them. The trial need not wait, and
