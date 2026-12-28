@@ -32,6 +32,8 @@ Read these first:
 - Say how a fact is known: tested, read in the source, or assumed. Older documents here
   are claims to check, not the truth.
 - Prove a bug with a test that fails, then fix it.
+- In shell scripts, documents and answers, write variables in braces: `${name}` for one of the script's
+  own, `${NAME}` for one from the environment. Change older scripts when you edit them anyway.
 - Test the webUI in a real browser, as Freenet serves it, not on the development server.
 - When a session's work is finished, a fresh agent reviews it.
 - While the user is away, do only work that is already decided.
@@ -131,11 +133,11 @@ The browser tests of the webUI read a test board, which they expect to have 90 t
 
 ```
 export BOARD=~/<some folder>
-tools/test-board.sh start $BOARD 90
+tools/test-board.sh start ${BOARD} 90
 cd webui/tests && npm install && npx playwright install chromium && npx playwright test
 ```
 
-After a change to the webUI, `tools/test-board.sh page $BOARD` publishes it again. The tests of
+After a change to the webUI, `tools/test-board.sh page ${BOARD}` publishes it again. The tests of
 writing add to the board, so before another full run, start a new one.
 
 If `cargo make` is not installed, `Makefile.toml` holds the plain commands. Run long
