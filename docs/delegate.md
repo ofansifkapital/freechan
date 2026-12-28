@@ -44,13 +44,14 @@ says so: "It stays in your Freenet node until you log out. Everyone who uses thi
 Mail, Ghost Keys, Delta and Raven all keep keys in their delegate without asking (read in their code), and members should find
 what they know (the user, the same day). It also leaves one way to log in, not two.
 
+How many: one member for each board, as River has one identity for each room. Two boards are separate. To write as another member,
+log out and import the other SkeletonKey. All tabs share the login, and logging out in one logs out all (the user, the same day).
+
 What it protects against: other pages and programs that run in Freenet. Harmful programs on the member's own computer are the
 member's responsibility (the user, the same day).
 
 ## Choices
 
-3. **One member for each node, or several?** Recommended: one. Several need a list, and it is easy to post under the wrong
-   name.
 4. **When does Freenet's question appear?** Only before "Export ID", or before each post and vote too. Recommended: only before
    an export. If it comes too often, people say yes without reading.
 5. **When the delegate must change**, is the key carried over silently, or with one question? Silently means that the delegate
