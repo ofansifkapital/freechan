@@ -89,8 +89,20 @@ impl Keeping {
         self.todo.peek().get(&thread).and_then(|todo| todo.choice)
     }
 
-    fn ask(mut self, board: Board, thread: Id, mut new: Todo) {
-        new.choice = new.choice.or(self.waits(thread));
+    /// The last click, if it is not done yet.
+    fn clicked(self, thread: Id) -> Option<bool> {
+        match self.states.peek().get(&thread) {
+            Some(State::Starting) => Some(true),
+            Some(State::LettingGo) => Some(false),
+            _ => None,
+        }
+    }
+
+    fn ask(mut self, board: Board, thread: Id, tries: usize) {
+        let new = Todo {
+            choice: self.clicked(thread),
+            tries,
+        };
         self.todo.write().insert(thread, new);
         if !self.busy.write().insert(thread) {
             return;
@@ -146,13 +158,7 @@ impl Keeping {
             let (board, tries) = (board.clone(), last.tries + 1);
             spawn_forever(async move {
                 TimeoutFuture::new(10_000).await;
-                // What the last click still waits for.
-                let choice = match self.states.peek().get(&thread) {
-                    Some(State::Starting) => Some(true),
-                    Some(State::LettingGo) => Some(false),
-                    _ => None,
-                };
-                self.ask(board, thread, Todo { choice, tries });
+                self.ask(board, thread, tries);
             });
         } else if let Some(choice) = last.choice {
             self.set(thread, State::Wrong(!choice, why));
@@ -169,8 +175,7 @@ impl Keeping {
                 State::LettingGo
             },
         );
-        let choice = Some(keep);
-        self.ask(board, thread, Todo { choice, tries: 0 });
+        self.ask(board, thread, 0);
     }
 }
 
@@ -180,7 +185,7 @@ pub fn Keep(board: Board, thread: Id, files: Vec<Attachment>) -> Element {
     let keeping = use_context::<Keeping>();
     use_effect(use_reactive((&thread, &files), {
         let board = board.clone();
-        move |(thread, _)| keeping.ask(board.clone(), thread, Todo::default())
+        move |(thread, _)| keeping.ask(board.clone(), thread, 0)
     }));
     let state = keeping.states.read().get(&thread).cloned();
     let Some(state) = state else {

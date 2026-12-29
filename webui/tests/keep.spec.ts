@@ -18,8 +18,8 @@ test("every reader keeps the pages of the board, and no thread", async ({ app })
   await logout(app);
   const tags = app.locator("main > nav").last().getByRole("link");
   await expect(tags.first()).toBeVisible();
-  // With the webUI, the front page and the reputation box.
-  await settled(3 + (await tags.count()));
+  // With the webUI, the front page and the reputation box. One tag has no thread, so it has no page yet.
+  await settled(3 + (await tags.count()) - 1);
   await app.locator(`h2 a[href="${links[1]}"]`).click();
   await expect(button(app, "Keep")).toBeVisible();
   await expect(button(app, "Keep")).toHaveAttribute("title", /can weaken your mask/);

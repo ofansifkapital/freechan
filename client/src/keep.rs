@@ -27,6 +27,7 @@ const FIRST: Duration = Duration::from_secs(10);
 
 /// What the delegate of a thread notes about the files.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)] // So that a later version can read old notes.
 struct Kept {
     /// By address. False until its delegate has it, so that nothing is forgotten when the page closes.
     files: BTreeMap<Id, bool>,
@@ -127,7 +128,14 @@ impl Keeper {
         address: &ContractInstanceId,
         of: &[u8],
     ) -> Result<(), String> {
-        self.add(node, address, of, &[]).await
+        let ended = self.add(node, address, of, &[]).await;
+        if ended.is_err() {
+            // A damaged note cannot be replaced, only deleted. Then it works the next time.
+            tell(node, &self.delegate(address, of), &[FORGET])
+                .await
+                .ok();
+        }
+        ended
     }
 
     async fn add(
@@ -363,16 +371,15 @@ impl Keeper {
         }
         // A node with a full disk can have lost one. This changes nothing for one that is still there.
         for part in old.chunks(AT_ONCE) {
-            let mut lost = false;
             for file in part {
                 let delegate = self.delegate(&box_of(file), of);
                 if !matches!(tell(node, &delegate, &keep(&[], &[])).await, Ok(Some(_))) {
                     kept.files.insert(*file, false);
                     missing += 1;
-                    lost = true;
                 }
             }
-            if lost && !self.write(node, &address, of, &mut was, &kept).await?
+            // Also when nothing has changed: another tab may have let go meanwhile.
+            if !self.write(node, &address, of, &mut was, &kept).await?
                 || !say(kept.progress(missing))
             {
                 return Ok(None);
@@ -398,29 +405,34 @@ impl Keeper {
         thread: Id,
         notes: Vec<(ContractInstanceId, Vec<u8>)>,
     ) -> Result<(), String> {
+        // First a mark in all of them. It stops a tab that is adding files, and whoever comes next finishes this.
+        let (mut files, mut marked) = (BTreeSet::new(), vec![]);
         for (address, note) in notes {
-            // First the mark. It stops a tab that is adding files, and whoever comes next finishes this.
             let mut kept = unpack(&note);
+            files.extend(kept.files.keys().copied());
             kept.files.values_mut().for_each(|done| *done = false);
             kept.leaving = true;
-            let claim = pack(&kept);
+            let mark = pack(&kept);
             let delegate = self.delegate(&address, &[]);
-            match tell(node, &delegate, &keep(&note, &claim)).await {
+            match tell(node, &delegate, &keep(&note, &mark)).await {
                 Ok(None) => continue,
                 Ok(Some(said)) if said[0] == DONE => {}
                 Ok(Some(_)) => return Err(BUSY.into()),
                 // The box may be gone. The note is there all the same.
                 Err(why) => {
-                    if self.note(node, &address).await?.as_ref() != Some(&claim) {
+                    if self.note(node, &address).await?.as_ref() != Some(&mark) {
                         return Err(why);
                     }
                 }
             }
-            for file in kept.files.keys() {
-                self.let_go(node, &box_of(file), &thread[..], &[]).await?;
-            }
-            // Last, because it knows the files.
-            let ended = self.let_go(node, &address, &[], &claim).await?;
+            marked.push((address, mark));
+        }
+        for file in &files {
+            self.let_go(node, &box_of(file), &thread[..], &[]).await?;
+        }
+        // Last, because they know the files.
+        for (address, mark) in marked {
+            let ended = self.let_go(node, &address, &[], &mark).await?;
             if !ended && self.note(node, &address).await?.is_some() {
                 return Err(BUSY.into());
             }

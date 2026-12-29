@@ -295,8 +295,8 @@ async fn it_keeps_nothing_that_the_page_would_not_show_and_never_loads_it_again(
     let before = at.delegates.lock().unwrap().requests;
     assert_eq!(at.keep(&board, &shown).await, done(2, 0, 2));
     assert!(at.loaded.lock().unwrap().is_empty());
-    // It reads the notes of two boxes, writes its own, and checks two files. It asks for no file.
-    assert_eq!(at.delegates.lock().unwrap().requests - before, 5);
+    // It reads the notes of two boxes, checks two files, and writes its own. It asks for no file.
+    assert_eq!(at.delegates.lock().unwrap().requests - before, 6);
     at.let_go(&board, first.post_id()).await;
     assert!(at.is_clean());
 }
@@ -866,4 +866,155 @@ async fn a_tab_that_closes_leaves_no_file_that_no_note_knows() {
         "(start, steps, boxes left): {:?}",
         &bad[..bad.len().min(8)]
     );
+}
+
+/// A line to the node that stands still after so many requests, until the gate opens. As a tab in the background.
+async fn stands_still(
+    node: &str,
+    after: usize,
+    gate: Arc<tokio::sync::Notify>,
+    reached: Arc<tokio::sync::Notify>,
+) -> Node {
+    use futures::{SinkExt, StreamExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let to = node.replace("http", "ws");
+    tokio::spawn(async move {
+        let (socket, _) = listener.accept().await.unwrap();
+        let mut client = tokio_tungstenite::accept_async(socket).await.unwrap();
+        let (mut node, _) = tokio_tungstenite::connect_async(to).await.unwrap();
+        let mut seen = 0;
+        while let Some(Ok(message)) = client.next().await {
+            if !message.is_binary() {
+                continue;
+            }
+            if seen == after {
+                reached.notify_one();
+                gate.notified().await;
+            }
+            seen += 1;
+            node.send(message).await.unwrap();
+            let Some(Ok(answer)) = node.next().await else {
+                return;
+            };
+            client.send(answer).await.unwrap();
+        }
+    });
+    Node::connect(&address).await.unwrap()
+}
+
+/// A slow visit checks the files that are kept already, while another tab lets go of the thread.
+#[tokio::test]
+async fn a_slow_visit_brings_nothing_back_that_no_note_knows() {
+    let mut bad = vec![];
+    for after in 1..12 {
+        let (at, board) = (Place::new().await, new_board());
+        at.delegates.lock().unwrap().by_page = true;
+        at.delegates.lock().unwrap().can_leave = true;
+        let (id, thread, shown) = with_six_files(&at);
+        at.publish(&board, "2", &thread).await;
+        assert_eq!(at.keep(&board, &shown).await, done(6, 0, 6));
+        let (gate, reached): (Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>) =
+            Default::default();
+        let mut node = stands_still(&at.server, after, gate.clone(), reached.clone()).await;
+        let load = async |path, limit| at.load(path, limit).await;
+        let ended = Mutex::new(None);
+        let visit = async {
+            let said = keeper()
+                .keep_thread(&mut node, &board, id, &shown, false, &load, |_| true)
+                .await;
+            *ended.lock().unwrap() = Some(said);
+            reached.notify_one();
+        };
+        let other = async {
+            reached.notified().await;
+            at.let_go(&board, id).await;
+            gate.notify_one();
+        };
+        tokio::join!(visit, other);
+        let kept = at.is_kept(&board, id).await;
+        if !at.is_free() {
+            bad.push((after, ended.into_inner().unwrap(), kept, at.kept().len()));
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "(requests before, the visit says, is kept, boxes left): {bad:#?}"
+    );
+}
+
+/// After a move that is not finished there are two notes. The tab closes while it lets go.
+#[tokio::test]
+async fn letting_go_of_two_notes_that_is_interrupted_is_not_undone() {
+    let mut back = vec![];
+    for n in 3..30 {
+        let (at, old, new) = (Place::new().await, old_board(), new_board());
+        at.delegates.lock().unwrap().by_page = true;
+        let (id, whole, shown) = with_six_files(&at);
+        at.publish(&old, "1", &whole).await;
+        assert_eq!(at.keep(&old, &shown).await, done(6, 0, 6));
+        // Only a part was carried, so both boxes are kept.
+        let mut part = whole.clone();
+        part.replies.pop_last();
+        at.publish(&new, "2", &part).await;
+        assert_eq!(at.keep(&new, &shown).await, done(6, 0, 6));
+        {
+            let mut known = at.delegates.lock().unwrap();
+            (known.requests, known.breaks_at) = (0, Some(n));
+        }
+        let mut node = at.connect().await;
+        let ended = keeper().let_go_of_thread(&mut node, &new, id).await;
+        at.delegates.lock().unwrap().breaks_at = None;
+        if ended.is_ok() {
+            break;
+        }
+        let said = at.visit(&new, &shown).await;
+        if said != Ok(None) {
+            back.push((n, said));
+        }
+    }
+    assert!(back.is_empty(), "kept again: {back:#?}");
+}
+
+/// The same two notes, and nothing goes wrong. Both tries are on a connection of their own, as in the page.
+#[tokio::test]
+async fn letting_go_of_two_notes_works_the_first_time() {
+    let (at, old, new) = (Place::new().await, old_board(), new_board());
+    at.delegates.lock().unwrap().by_page = true;
+    let (id, whole, shown) = with_six_files(&at);
+    at.publish(&old, "1", &whole).await;
+    assert_eq!(at.keep(&old, &shown).await, done(6, 0, 6));
+    let mut part = whole.clone();
+    part.replies.pop_last();
+    at.publish(&new, "2", &part).await;
+    assert_eq!(at.keep(&new, &shown).await, done(6, 0, 6));
+    let first = keeper()
+        .let_go_of_thread(&mut at.connect().await, &new, id)
+        .await;
+    let second = keeper()
+        .let_go_of_thread(&mut at.connect().await, &new, id)
+        .await;
+    assert_eq!((first, second), (Ok(()), Ok(())));
+}
+
+/// A node refuses to write over a note that it cannot read.
+#[tokio::test]
+async fn a_damaged_note_does_not_stop_the_keeping_for_good() {
+    let (at, board) = (Place::new().await, new_board());
+    at.delegates.lock().unwrap().by_page = true;
+    let (id, thread, shown) = with_six_files(&at);
+    at.publish(&board, "2", &thread).await;
+    assert_eq!(at.keep(&board, &shown).await, done(6, 0, 6));
+    {
+        let mut known = at.delegates.lock().unwrap();
+        let thread = Some(*board.thread(id).id());
+        let of_files = known.registered.iter().filter(|(_, of)| **of != thread);
+        let file = of_files.map(|(key, _)| key.clone()).next().unwrap();
+        known.notes.remove(&file);
+        known.damaged.insert(file);
+    }
+    assert_eq!(at.visit(&board, &shown).await, done(5, 1, 6));
+    assert!(at.visit(&board, &shown).await.is_err());
+    assert_eq!(at.visit(&board, &shown).await, done(6, 0, 6));
+    assert_eq!(at.is_kept(&board, id).await, Ok(true));
 }

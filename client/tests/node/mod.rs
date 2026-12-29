@@ -41,6 +41,8 @@ pub struct Delegates {
     pub can_leave: bool,
     /// The disk is full, so no other note can be stored.
     pub full: bool,
+    /// Their notes cannot be read. Freenet says that there is none, and refuses to write over it.
+    pub damaged: HashSet<DelegateKey>,
     /// Boxes that Freenet goes on looking for.
     pub sought: HashSet<ContractInstanceId>,
 }
@@ -93,6 +95,9 @@ fn delegate(
             let known = |was: &[u8]| was == now.as_deref().unwrap_or_default();
             let answer = match hear(params.as_ref(), None, inbound.remove(0)).expect("an answer") {
                 Act::Keep { was, .. } | Act::Forget { was } if !known(&was) => vec![CHANGED],
+                Act::Keep { .. } if all.damaged.contains(&key) => {
+                    [&[FAILED], &b"damaged"[..]].concat()
+                }
                 Act::Keep { note, .. } if all.full && now.as_ref() != Some(&note) => {
                     [&[FAILED], &b"full"[..]].concat()
                 }
@@ -112,6 +117,7 @@ fn delegate(
                 },
                 Act::Forget { .. } => {
                     all.notes.remove(&key);
+                    all.damaged.remove(&key);
                     vec![DONE]
                 }
                 Act::Leave { .. } if now.is_some() => vec![CHANGED],
