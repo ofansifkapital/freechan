@@ -115,6 +115,15 @@ fn a_wrong_key_is_refused_with_a_reason() {
     assert!(error(&format!("{key}{line}")).contains("certificate is missing"));
     assert!(error(&text[..key.len() + 200]).contains("damaged"));
     assert!(error(&text.replace("b3BlbnNz", "b3BlbnNx")).contains("secret part"));
+    // One wrong letter anywhere never makes the key of somebody else.
+    let start = key.find('\n').unwrap() + 1;
+    for at in (start..key.find("-----END").unwrap()).filter(|at| key.as_bytes()[*at] != b'\n') {
+        let other = if key[at..].starts_with('A') { "B" } else { "A" };
+        let wrong = format!("{}{other}{}", &key[..at], &key[at + 1..]);
+        let why = read(&wrong).err().unwrap_or_default();
+        let right = why.contains("damaged") || why.contains(line.trim_end());
+        assert!(right || why.contains("another kind"), "letter {at}: {why}");
+    }
     assert!(error(&format!("{LOCKED}{certificate}")).contains("passphrase"));
     // The secret of one member with the certificate of another.
     let other = member(8).export();

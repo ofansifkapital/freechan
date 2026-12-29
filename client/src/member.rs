@@ -247,7 +247,10 @@ fn read_secret(text: &str) -> Result<SigningKey, String> {
     }
     let pair = key.key_data().ed25519();
     let pair = pair.ok_or(OTHER)?;
-    Ok(SigningKey::from_bytes(&pair.private.to_bytes()))
+    let secret = SigningKey::from_bytes(&pair.private.to_bytes());
+    // Both halves are in the text.
+    let whole = public(&secret)[..] == pair.public.0;
+    whole.then_some(secret).ok_or(DAMAGED.into())
 }
 
 /// The lower part of a SkeletonKey: the certificate as `ssh-keygen` writes it, on one line, in a
