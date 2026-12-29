@@ -9,7 +9,8 @@ Done: sessions 1 to 10, voting (11), new posts by themselves (14) and staying lo
 **Do not merge yet.** `master` (`257b64c`) is what testchan starts with. The order is:
 
 1. **29 December: publish testchan, the trial board, on the real Freenet**, with the user there and saying yes. Check out `master`
-   first, because the webUI is built from what is checked out. `docs/launch.md` there is the recipe. See "The trial" below.
+   first, because the webUI is built from what is checked out. `docs/launch.md` there is the recipe. See "The trial" below. The
+   `HANDOFF.md` on `master` is older than this one: go by this one.
 2. Then the user merges `claude/delegate`, which holds `claude/voting` too.
 3. Then testchan makes its first real move, to the contracts with voting: `docs/launch.md`, "Moving to new contracts". Only then is
    `contracts/built/` replaced, with `tools/build.sh contracts contracts/built`. The programs must be built again too, because the
@@ -22,13 +23,10 @@ order below. The aim for the launch with the real keys is 1 January.
 
 One at a time.
 
-1. **Before the first real move: where does a key that was made in the browser wait for its certificate?** `~/freechan-session-12.md`,
-   question 1. In the member's node (recommended), the delegate needs one more message. Its file can change cheaply only until the move
-   brings it to testchan.
-2. **How many notes may a page hold?** A full front page takes 1.3 s to check with few authors, and 3.0 s when all 4,000 notes have
+1. **How many notes may a page hold?** A full front page takes 1.3 s to check with few authors, and 3.0 s when all 4,000 notes have
    different ones (measured on a Core Ultra 7 155H). Freenet stops a check after 5 s. The user finds this fast enough, and says to
    think of a Raspberry Pi 5 at least. Measure on a Pi during the trial, then ask once more.
-3. **May a page load a new version by itself for a member who is logged in?** Until now the answer was never. But members now stay
+2. **May a page load a new version by itself for a member who is logged in?** Until now the answer was never. But members now stay
    logged in, so their pages would hardly ever do it. Now a new version could wait only while something is being written.
 
 ## What this session did
@@ -100,7 +98,7 @@ Left alone:
 1. Done on 27 December. Each signature opens a connection of its own, so Qubes asks each time: `members 10` asks ten times.
 2. Done on 28 December. Name: testchan. Short name: `trial`. First tags: `meta`, `freenet`, `books`, `film`. Folder:
    `~/freechan-admin/freechan_test`. The motto is in the private notes. Friends make their own keys, so SkeletonKeys
-   are only for those who cannot.
+   are only for those who cannot. On 29 December the three keys in the vault had the same fingerprints as the public halves here.
 3. Publish it with `docs/launch.md`. Look at it through another node, but not through the Raspberry Pi.
 4. The user installs `freechan-annals` on our VPS. The first lines of `tools/freechan-annals.service` say where each file goes. Give
    commands that show what they do.
@@ -135,7 +133,6 @@ A stress test of the real network gets a board of its own, `stresschan`.
 - `~/freechan-voting`: from this session. `ff.py` tries the login in a real Firefox. `all.sh` runs every browser test on a fresh board (about 5 minutes; only once at a time),
   `moves.sh` only the moves, and `break.py` takes checks out of the voting code to see whether tests notice.
 - `~/freechan-rehearsal`: the rehearsal. `net.sh` starts three private nodes, `use.cjs` plays the members. Can go after the trial.
-- `~/freechan-session-12.md`: a proposal for session 12, with three questions for the user. Nothing in it is decided.
 - `~/freechan-node-work`: the source of Freenet 1.0.0, and networks of 5 and 14 nodes. Keep it until after the trial.
 - `~/freechan-survey.md` and `~/freechan-survey-work`: keep them until the launch. The cards (`t_...`) are the notes of an earlier
   agent, in `watch/freenet-watch/kanban.db` there.
@@ -195,8 +192,19 @@ The user pictures a contract as a box with two compartments: the rules, and the 
 
 The numbers are those of 25 December. Older notes may use others.
 
-12. **Keys made in the browser.** The proposal is in `~/freechan-session-12.md`. The webUI makes a key, shows its public half to send to the admin, and takes the certificate. Losing a
-    key loses years of reputation, so keeping a safe copy must be easy. A key made there can go straight into the delegate.
+12. **Keys made in the browser.** Today a new member needs `ssh-keygen`. Decided on 29 December, not built:
+    1. "New ID", beside "Import ID", makes a key and shows the name that comes from it.
+    2. The member saves the key, as a file or by copying. Only then does the page go on. freechan keeps nothing for them until they are
+       a member: guarding the key is their own task, and we want as little code as possible. So the delegate does not change.
+    3. The page shows the public half with a "Copy" button, and a link to our lobby room on River, where the user or a bot signs it. It
+       says to join there under a fresh name, because whoever reads the room can tie that name to the key.
+    4. The member brings the saved key and the certificate, and is logged in. "Import ID" takes only a whole SkeletonKey today, so it
+       must learn to take the two apart. Then the page offers the whole SkeletonKey to save.
+
+    Ask the user: may they make another key until they like the name? Recommended: yes, `ssh-keygen` allows it too. Find out: how River's
+    invitation links with a proof of work behave, whether they expire, and where the board keeps the link. The randomness must come from
+    the browser (`crypto.getRandomValues`, through `getrandom`). No contract changes. Test in Chromium and Firefox: all the steps,
+    with a reload before the last; a key that `ssh-keygen` accepts; a damaged certificate, and one for another key.
 13. **The read-only website**, for readers without Freenet: plain HTML and CSS, without JavaScript, so it also works in Tor Browser at its
     strictest setting. It runs on our VPS, beside `freechan-annals`, which already sees every change and could write the pages. Discuss
     that with the user first. Then our web server must stop passing pages from the node; see the private notes.
