@@ -1,19 +1,24 @@
 # Handoff
 
-Written on commit: fb1358d
+Written on commit: 0a8a369
 Date: 29 December 2026
-Branch: claude/rehearse-move
+Branch: claude/testchan-moved
 
-Done: sessions 1 to 10, voting (11), new posts by themselves (14), staying logged in (15), keeping threads, and the rehearsal of testchan's move.
-**testchan, the trial board, is on the real Freenet since 29 December.** It was built from `257b64c`, so it has no voting and no button "Keep", and logging in
-lasts only as long as the page is open.
+Done: sessions 1 to 10, voting (11), new posts by themselves (14), staying logged in (15), keeping threads, and testchan's move.
+**testchan, the trial board, is on the real Freenet, and since the evening of 29 December with today's contracts and webUI**, built from `0a8a369`: voting, the
+button "Keep", and staying logged in. Its address has been given out, and it has its first member and its first thread.
 
 The order from here:
 
-1. The user merges `claude/rehearse-move` and pulls it here.
-2. **testchan's real move**, with the user, step by step: `docs/launch.md`, "Moving to new contracts". What is special this time is in "The real move" below.
-3. Members get the address. Nobody has it yet, and the user would like this soon. A thread on the board explains the button: "Keep the threads you start."
+1. The user merges `claude/testchan-moved`.
+2. **Session 12, "New ID": keys made in the browser.** It is the very next one, because new members need it. What is decided is under "Sessions that are left".
+   It changes only the webUI. So no `move`: the user builds the page, publishes it, and it appears at the same address.
+3. Meanwhile the user expects public keys from people who can use `ssh-keygen`, perhaps already on 30 December, and certifies them on their own.
+   Help only if they ask: `docs/launch.md`, "Letting members in".
 4. Remove `freechan-annals`, its service file, what `docs/design.md` says about it, and the line about it that `freechan-admin move` prints. It is installed nowhere.
+
+**From now on neither delegate may change**: both came with this webUI. Another `skeletonkey-delegate` logs everyone out, and another `freechan-delegate` forgets which threads
+people keep.
 
 **How the user wants to work**, said on 29 December when a session went too fast: say what a step does, then wait for their yes, also when the step
 stays on this computer. Show the full command. After a detour, say again where we are.
@@ -24,18 +29,6 @@ can picture and a small real example, not with definitions: a box with a glass f
 
 What freechan is: `docs/what-freechan-is.md`. How we work: `AGENTS.md`. We finish it with the user, one topic per session, in the
 order below. The aim for the launch with the real keys is 1 January.
-
-## The real move
-
-- `contracts/built` has the new files already, so step 3 of the guide builds them again only as a check: `git status --short` must print nothing.
-- The new `freechan-admin` must come out as in the rehearsal, if nothing in its source has changed. `sha256sum` begins with `303af8c3`.
-- `wasm-bindgen` is not on the user's path, and `tools/build.sh page` stops without it. So:
-  `PATH=~/freechan-webui-work/tools/bin:${PATH} tools/build.sh page ${board}`
-- `move` and `tools/build.sh page` need no key. `page` asks the agent `freechan_trial_page` in the vault once. Its forwarder was running on 29 December.
-- testchan is empty, so only its tags come along.
-- Both delegates arrive with this webUI. **From then on neither may change.**
-- On the real network Freenet takes about a minute to give up on a missing box, so all of it is slower than in the rehearsal.
-- Look at it afterwards through the user's other node, as when it was published.
 
 ## Keeping threads
 
@@ -92,19 +85,22 @@ One at a time.
 
 ## What the last sessions did
 
-**The rehearsal of testchan's move** (29 December). A private board of three nodes, made with testchan's own programs and contracts, moved to exactly what is in
-`contracts/built` now, with the steps of `docs/launch.md`. The user watched in their own Firefox, which counted down and loaded the new webUI by itself. The address stayed.
-Threads, a picture, a closed thread and a ban came along, also a reply that was written in the old page after the move. Pages that could not see the old boxes
-showed that the new ones hold all this. A thread that nobody had opened came along when somebody did. Logging in, voting and "Keep" worked, and afterwards `tags`,
+**testchan's move** (29 December, evening). First on a private board of three nodes, made with testchan's own programs and contracts, then on the real network with exactly the
+same files. The user typed every command of the real one, with `docs/launch.md` as the guide. The address stayed, and the user's other node, which is on the real network by
+itself, loaded the new webUI without a click and showed the four tags. The new front page box was there a few minutes later, and nobody had sent it by hand: an open page carries it.
+
+In the rehearsal, threads, a picture, a closed thread and a ban came along, also a reply that was written in the old page after the move. Pages that could not see the old
+boxes showed that the new ones hold all this. A thread that nobody had opened came along when somebody did. Logging in, voting and "Keep" worked, and afterwards `tags`,
 `certify` and `ban` did too. The ban deleted replies from before and after the move. No fault was found in the programs. The guide lacked some steps. A fresh agent
 read the new text, and found four more gaps, which are repaired.
+
+**The first post on the real network.** Claude posts on testchan as `claudia`, which the post says openly. The user certified that key. The thread "Magic numbers of freechan" also
+explains the button "Keep". Sending it with a picture took 28 s (measured once), and 0.5 s on private nodes: see 16. The user's other node showed it, and keeps it now.
 
 Seen by the user, and left as it is: a front page that stays open gets new posts, but no new votes, and its times ("7m ago") stand still until
 something on the page changes.
 
-**Publishing testchan** (29 December). Steps 1 to 8 of `docs/launch.md` went as written there, with the real vault and on the real network. The
-contracts and programs came out byte for byte as before. Another node of the user, on the same computer, showed the
-webUI and the front page with its tags. There are no members and no posts yet.
+Not tested on the real network: a reply, a vote, a ban, and a move of a board that has posts.
 
 **Shell variables in braces.** Both scripts in `tools/` follow the user's rule now. They make the same files as before.
 
@@ -145,7 +141,7 @@ reply to one's own thread could fail for good. It came from the archive. The rep
 Tested, on private networks with Freenet 1.0.0 only: 183 Rust tests and all 67 browser tests, in one run on a new board;
 `fdev verify-merge` on
 327 sets of copies; a board made with exactly `contracts/built` moved to the contracts with voting, and its threads, votes and bans
-came along. Not tested: posting on the real network, a Raspberry Pi and Safari.
+came along. Not tested: a Raspberry Pi and Safari.
 After the archive and the profiles were removed: 169 Rust tests, all 66 browser tests, and `fdev verify-merge` on 70 sets of front and tag pages.
 
 A fresh agent reviewed these two removals. It found that a ban could miss a thread for good, and that the webUI then showed the replies of
@@ -174,13 +170,13 @@ Left alone:
 
 ## The trial
 
-`wasm-bindgen` is not on the user's path. Instead of `cargo install`, use the copy that is here already, the same version:
-`export PATH=~/freechan-webui-work/tools/bin:${PATH}`
+`wasm-bindgen` is not on the user's path, and `tools/build.sh page` stops without it. Use the copy that is here already, the same version:
+`PATH=~/freechan-webui-work/tools/bin:${PATH} tools/build.sh page ${board}`
 
 1. Done on 27 December. Each signature opens a connection of its own, so Qubes asks each time: `members 10` asks ten times.
 2. Done on 28 December. The board is testchan, its short name `trial`, its folder `~/freechan-admin/freechan_test`. Friends make their own keys, so
    SkeletonKeys are only for those who cannot.
-3. Done on 29 December. The address is in the file `address` in that folder.
+3. Done on 29 December, with the move on the same evening. The address is in the file `address` in that folder.
 4. The rest is in "The order from here". The comparison of the VPS with the Raspberry Pi is dropped.
 
 A stress test of the real network gets a board of its own, `stresschan`.
@@ -188,7 +184,7 @@ A stress test of the real network gets a board of its own, `stresschan`.
 ## On this computer, outside the repository
 
 - `~/freechan-private-notes.md`: what must not be public, with the state of our VPS and of the user's Raspberry Pi. Never copy it here.
-- `~/freechan-admin`: `programs`, built on 28 December from `257b64c`, and `freechan_test`, the folder of testchan. **It is the only record of
+- `~/freechan-admin`: `programs`, built on 29 December from `0a8a369`, and `freechan_test`, the folder of testchan. The two copies that end in `.before-move` can go when the user agrees. **It is the only record of
   what was signed and which webUI was the last**, so the user should keep a copy. It has the public halves of three throwaway keys. The secret halves are in the user's vault. The forwarders of these keys were started by hand, so they
   are gone after a restart: put them into `rc.local` then.
 - `~/freechan-webui-work`: tools for tests. `. env.sh` sets the paths, `bin1` has Freenet 1.0.0 and `fdev`, `par.sh <packages>` runs
@@ -196,8 +192,8 @@ A stress test of the real network gets a board of its own, `stresschan`.
 - `~/freechan-voting`: the tests of voting and of staying logged in. `env.sh` sets the paths. Start the scripts with `sh`. The voting tests need a fresh
   board, or old votes make them fail. `ff.py` tries the login in a real Firefox. `moves.sh` runs only the moves, and `break.py` takes checks out of the
   voting code to see whether tests notice.
-- `~/freechan-move`: the rehearsal of the move. `net.sh` starts its three private nodes, and `cat ~/freechan-move/n?.pid | xargs kill` stops them. They may
-  still run, with three `ssh-agent` for its throwaway keys. The `.cjs` files play the members. Can go after the real move.
+- `~/freechan-move`: the rehearsal of the move, 1.6 GB. Everything there is stopped, and it can go when the user agrees.
+- `~/freechan-claudia`: Claude's own SkeletonKey for testchan, and `post.cjs`, which posts there and logs out again. Each post needs the user's yes.
 - `~/freechan-keep`: `allkeep.sh <name>` makes a fresh private test board in `~/freechan-keep/<name>` and runs every browser test on it (about 5 minutes, only
   once at a time). `scale/` keeps a thread of any size with the real delegate, also from two tabs at once, on a network that `net.sh 1 start G`,
   `A` and `K` starts. `results/` has the logs. No board there is running. The boards `board` to `board9`, and `driver` with the trial delegate, can go when the
