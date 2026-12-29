@@ -43,7 +43,8 @@ test("a thread shows its posts, quotes and what the admin hid", async ({ app }) 
   const posts = app.locator("article.post");
   await expect(posts).toHaveCount(8);
   await expect(posts.nth(1)).toContainText("Hidden by the admin: a test");
-  await expect(posts.nth(1).locator(".text")).toHaveCount(0);
+  await expect(posts.nth(1).locator(".text, img, video")).toHaveCount(0);
+  await expect(posts.nth(1)).not.toContainText(/rude|\.avif/);
   const answer = posts.nth(3);
   await expect(answer.locator(".quote")).toHaveText("> a quote");
   await expect(posts.nth(2)).toContainText("referenced by:");

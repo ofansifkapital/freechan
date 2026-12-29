@@ -96,9 +96,11 @@ fn a_post_lists_the_posts_that_quote_it() {
 #[test]
 fn a_hidden_post_leaves_only_its_place_and_the_reason() {
     let mut thread = thread();
+    thread.replies.get_mut(&id(4)).unwrap().body.nickname = Some("rude".into());
     hide(&mut thread, 4);
     let page = thread_page(id(1), &thread, &Weights::default()).unwrap();
     assert_eq!(page.posts[3].body, Body::Hidden("spam".into()));
+    assert_eq!(page.posts[3].author.nickname, None);
     assert_eq!(quoted_by(&page, 0), []);
     assert_eq!(page.title.as_deref(), Some("Title"));
     thread.op.as_mut().unwrap().body.tags = vec!["bad".into()];

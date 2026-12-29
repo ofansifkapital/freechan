@@ -3,8 +3,8 @@
 //! Every third thread has a picture, and a thread has 0 to 24 replies. The first member has a
 //! nickname. Some threads are special, for the browser tests:
 //!
-//! - 1: each third reply quotes the one before it. The first reply is hidden, and the second
-//!   quotes it.
+//! - 1: each third reply quotes the one before it. The first reply, with a nickname and a
+//!   picture, is hidden, and the second quotes it.
 //! - 2: it is closed.
 //! - 3: its picture is not the one that the post promises.
 //! - 4: its first reply quotes thread 6, which has a picture, and a post that never was; its
@@ -90,7 +90,7 @@ fn thread(
     let mut notes = vec![DeltaPayload::Note(note.clone())];
     let mut posts = vec![DeltaPayload::Post(first)];
     let mut replies = vec![];
-    (body.thread_id, body.title, body.attachment) = (Some(id), None, None);
+    (body.thread_id, body.title) = (Some(id), None);
     body.tags.clear();
     let replies_wanted = match t {
         39 => MAX_POSTS - 1,
@@ -102,11 +102,16 @@ fn thread(
         body.timestamp = started + 120 * (r as i64 + 1);
         body.content = TEXTS[(t + r + 3) % TEXTS.len()].into();
         body.post_refs.clear();
+        body.attachment = None;
         let here = |post_id| PostRef {
             post_id,
             thread_id: id,
         };
         match (t, r) {
+            (1, 0) => {
+                body.nickname = Some("rude".into());
+                body.attachment = attachment(6, files);
+            }
             (1, 1) | (4, 2) => {
                 body.post_refs = vec![here(replies[r - 1])];
                 body.content = format!(">>{}", short(&replies[r - 1]));

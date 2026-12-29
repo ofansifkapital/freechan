@@ -111,6 +111,7 @@ pub fn thread_page(
         let mut quoted_by = quoted_by.remove(&id).unwrap_or_default();
         quoted_by.sort();
         quoted_by.dedup();
+        let hidden = thread.moderation.is_hidden(&id);
         let body = match thread.moderation.hidden.get(&id) {
             Some(record) => Body::Hidden(record.reason.clone()),
             None => {
@@ -125,7 +126,7 @@ pub fn thread_page(
             at: at(id),
             author: Author {
                 id: post.body.author,
-                nickname: post.body.nickname.clone(),
+                nickname: post.body.nickname.clone().filter(|_| !hidden),
                 since: post.credential.since(),
             },
             posted: post.body.timestamp,
