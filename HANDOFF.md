@@ -1,31 +1,67 @@
 # Handoff
 
-Written on commit: 92f588dc1fe2eb2bebdfd12822fb074272d3b2e4
+Written on commit: d2255c21cd729442801a42f679db2bba31050f4b
 Date: 29 December 2026
-Branch: claude/delegate. It stands on `claude/voting`, and holds all of it.
+Branch: claude/freechan-delegate
 
 Done: sessions 1 to 10, voting (11), new posts by themselves (14) and staying logged in (15). **testchan, the trial board, is on the real
 Freenet since 29 December.** It was built from `257b64c`, so it has no voting, and logging in lasts only as long as the page is open.
 
+**The plan changed on 29 December: members keep the threads, not our VPS.** See "Members keep the threads" below.
+
 The order from here:
 
-1. The user merges `claude/delegate` into `master`. This changes nothing for testchan. But from then on, its webUI can only be built again after
-   its move (point 5), because the new one needs a contract that testchan does not have. Until then, build it from `257b64c`.
-2. **Next session: `freechan-annals`, before anything is installed.** The user had no part in its design yet, and wants to know what it really does,
-   and how and why it is designed that way. Explain it step by step, with real examples, and wait for their questions. The design is open: the program has
-   no keys and is in no contract, so changing it moves no address. Start with `docs/design.md`, "Keeping the board", and what
-   `tools/src/bin/freechan-annals.rs` says at its top. The program on this branch is newer than the one that was built for testchan.
-3. The user installs it on our VPS.
-4. Members get the address only then, because until it runs, nothing keeps their posts.
-5. testchan's first real move, to the contracts with voting: `docs/launch.md`, "Moving to new contracts". Only then is `contracts/built/`
-   replaced, with `tools/build.sh contracts contracts/built`. The programs must be built again too, because the old `freechan-annals` cannot
-   read the new threads. The delegate arrives with the same webUI.
+1. **`freechan-annals` is not installed**, neither on the VPS nor on the Raspberry Pi.
+2. **Decide with the user what becomes of the archive.** It is part of the contract `freechan-index`, so decide before testchan moves (point 5).
+3. **Test on a private network** that a delegate really keeps a thread: with the browser closed, after a restart of the node, and after one
+   of several delegates was removed. Nothing of the new plan is tested yet.
+4. **Rename the old delegate to `skeletonkey-delegate`, and build the new `freechan-delegate`**, after settling its open questions with the
+   user, one at a time. testchan has no delegate yet, so the renaming logs nobody out.
+5. testchan's first real move, to the contracts with voting: `docs/launch.md`, "Moving to new contracts", but without its step about
+   `freechan-annals`. Only then is `contracts/built/` replaced, with `tools/build.sh contracts contracts/built`. The programs must be built again
+   too. Both delegates arrive with the same webUI. Until this move, testchan's webUI can only be built from `257b64c`, because the new one needs a
+   contract that testchan does not have.
+6. Then members get the address. Nobody has it yet.
+7. Remove `freechan-annals`, its service file and what the documents say about it.
 
 **How the user wants to work**, said on 29 December when a session went too fast: say what a step does, then wait for their yes, also when the step
 stays on this computer. Show the full command. After a detour, say again where we are.
 
 What freechan is: `docs/what-freechan-is.md`. How we work: `AGENTS.md`. We finish it with the user, one topic per session, in the
 order below. The aim for the launch with the real keys is 1 January.
+
+## Members keep the threads
+
+Decided by the user on 29 December. A board should not depend on one server, as a forum does. **A thread lives as long as somebody is interested
+in it.** Whoever wants to keep one clicks a button, and their own node keeps it. The admin does the same, for example on the Raspberry Pi. A
+thread that nobody keeps may disappear, and that is right. The risk that everybody thinks somebody else keeps it is accepted: the readme and a
+thread on the board will explain the button. Whoever wants an archive saves one outside Freenet (see 20).
+
+How it works, read in the source of Freenet 1.0.0 and in its issues, **not tested**:
+
+- A node evicts first the boxes that nobody subscribes to, then those that only other nodes subscribe to through it, and last those that a program
+  on the same computer subscribes to. It evicts nothing while there is room. A subscription of a delegate belongs to the last group, goes on when the
+  browser is closed, and comes back after a restart.
+- Freenet has no "pin". On 28 December its maintainer declined one and advised a delegate that subscribes, because the nodes along the way then
+  hold the box too: <https://github.com/freenet/freenet-core/issues/5041>.
+- One delegate can hold 256 subscriptions, and then drops the least active. The same program with other settings is another delegate, with 256 of
+  its own. A node saves at most 4,096 for all delegates of all apps together.
+- A delegate cannot end a single subscription (<https://github.com/freenet/freenet-core/issues/5600>, open). Removing the delegate ends all of its own. So
+  the idea is **one small delegate for each kept thread**, with the thread in its settings. They share one program, which Freenet deletes only with
+  the last of them.
+- A delegate is not told when a subscription does not count (<https://github.com/freenet/freenet-core/issues/5565>, open).
+
+Agreed: it needs no SkeletonKey. The front page (with the tags and the bans), the webUI and the reputation box are kept for every user by
+themselves. The button says that other nodes may see which threads somebody keeps, which can weaken a mask. Whoever needs more runs Freenet on a rented
+server. A thread that nobody has any more needs a clear message, because Freenet searches for about a minute.
+
+Open, to settle with the user:
+
+- Does keeping a thread include its files? One with 500 pictures and their previews has 1,001 boxes, more than one delegate can hold.
+- Who adds the files of new replies while no page is open? The delegate gets each change of the thread, but would then have to read it.
+- Are threads kept by themselves for whoever starts them or replies? And the tag pages and profiles?
+- What happens to kept threads after a move, and when the built file of `freechan-delegate` changes? The old delegates stay in the node.
+- Who reports full threads now, so that the admin closes them?
 
 ## Questions for the user
 
@@ -87,11 +123,8 @@ came along. Not tested: posting on the real network, a Raspberry Pi and Safari.
 
 Left alone:
 
-- **`freechan-annals` after a move.** It asks 16 boxes of each kind at a time, and on the real network Freenet needs about a minute to
-  give up on one that is missing. So with hundreds of threads that nobody has carried yet, a new thread waits longer. No post is lost.
-  An idea: a question holds its place only for the first few seconds. On a private network Freenet answers at once, so this cannot be
-  measured there: measure it with testchan's first move.
-- After a move, a vote can take a minute or two to reach the reputation box, for the same reason. It goes on by itself.
+- After a move, a vote can take a minute or two to reach the reputation box, because Freenet needs about a minute to give up on a
+  box that is missing. It goes on by itself.
 - A count in the reputation box can stay wrong by one when an answer is lost. `docs/design.md`, "Sending a vote", lists the cases.
 - When a node restarts, Freenet loads the page again, and unsent text is lost.
 - If the board drops an issuer, a member with a certificate from it looks logged out, and only the same key with a new certificate can log
@@ -104,7 +137,7 @@ Left alone:
 - A member's first two ballots in one thread can have the same date, 0, if the first is slow. Then the older vote can win there (read, not
   tested). The page shows it, and a click corrects it. In the reputation box this is repaired.
 - When a member clicks twice on a vote within a second, "received" can disappear early. The vote is right.
-- No test notices if `freechan-annals` prints a full thread more than once, or if the page follows a login elsewhere while a post is on
+- No test notices if the page follows a login elsewhere while a post is on
   its way.
 
 ## The trial
@@ -115,26 +148,8 @@ Left alone:
 1. Done on 27 December. Each signature opens a connection of its own, so Qubes asks each time: `members 10` asks ten times.
 2. Done on 28 December. The board is testchan, its short name `trial`, its folder `~/freechan-admin/freechan_test`. Friends make their own keys, so
    SkeletonKeys are only for those who cannot.
-3. Done on 29 December. The address is in the file `address` in that folder. Nobody may read the board through the Raspberry Pi, see 5.
-4. The user installs `freechan-annals` on our VPS. The first lines of `tools/freechan-annals.service` say where each file goes. Give
-   commands that show what they do.
-5. **The comparison**, some days later. The Raspberry Pi runs Freenet without `freechan-annals`, to see whether it misses threads.
-   Nobody may read the board through the Pi, because that would fetch what is missing. Take both lists at about the same time:
-
-   ```
-   # on the VPS
-   journalctl -u freechan-annals -o cat --since "-25h" |
-       grep -E '^(List|Thread|Profile|File|Reputation) ' | sort -u > board
-   # on the Pi
-   fdev --port 7509 diagnostics | grep -oE '^\| [1-9A-HJ-NP-Za-km-z]{40,44} ' |
-       tr -d '| ' | sort -u > node
-   # what the Pi lacks
-   grep -vFwf node board
-   ```
-
-   `freechan-annals` starts afresh once a day and then prints every box again, hence 25 hours. The list of the node says nothing about
-   whether a copy is up to date. `journalctl` was not tested in this. Before the launch, decide with the user whether the Pi gets
-   `freechan-annals` too.
+3. Done on 29 December. The address is in the file `address` in that folder.
+4. The rest is in "The order from here". The comparison of the VPS with the Raspberry Pi is dropped.
 
 A stress test of the real network gets a board of its own, `stresschan`.
 
@@ -223,13 +238,21 @@ The numbers are those of 25 December. Older notes may use others.
     the browser (`crypto.getRandomValues`, through `getrandom`). No contract changes. Test in Chromium and Firefox: all the steps,
     with a reload before the last; a key that `ssh-keygen` accepts; a damaged certificate, and one for another key.
 13. **The read-only website**, for readers without Freenet: plain HTML and CSS, without JavaScript, so it also works in Tor Browser at its
-    strictest setting. It runs on our VPS, beside `freechan-annals`, which already sees every change and could write the pages. Discuss
-    that with the user first. Then our web server must stop passing pages from the node; see the private notes.
+    strictest setting. It was to run beside `freechan-annals`, which is going away, so discuss with the user where its pages come from. Then our web
+    server must stop passing pages from the node; see the private notes.
 16. **Faster posting.** On the old webUI, a thread with an image took 7 s on a fast connection and 11 s on a slow one. Show the member's own
     post at once, show the progress of an upload, and retry when a node is busy.
 17. **The admin's help against floods.** `freechan-admin` should find posts with dates in the future, to ban their members, and send the
-    notes that were pushed out to the front page again. One key can also attach thousands of files, which `freechan-annals` then follows
-    until the key is banned; the user accepts this for the trial. No new limits for members without asking.
+    notes that were pushed out to the front page again. No new limits for members without asking.
+21. **A vanity address for the webUI.** The user would like the address of the real board to start with a word of their choice, in any mix of
+    capitals. Ask them for the word, and never write it here. It is a luxury, but it must be settled before the launch, because the address
+    stays for the life of the board. Investigate first, then decide with the user:
+    - The address is a hash of the built `freechan-page` and its settings, which are the public page key (read in the source). So the only way
+      is to try until one fits. Each further letter makes that many times longer, and base58 has no `0`, `O`, `I` or `l`.
+    - One way: a new page key for each try. No contract changes, but the search handles secret keys, so only the user may run it, offline.
+    - The other: a free number in the settings, beside the key. No secrets, and probably much faster (assumed), but it changes the contract
+      of the webUI. That is possible only before the launch, and testchan must keep its own.
+    - Not done yet: measure the speed of both, and look for generators that others in the Freenet community may have made.
 18. **Launch.** Final build, real keys, publish. This is a new board with new addresses, and trial posts do not come along.
 
 After the launch:
@@ -240,6 +263,8 @@ After the launch:
     `docs/keys.md`, "How people get in". Older idea: a separate address whose view key is public, so that anyone can check what came in.
 20. **A client for Emacs.** The user wants to write `freechan.el`. Give it a small command-line program on the shared client code that
     prints JSON, as `riverctl` does for River.
+    It also saves the threads outside Freenet, under `~/freechan/<name of the board>/threads/`, as mbsync does with mail. If it saves the signed
+    records and not only the text, anyone can put a lost thread back from there, without a key.
 
 If time runs out, 16 and 17 can follow the launch. Two ideas are possible only before it, and wait for the trial: packing the names of
 fields in each note tighter, and one kind of contract for tag pages and profiles.
@@ -253,7 +278,8 @@ What the documents do not say already.
 - Anyone who pays gets a key, without an invitation. About 5 dollars keeps most disruptors out. No blind signatures, no Ghost Keys.
 - Where Freenet's own apps have a way of doing something, follow it, judging case by case.
 - Rely on tools that others maintain, and use few of them. Our own way only where nothing exists.
-- Moving a board works as in River. `freechan-annals` keeps its one duty, unless there is a good reason.
+- Moving a board works as in River.
+- For a program that gets a box and its changes from a node, say "subscribe", as Freenet does, not "follow". Older texts and the code still say "follow".
 - A page may load a new version by itself, but never for a member who is logged in.
 - The look: as close to sofiechan as we can. What differs: our logo, tags written as `/ general / craft /`, "12 posts" with the first
   post counted, a list of all tags below the threads, a slightly darker grey, and no sign for "connected". The buttons to vote are
