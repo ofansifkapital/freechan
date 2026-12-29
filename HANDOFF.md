@@ -1,20 +1,28 @@
 # Handoff
 
-Written on commit: 78dfd96ef2c30e45b5be9fbab0e4a65e210c71ce
+Written on commit: 92f588dc1fe2eb2bebdfd12822fb074272d3b2e4
 Date: 29 December 2026
-Branch: claude/delegate. It stands on `claude/voting`, which is not merged either.
+Branch: claude/delegate. It stands on `claude/voting`, and holds all of it.
 
-Done: sessions 1 to 10, voting (11), new posts by themselves (14) and staying logged in (15).
+Done: sessions 1 to 10, voting (11), new posts by themselves (14) and staying logged in (15). **testchan, the trial board, is on the real
+Freenet since 29 December.** It was built from `257b64c`, so it has no voting, and logging in lasts only as long as the page is open.
 
-**Do not merge yet.** `master` (`257b64c`) is what testchan starts with. The order is:
+The order from here:
 
-1. **29 December: publish testchan, the trial board, on the real Freenet**, with the user there and saying yes. Check out `master`
-   first, because the webUI is built from what is checked out. `docs/launch.md` there is the recipe. See "The trial" below. The
-   `HANDOFF.md` on `master` is older than this one: go by this one.
-2. Then the user merges `claude/delegate`, which holds `claude/voting` too.
-3. Then testchan makes its first real move, to the contracts with voting: `docs/launch.md`, "Moving to new contracts". Only then is
-   `contracts/built/` replaced, with `tools/build.sh contracts contracts/built`. The programs must be built again too, because the
-   old `freechan-annals` cannot read the new threads. The delegate arrives with the same webUI.
+1. The user merges `claude/delegate` into `master`. This changes nothing for testchan. But from then on, its webUI can only be built again after
+   its move (point 5), because the new one needs a contract that testchan does not have. Until then, build it from `257b64c`.
+2. **Next session: `freechan-annals`, before anything is installed.** The user had no part in its design yet, and wants to know what it really does,
+   and how and why it is designed that way. Explain it step by step, with real examples, and wait for their questions. The design is open: the program has
+   no keys and is in no contract, so changing it moves no address. Start with `docs/design.md`, "Keeping the board", and what
+   `tools/src/bin/freechan-annals.rs` says at its top. The program on this branch is newer than the one that was built for testchan.
+3. The user installs it on our VPS.
+4. Members get the address only then, because until it runs, nothing keeps their posts.
+5. testchan's first real move, to the contracts with voting: `docs/launch.md`, "Moving to new contracts". Only then is `contracts/built/`
+   replaced, with `tools/build.sh contracts contracts/built`. The programs must be built again too, because the old `freechan-annals` cannot
+   read the new threads. The delegate arrives with the same webUI.
+
+**How the user wants to work**, said on 29 December when a session went too fast: say what a step does, then wait for their yes, also when the step
+stays on this computer. Show the full command. After a detour, say again where we are.
 
 What freechan is: `docs/what-freechan-is.md`. How we work: `AGENTS.md`. We finish it with the user, one topic per session, in the
 order below. The aim for the launch with the real keys is 1 January.
@@ -29,7 +37,13 @@ One at a time.
 2. **May a page load a new version by itself for a member who is logged in?** Until now the answer was never. But members now stay
    logged in, so their pages would hardly ever do it. Now a new version could wait only while something is being written.
 
-## What this session did
+## What the last sessions did
+
+**Publishing testchan** (29 December). Steps 1 to 8 of `docs/launch.md` went as written there, with the real vault and on the real network. The
+contracts and programs came out byte for byte as before. Another node of the user, on the same computer, showed the
+webUI and the front page with its tags. There are no members and no posts yet.
+
+**Shell variables in braces.** Both scripts in `tools/` follow the user's rule now. They make the same files as before.
 
 **Voting** (`claude/voting`). `docs/design.md`, "Voting", says how it works and what it costs. The user chose the weights (formula A),
 tried the buttons in Firefox too, and likes them. A fresh review found no fault in the contracts, five in the client and one missing
@@ -54,8 +68,8 @@ first ballot does not replace the next one".
 
 **A rehearsal of the trial**, on three private nodes, with the words of `docs/launch.md`: publishing from `master`, certifying, writing at two
 nodes, banning, closing, `freechan-annals` on the third node, and then the first move to `claude/delegate`. All of it worked, and the
-address stayed the same. It used `d31ffcb`, without the last repairs. `~/freechan-admin/programs` is byte for byte what `master` builds. Not rehearsed: `cargo install` in step 1, the
-real vault, our VPS and the real network.
+address stayed the same. It used `d31ffcb`, without the last repairs. `~/freechan-admin/programs` is byte for byte what `master` builds. Not tried yet: `cargo install` in step 1,
+and our VPS.
 
 The user tried staying logged in on 28 December, before the second review: all steps worked, and they like it. Unsent text that is lost when a node restarts is not our concern.
 
@@ -69,7 +83,7 @@ reply to one's own thread could fail for good. This is repaired in `05c77fa`.
 Tested, on private networks with Freenet 1.0.0 only: 183 Rust tests and all 67 browser tests, in one run on a new board;
 `fdev verify-merge` on
 327 sets of copies; a board made with exactly `contracts/built` moved to the contracts with voting, and its threads, votes and bans
-came along. Not tested: the real network, a Raspberry Pi and Safari.
+came along. Not tested: posting on the real network, a Raspberry Pi and Safari.
 
 Left alone:
 
@@ -99,10 +113,9 @@ Left alone:
 `export PATH=~/freechan-webui-work/tools/bin:${PATH}`
 
 1. Done on 27 December. Each signature opens a connection of its own, so Qubes asks each time: `members 10` asks ten times.
-2. Done on 28 December. Name: testchan. Short name: `trial`. First tags: `meta`, `freenet`, `books`, `film`. Folder:
-   `~/freechan-admin/freechan_test`. The motto is in the private notes. Friends make their own keys, so SkeletonKeys
-   are only for those who cannot. On 29 December the three keys in the vault had the same fingerprints as the public halves here.
-3. Publish it with `docs/launch.md`. Look at it through another node, but not through the Raspberry Pi.
+2. Done on 28 December. The board is testchan, its short name `trial`, its folder `~/freechan-admin/freechan_test`. Friends make their own keys, so
+   SkeletonKeys are only for those who cannot.
+3. Done on 29 December. The address is in the file `address` in that folder. Nobody may read the board through the Raspberry Pi, see 5.
 4. The user installs `freechan-annals` on our VPS. The first lines of `tools/freechan-annals.service` say where each file goes. Give
    commands that show what they do.
 5. **The comparison**, some days later. The Raspberry Pi runs Freenet without `freechan-annals`, to see whether it misses threads.
@@ -128,12 +141,13 @@ A stress test of the real network gets a board of its own, `stresschan`.
 ## On this computer, outside the repository
 
 - `~/freechan-private-notes.md`: what must not be public, with the state of our VPS and of the user's Raspberry Pi. Never copy it here.
-- `~/freechan-admin`: `programs`, built on 28 December from what is on `master`, and `freechan_test` with the public halves of the
-  three throwaway keys for testchan. The secret halves are in the user's vault. The forwarders of these keys were started by hand, so they
+- `~/freechan-admin`: `programs`, built on 28 December from `257b64c`, and `freechan_test`, the folder of testchan. **It is the only record of
+  what was signed and which webUI was the last**, so the user should keep a copy. It has the public halves of three throwaway keys. The secret halves are in the user's vault. The forwarders of these keys were started by hand, so they
   are gone after a restart: put them into `rc.local` then.
 - `~/freechan-webui-work`: tools for tests. `. env.sh` sets the paths, `bin1` has Freenet 1.0.0 and `fdev`, `par.sh <packages>` runs
   Rust tests side by side, and `commit.sh` commits what is staged in the way that `AGENTS.md` wants.
-- `~/freechan-voting`: from this session. Start the scripts with `sh`. The voting tests need a fresh board, or old votes make them fail. `ff.py` tries the login in a real Firefox. `all.sh` runs every browser test on a fresh board (about 5 minutes; only once at a time),
+- `~/freechan-voting`: the tests of voting and of the delegate. A private test board in `net` there still ran on 29 December, on ports 7571 and 7572:
+  stop it with `tools/test-board.sh stop ~/freechan-voting/net` before starting another. Start the scripts with `sh`. The voting tests need a fresh board, or old votes make them fail. `ff.py` tries the login in a real Firefox. `all.sh` runs every browser test on a fresh board (about 5 minutes; only once at a time),
   `moves.sh` only the moves, and `break.py` takes checks out of the voting code to see whether tests notice.
 - `~/freechan-rehearsal`: the rehearsal. `net.sh` starts three private nodes, `use.cjs` plays the members. Can go after the trial.
 - `~/freechan-node-work`: the source of Freenet 1.0.0, and networks of 5 and 14 nodes. Keep it until after the trial.
