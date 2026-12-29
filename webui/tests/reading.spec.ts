@@ -161,6 +161,7 @@ test("a link to nothing says so", async ({ page, app }) => {
   await expect(app.getByText("There is no page 50.")).toBeVisible();
   await page.goto(`${url}#/p/${"0".repeat(64)}`);
   await expect(app.locator("h1")).toHaveText("Thread not found", { timeout: 50_000 });
+  await expect(app.locator(".note")).toContainText("Perhaps nobody keeps this thread any more.");
 });
 
 test("text from posts never runs", async ({ page, app }) => {

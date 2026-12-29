@@ -34,7 +34,7 @@ pub fn own_box() -> Option<ContractInstanceId> {
 
 /// Whether the node serves another webUI than this one. So loading the page again always helps.
 async fn is_newer_there() -> bool {
-    let Ok(page) = fetch("index.html", usize::MAX).await else {
+    let Ok(page) = fetch("index.html").await else {
         return false;
     };
     let page = String::from_utf8_lossy(&page);

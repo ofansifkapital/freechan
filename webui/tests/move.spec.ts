@@ -1,7 +1,7 @@
 import type { FrameLocator, Page } from "@playwright/test";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { back, button, expect, field, folder, inside, links, login, logout, start, test, url } from "./board";
+import { back, button, expect, field, folder, inside, kept, links, login, logout, start, test, url } from "./board";
 
 // All move the same board.
 test.describe.configure({ mode: "default" });
@@ -60,6 +60,12 @@ test("a board moves to new contracts with all its posts", async ({ page, app }) 
   await visit(app);
   const posts = await app.locator("article.post").count();
   const thread = `#${page.url().split("#")[1]}`;
+  const pages = kept();
+  await button(app, "Keep").click();
+  await expect(button(app, "Kept")).toBeVisible();
+  // Its only picture belongs to the hidden post, and is not kept.
+  await expect.poll(() => kept().length).toBe(pages.length + 1);
+  const mine = kept().filter((box) => !pages.includes(box));
   const old = await build(app);
   const member = await open(page);
   await login(member);
@@ -76,6 +82,11 @@ test("a board moves to new contracts with all its posts", async ({ page, app }) 
   await expect(app.locator("h1")).toHaveText(novels);
   await expect(app.locator("article.post")).toHaveCount(posts);
   await expect(app.locator("article.post").nth(1)).toContainText("Hidden by the admin: a test");
+  // It is kept in its new box now.
+  await expect(button(app, "Kept")).toBeVisible();
+  await visit(app);
+  await expect.poll(() => mine.filter((box) => !kept().includes(box)).length, { timeout: 40_000 }).toBe(1);
+  await expect(button(app, "Kept")).toBeVisible();
   await expect(banner(app)).toHaveCount(0);
   await app.getByRole("link", { name: "front page" }).click();
   await expect(app.locator("article")).toHaveCount(threads);
@@ -101,7 +112,7 @@ test("a board moves to new contracts with all its posts", async ({ page, app }) 
   await expect(member.locator(`#board:not([data-build="${old}"])`)).toHaveCount(1);
   await expect(button(member, "Log out")).toBeVisible();
   await member.getByRole("link", { name: "front page" }).click();
-  await member.locator("article").nth(12).locator("h2 a").click();
+  await member.locator(`h2 a[href="${links[22]}"]`).click();
   const text = `After the move ${Date.now()}`;
   await member.getByRole("textbox", { name: "Text" }).fill(text);
   await button(member, "Send").click();

@@ -1,7 +1,7 @@
 // Opens the test board of `tools/test-board.sh start $BOARD 90` as a member does: in a real
 // browser, inside Freenet's page wrapper, from the node that did not make the board.
 import { expect, test as base, type FrameLocator, type Page } from "@playwright/test";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 
 export const folder = process.env.BOARD ?? "";
 const address = readFileSync(`${folder}/address`, "utf8").trim();
@@ -53,6 +53,21 @@ export async function start(app: FrameLocator, title: string) {
   await field(app, "Title").fill(title);
   await field(app, "books").check();
   await field(app, "Text").fill("The first post.");
+}
+
+/**
+ * The boxes that this node keeps. Freenet leaves the delegate of a box that a page has let go of, but it has no
+ * note any more. The settings of what keeps the login are shorter.
+ */
+export function kept(): string[] {
+  const data = `${folder}/B/data`;
+  const names = readdirSync(`${data}/delegates`).filter((file) => file.endsWith(".reg"));
+  const noted = names.filter((name) => {
+    const notes = `${data}/secrets/${name.replace(".reg", "")}`;
+    return existsSync(notes) && readdirSync(notes, { recursive: true, withFileTypes: true }).some((f) => f.isFile());
+  });
+  const all = noted.map((name) => readFileSync(`${data}/delegates/${name}`));
+  return all.filter((settings) => settings.length > 100).map((settings) => settings.toString("hex", 37, 69));
 }
 
 /** The app, open on the front page. Errors in the browser fail the test. */

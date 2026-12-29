@@ -156,16 +156,22 @@ async fn load_preview(file: &File) -> Result<String, Failure> {
 }
 
 async fn fetch_checked(file: &File, limit: usize) -> Result<Vec<u8>, Failure> {
-    let bytes = fetch(&path(&file.address, &file.name), limit).await;
-    let bytes = bytes.map_err(|_| Failure::Missing)?;
+    let bytes = fetch_up_to(&path(&file.address, &file.name), limit).await;
+    let bytes = bytes.ok().flatten().ok_or(Failure::Missing)?;
     match *blake3::hash(&bytes).as_bytes() == *file.hash {
         true => Ok(bytes),
         false => Err(Failure::Wrong),
     }
 }
 
-/// Reads something from the node, unless it has more bytes than `limit`.
-pub async fn fetch(path: &str, limit: usize) -> Result<Vec<u8>, String> {
+/// Reads something from the node.
+pub async fn fetch(path: &str) -> Result<Vec<u8>, String> {
+    let bytes = fetch_up_to(path, usize::MAX).await?;
+    bytes.ok_or("it is too large".into())
+}
+
+/// Reads something from the node. `None` if it has more bytes than `limit`.
+pub async fn fetch_up_to(path: &str, limit: usize) -> Result<Option<Vec<u8>>, String> {
     let read = async {
         let answer = JsFuture::from(window().fetch_with_str(path)).await?;
         let answer: web_sys::Response = answer.dyn_into()?;
@@ -178,14 +184,14 @@ pub async fn fetch(path: &str, limit: usize) -> Result<Vec<u8>, String> {
             if let Some(rest) = answer.body() {
                 JsFuture::from(rest.cancel()).await?;
             }
-            return Err("it is too large".into());
+            return Ok(None);
         }
-        JsFuture::from(answer.array_buffer()?).await
+        JsFuture::from(answer.array_buffer()?).await.map(Some)
     };
     let bytes = read
         .await
         .map_err(|e| format!("cannot read {path}: {e:?}"))?;
-    Ok(js_sys::Uint8Array::new(&bytes).to_vec())
+    Ok(bytes.map(|bytes| js_sys::Uint8Array::new(&bytes).to_vec()))
 }
 
 /// An address inside this tab, for an element to show these bytes.

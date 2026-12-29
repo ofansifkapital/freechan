@@ -391,7 +391,7 @@ async fn picked(bytes: Vec<u8>) -> Result<Picked, String> {
 /// A file that Freenet has. One that a board does not show can still be linked to.
 async fn linked(link: &str) -> Result<Picked, String> {
     let (address, name) = read_link(link).ok_or("This is not a link to a file on Freenet.")?;
-    let bytes = fetch(&path(&address, name), usize::MAX).await;
+    let bytes = fetch(&path(&address, name)).await;
     let bytes = bytes.map_err(|_| "Freenet cannot find this file.")?;
     let file = Source::Old(File {
         address,
