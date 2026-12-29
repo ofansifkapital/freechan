@@ -1193,7 +1193,6 @@ checksum = "70e796c081cee67dc755e1a36a0a172b897fab85fc3f6bc48307991f64e4eca9"
 dependencies = [
  "curve25519-dalek",
  "ed25519",
- "rand_core 0.6.4",
  "serde",
  "sha2",
  "subtle",
@@ -1325,6 +1324,7 @@ dependencies = [
  "freechan-tools",
  "freenet-stdlib",
  "futures",
+ "getrandom 0.2.17",
  "gloo-timers",
  "lzma-rs",
  "serde",
@@ -1421,7 +1421,6 @@ dependencies = [
  "freechan-thread-shard",
  "freenet-stdlib",
  "futures",
- "rand_core 0.6.4",
  "serde",
  "serde_bytes",
  "serde_json",
@@ -2646,15 +2645,6 @@ checksum = "d3022b5f1df60f26e1ffddd6c66e8aa15de382ae63b3a0c1bfc0e4d3e3f325cb"
 dependencies = [
  "ppv-lite86",
  "rand_core 0.9.5",
-]
-
-[[package]]
-name = "rand_core"
-version = "0.6.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ec0be4795e2f6a28069bec0b5ff3e2ac9bafc99e6a9a7dc3547996c5c816922c"
-dependencies = [
- "getrandom 0.2.17",
 ]
 
 [[package]]

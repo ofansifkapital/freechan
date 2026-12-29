@@ -2,8 +2,8 @@
 //! that needs it, and reads each again. It never sees a secret key of the board.
 
 use freechan_client::{
-    certificate_text, day, deliver, from_hex, gather, hex, lists_with, name, open, read, Board,
-    Contracts, Gathered, List, Member, Node, Place, ReputationBox, Route, ThreadBox,
+    certificate_text, day, deliver, from_hex, gather, hex, lists_with, name, open, public_text,
+    read, Board, Contracts, Gathered, List, Member, Node, Place, ReputationBox, Route, ThreadBox,
 };
 use freechan_common::{ssh::midnight, v2::*, Approval, ByAdmin, Credential, Id, Issuer};
 use freechan_index::IndexState;
@@ -11,7 +11,7 @@ use freechan_page::Page;
 use freechan_reputation::ReputationState;
 use freechan_thread_shard::ThreadShardState;
 use freechan_tools::{
-    agent::{public_key, public_text, read_public, Agent},
+    agent::{public_key, read_public, Agent},
     by_admin, certify, end, new_key, now, public, words, Signs, UNSIGNED,
 };
 use freenet_stdlib::prelude::{ContractCode, ContractInstanceId, WrappedContract};

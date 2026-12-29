@@ -1,8 +1,7 @@
 //! What the admin reads before saying yes. Posts can hold anything, so nothing from them goes to
 //! the terminal as it is.
 
-use crate::agent::public_text;
-use freechan_client::{day, name, plain, Board, Contracts};
+use freechan_client::{day, name, plain, public_text, Board, Contracts};
 use freechan_common::{v2::*, Id};
 use std::collections::BTreeSet;
 

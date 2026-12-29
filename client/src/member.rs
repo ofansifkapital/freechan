@@ -5,7 +5,7 @@ use crate::{name, Board, Id};
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use ed25519_dalek::{Signer as _, SigningKey};
 use freechan_common::v2::{Ballot, Line, PostV2, SigningBodyV2, POST_NAMESPACE};
-use freechan_common::{on_board, ssh::envelope, Admin, Certificate, Credential, Sig};
+use freechan_common::{on_board, ssh::blob, ssh::envelope, Admin, Certificate, Credential, Sig};
 use futures::FutureExt;
 use ssh_key::private::{Ed25519Keypair, Ed25519PrivateKey, KeypairData, PrivateKey};
 use ssh_key::{public::Ed25519PublicKey, LineEnding};
@@ -146,7 +146,7 @@ pub struct Member {
 
 impl Member {
     pub fn id(&self) -> Id {
-        self.key.verifying_key().to_bytes().into()
+        public(&self.key)
     }
 
     pub fn sign(&self, namespace: &str, body: &[u8]) -> Sig {
@@ -176,10 +176,8 @@ impl Member {
             ));
         };
         let key = read_secret(secret)?;
-        Self::new(
-            &key.to_bytes().into(),
-            Pass::read(&read_certificate(below)?, board)?,
-        )
+        let certificate = read_certificate(below, &public(&key))?;
+        Self::new(&key.to_bytes().into(), Pass::read(&certificate, board)?)
     }
 
     pub(crate) fn new(secret: &Id, pass: Pass) -> Result<Self, String> {
@@ -197,17 +195,37 @@ impl Member {
 
     /// The whole SkeletonKey, with the secret.
     pub fn export(&self) -> String {
-        let pair = KeypairData::from(Ed25519Keypair {
-            public: Ed25519PublicKey(self.id().into_array()),
-            private: Ed25519PrivateKey::from_bytes(self.key.as_bytes()),
-        });
-        let secret =
-            PrivateKey::new(pair, "freechan").and_then(|key| key.to_openssh(LineEnding::LF));
-        let secret = secret.expect("an Ed25519 key can always be written");
         let certificate = &self.credential.certificate;
-        let certificate = certificate_text(certificate, &self.issuer, &self.id());
-        format!("{}{certificate}", *secret)
+        secret_text(&self.key) + &certificate_text(certificate, &self.issuer, &self.id())
     }
+}
+
+/// From the random numbers of the system, or of the browser.
+pub fn new_key() -> SigningKey {
+    let mut secret = [0; 32];
+    getrandom::getrandom(&mut secret).expect("random numbers");
+    SigningKey::from_bytes(&secret)
+}
+
+pub fn public(key: &SigningKey) -> Id {
+    key.verifying_key().to_bytes().into()
+}
+
+/// The upper part of a SkeletonKey: the secret key as `ssh-keygen` writes it.
+pub fn secret_text(key: &SigningKey) -> String {
+    let pair = KeypairData::from(Ed25519Keypair {
+        public: Ed25519PublicKey(public(key).into_array()),
+        private: Ed25519PrivateKey::from_bytes(key.as_bytes()),
+    });
+    let secret = PrivateKey::new(pair, "freechan").and_then(|key| key.to_openssh(LineEnding::LF));
+    let secret = secret.expect("an Ed25519 key can always be written");
+    secret.to_string()
+}
+
+/// A public key as in the files of `ssh-keygen`: `ssh-ed25519 AAAA... comment`.
+pub fn public_text(key: &Id, comment: &str) -> String {
+    let key = B64.encode(blob(&key[..]));
+    format!("ssh-ed25519 {key} {comment}\n")
 }
 
 /// Mail may break long lines, and add spaces, empty lines, and `>` before each line.
@@ -240,11 +258,12 @@ pub fn certificate_text(certificate: &Certificate, issuer: &Id, member: &Id) -> 
     format!("-----BEGIN {TITLE}\n{CERTIFICATE} {bytes} {name}\n-----END {TITLE}\n")
 }
 
-/// Finds the bytes of a certificate in a text.
-fn read_certificate(text: &str) -> Result<Vec<u8>, String> {
-    let (_, after) = text.split_once(CERTIFICATE).ok_or(format!(
-        "The certificate is missing. It belongs below the key, and starts with {CERTIFICATE}."
-    ))?;
+/// Finds the bytes of a certificate for this member in a text.
+fn read_certificate(text: &str, member: &Id) -> Result<Vec<u8>, String> {
+    let (_, after) = text.split_once(CERTIFICATE).ok_or_else(|| {
+        let line = public_text(member, &name(member));
+        format!("The certificate is missing. It starts with {CERTIFICATE}. To get one, send this line to the person who invited you: {line}")
+    })?;
     // A comment can follow.
     let certificate: String = unfold(after).chars().take(LENGTH).collect();
     B64.decode(certificate).map_err(|_| DAMAGED.into())

@@ -1,6 +1,6 @@
 //! Tests of names, and of reading a SkeletonKey.
 
-use freechan_client::{name, Board, Id, Member};
+use freechan_client::{name, public_text, Board, Id, Member};
 use freechan_common::Issuer;
 use freechan_tools::{agent::public_key, approve, public, testing::*};
 use std::collections::BTreeSet;
@@ -100,7 +100,12 @@ fn a_wrong_key_is_refused_with_a_reason() {
     assert!(error(&text[..200]).contains("not a complete"));
     assert!(error(OPENSSH).contains("for another board"));
     let (key, certificate) = text.split_at(text.find(FRAME).unwrap());
-    assert!(error(key).contains("certificate is missing"));
+    // It says what to send to get one.
+    let id = member(9).id();
+    let line = public_text(&id, &name(&id));
+    let missing = error(key);
+    assert!(missing.contains("certificate is missing") && missing.contains(line.trim_end()));
+    assert!(error(&format!("{key}{line}")).contains("certificate is missing"));
     // OpenSSH does not read a certificate above the key either.
     assert!(error(&format!("{certificate}{key}")).contains("certificate is missing"));
     assert!(error(&text[..key.len() + 200]).contains("damaged"));

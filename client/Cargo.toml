@@ -19,6 +19,8 @@ base64 = "0.22"
 # Not 0.7, which wants a second copy of ed25519-dalek.
 ssh-key = { version = "0.6.7", default-features = false, features = ["alloc"] }
 blake3.workspace = true
+# The version that ed25519-dalek uses.
+getrandom = { version = "0.2", features = ["js"] }
 lzma-rs = { version = "0.3", default-features = false }
 tar = { version = "0.4", default-features = false }
 time = { version = "0.3", default-features = false }

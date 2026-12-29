@@ -79,11 +79,6 @@ pub fn public_key(text: &str) -> Result<Id, String> {
     )
 }
 
-pub fn public_text(key: &Id, comment: &str) -> String {
-    let key = B64.encode(ssh::blob(&key[..]));
-    format!("ssh-ed25519 {key} {comment}\n")
-}
-
 pub fn read_public(file: &Path) -> Result<Id, String> {
     let text = fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
     public_key(&text).map_err(|e| format!("{}: {e}", file.display()))
