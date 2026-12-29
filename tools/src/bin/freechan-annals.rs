@@ -1,8 +1,7 @@
-//! Keeps a whole board on one Freenet node, for as long as this runs.
+//! Keeps what the lists of a board show on one Freenet node, for as long as this runs.
 //!
-//! A node keeps, and keeps up to date, only what somebody follows through it. This follows every
-//! box of the board: the reputation box, the lists, and from them each thread and attached
-//! file. It needs no keys, and changes nothing on the board. It prints the address of each box that
+//! A node keeps, and keeps up to date, only what somebody follows through it. This follows the
+//! reputation box, the lists, and from them each thread and attached file. It needs no keys, and changes nothing on the board. It prints the address of each box that
 //! it finds, so that another node can be compared with this one.
 
 use freechan_client::{

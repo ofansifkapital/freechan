@@ -261,3 +261,24 @@ fn a_ballot_through_a_banned_issuer_does_not_replace_a_good_one() {
     let (whole, _) = carry(&settings, &Default::default(), older, &bans);
     assert_eq!(whole.ballots.len(), 1);
 }
+
+#[test]
+fn a_ban_that_missed_a_thread_reaches_it_on_a_board_that_never_moved() {
+    let board = board();
+    assert!(board.earlier.is_empty());
+    let place = ThreadBox(first().post_id());
+    let (good, bad) = (answer(3, "good"), answer(4, "bad"));
+    let missed = thread(&[&good, &bad]);
+    let bans = Moderation::from_ban(ban(&admin(), member(4).id(), 5, "a test"));
+    let mut page = Gathered::new(&board, place);
+    let address = page.addresses().next().unwrap();
+    page.answer(&address, Some(missed.clone()));
+    assert_eq!(page.whole(&board, &NONE), Some((missed.clone(), None)));
+
+    let (whole, missing) = page.whole(&board, &bans).unwrap();
+    assert_eq!(whole.replies.into_values().collect::<Vec<_>>(), [good]);
+    let missing = missing.expect("the thread lacks the ban");
+    let after = TestBox(place.settings(&board)).merge(&missed, &missing);
+    page.answer(&address, Some(after.clone()));
+    assert_eq!(page.whole(&board, &bans), Some((after, None)));
+}

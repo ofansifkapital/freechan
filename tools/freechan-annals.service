@@ -3,7 +3,7 @@
 #   /etc/freechan/board.json, and this file to /etc/systemd/system/. Then:
 #   systemctl enable --now freechan-annals
 [Unit]
-Description=Keeps a whole freechan board on this Freenet node
+Description=Keeps the listed threads of a freechan board on this Freenet node
 After=freenet.service
 
 [Service]

@@ -78,6 +78,7 @@ fn thread(
     now: i64,
     admin: &Agent,
     members: &[Member],
+    banned: &Member,
     files: &[File],
     board: &Board,
 ) -> Made {
@@ -138,6 +139,12 @@ fn thread(
         let hidden = DeltaPayload::Tombstone(hide(admin, replies[0], 0, "a test"));
         posts.push(hidden.clone());
         notes.push(hidden);
+    }
+    if t == 5 {
+        // The ban did not reach this thread.
+        (body.author, body.issuer) = (banned.id(), banned.issuer);
+        body.content = "From a banned member.".into();
+        posts.push(DeltaPayload::Post(banned.write(body.clone())));
     }
     if t == 7 {
         for (i, by) in members.iter().enumerate() {
@@ -239,6 +246,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
     };
     let members: Vec<Member> = (0..10).map(|_| admit()).collect();
+    let banned = admit();
 
     let node = std::fs::read_to_string(folder.join("node"))?;
     let mut node = Node::connect(&format!("http://{node}")).await?;
@@ -252,10 +260,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut lists = vec![(
         List::Front,
-        vec![DeltaPayload::Tags(tag_list(&admin, now, &TAGS))],
+        vec![
+            DeltaPayload::Tags(tag_list(&admin, now, &TAGS)),
+            DeltaPayload::Ban(ban(&admin, banned.id(), now, "a test")),
+        ],
     )];
     lists.extend(TAGS.map(|tag| (List::Tag(tag.into()), vec![])));
-    let make = |t| thread(t, now, &admin, &members, &files, &board);
+    let make = |t| thread(t, now, &admin, &members, &banned, &files, &board);
     let workers = std::thread::available_parallelism()?.get();
     let made: Vec<_> = std::thread::scope(|scope| {
         let part = |w| scope.spawn(move || (w..threads).step_by(workers).map(make).collect());

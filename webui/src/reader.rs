@@ -306,7 +306,7 @@ impl Pages<'_> {
                 let before = (self.knows_bans(), self.bans.clone());
                 self.show_list(&list);
                 let changed = before != (self.knows_bans(), self.bans.clone());
-                if changed && !self.board.earlier.is_empty() {
+                if changed {
                     // Now that the bans are known.
                     let lists: Vec<List> = self.lists.keys().cloned().collect();
                     lists

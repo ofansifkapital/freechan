@@ -57,7 +57,8 @@ too.
 
 - A ban is not complete. Members' webUIs bring it to every box that they write to. But in a thread that
   starts after the ban, a banned member can still post until the ban arrives there, with a program that
-  does not bring it.
+  does not bring it. A ban can also miss an old thread that is on no list. The webUI hides the banned
+  member's replies there and brings the ban, but other programs may still show them until then.
 - The website design allows posting. It has to become read-only, in plain HTML that works
   without JavaScript.
 - The webUI cannot make a key yet. A member who does not want the admin to see the secret part makes it

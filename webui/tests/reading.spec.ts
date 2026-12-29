@@ -1,5 +1,5 @@
 import type { WebSocket } from "@playwright/test";
-import { expect, inside, motto, test, url } from "./board";
+import { expect, inside, links, motto, test, url } from "./board";
 
 const novels = "Reading thread: long novels";
 const maps = "Maps drawn by hand";
@@ -173,6 +173,12 @@ test("text from posts never runs", async ({ page, app }) => {
   await expect(app.locator("h2 b")).toHaveCount(0);
   await expect(app.locator("h2").nth(5)).toHaveText('<b>Not bold</b> & "quoted"');
   await expect(page).toHaveTitle("freechan");
+});
+
+test("a banned member's reply is hidden in a thread that the ban did not reach", async ({ app }) => {
+  await app.locator(`h2 a[href="${links[5]}"]`).click();
+  await expect(app.locator("main article.post")).toHaveCount(11);
+  await expect(app.getByText("From a banned member.")).toHaveCount(0);
 });
 
 test("a web address opens in a new tab that cannot reach back", async ({ app }) => {

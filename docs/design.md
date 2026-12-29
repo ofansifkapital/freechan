@@ -275,8 +275,9 @@ thread that nobody reads can vanish when its members switch off their computers,
 merely switched on does not help: of 14 nodes on a private network with few connections, seven had
 none of ten new threads (tested).
 
-`tools/src/bin/freechan-annals.rs` runs beside an always-on node and follows every box of the board:
-the reputation box, the lists, and from them each thread and attached file. In the same test, its node had all
+`tools/src/bin/freechan-annals.rs` runs beside an always-on node and follows the reputation box, the
+lists, and from them each thread and attached file. It starts from nothing each day, so it lets go of a thread
+that has fallen off the lists. In the same test, its node had all
 ten, with their replies and files. It needs no keys and only the settings of the board, so it is no
 central server: anyone can run one, and the board goes on without it.
 `tools/freechan-annals.service` starts it on Linux.
@@ -302,8 +303,9 @@ has a reply there.
 
 There are no profile pages. A member who wants to show their threads can start one that lists them,
 with a tag for such threads: each reply can link up to 10 posts, and those then say "referenced by".
-So `freechan-admin ban` can miss a thread that fell off the lists before any ban. The webUI hides the
-replies of the banned member there all the same, and brings the ban to that thread.
+So `freechan-admin ban` can miss a thread: it knows only those that are on the lists, or were during an
+earlier ban. When somebody opens such a thread, the webUI leaves out the replies of the banned member all
+the same, and brings the ban there (tested).
 
 ## Sending a post
 
@@ -348,7 +350,8 @@ River. `client/src/moved.rs` does it for every client:
 - A new field in a box needs `#[serde(default)]`, or the new contract cannot read the old boxes.
 - The bans of the front page go along. Nothing is sent before the new front page is there and has them, or the posts of somebody who was
   banned after the move would come back.
-- A thread that nobody opens stays in its old box. `freechan-annals` follows the old boxes too, so it is not lost.
+- A thread that nobody opens stays in its old box. `freechan-annals` follows the old boxes too, of the
+  threads that are still on the lists.
 - A program that needs one box, such as when a post is sent, looks at the older ones only when the new one
   is not there. Before a ban, `freechan-admin` reads them all, to show what the ban deletes.
 - A board from before voting has no older reputation box, so that one starts empty. `board.json` does not name one for

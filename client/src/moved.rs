@@ -200,25 +200,21 @@ fn addresses(board: &Board, place: &impl Place) -> Vec<ContractInstanceId> {
 }
 
 /// Puts the contents of older boxes together with those of the new one, by the rules of the new
-/// one. Returns the whole, and what the new box lacks of it. `bans` are those of the front page: no
-/// older box has heard of a ban since the move.
+/// one. Returns the whole, and what the new box lacks of it. `bans` are those of the front page: an
+/// older box has not heard of a ban since the move, and a ban can miss a new one too.
 pub fn carry<'a, C: Contents + 'a>(
     settings: &C::Settings,
     new: &C,
     older: impl IntoIterator<Item = &'a C>,
     bans: &Moderation,
 ) -> (C, Option<C>) {
-    let mut older = older.into_iter().peekable();
-    if older.peek().is_none() {
-        return (new.clone(), None);
-    }
     let mut old = C::default();
     // First, or a record that they remove could replace a good one.
     for ban in bans.bans.values() {
         let ban = DeltaPayload::Ban(ban.clone());
         old.add(C::from_change(ban).expect("every box takes bans"));
     }
-    older.for_each(|one| old.add(one.clone()));
+    older.into_iter().for_each(|one| old.add(one.clone()));
     loop {
         let mut all = new.clone();
         all.add(old.clone());
