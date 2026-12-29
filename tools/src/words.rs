@@ -157,11 +157,10 @@ pub fn moved(board: &Board) -> String {
     let new = &board.contracts;
     format!(
         "MOVE THE BOARD TO NEW CONTRACTS. Members carry the posts when they open a page.\n  \
-         lists:      {}\n  threads:    {}\n  profiles:   {}\n  reputation: {}\n  Do this only for contracts that were \
+         lists:      {}\n  threads:    {}\n  reputation: {}\n  Do this only for contracts that were \
          tested with the posts of the old ones.\n",
         same(&old.index, &new.index),
         same(&old.thread, &new.thread),
-        same(&old.profile, &new.profile),
         same(&votes(old), &votes(new)),
     )
 }

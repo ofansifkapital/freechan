@@ -38,7 +38,6 @@ pub fn board() -> Board {
         contracts: Contracts {
             index: code.clone(),
             thread: code.clone(),
-            profile: code.clone(),
             reputation: Some(code),
         },
         earlier: vec![],

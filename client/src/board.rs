@@ -5,7 +5,6 @@ use freechan_common::{v2::pack, Issuer};
 use freechan_index::{IndexParams, Page};
 use freechan_reputation::ReputationParams;
 use freechan_thread_shard::ThreadShardParams;
-use freechan_user_shard::UserShardParams;
 use freenet_stdlib::prelude::{ContractKey, Parameters};
 use serde::{Deserialize, Serialize};
 
@@ -34,7 +33,6 @@ pub struct Contracts {
     /// Of the front page and the tag pages.
     pub index: String,
     pub thread: String,
-    pub profile: String,
     /// `None` before boards had this box.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reputation: Option<String>,
@@ -71,14 +69,6 @@ impl Board {
         }
     }
 
-    pub fn profile_params(&self, member: Id) -> UserShardParams {
-        UserShardParams {
-            admin_pubkey: self.admin,
-            board_tag: self.tag.clone(),
-            member,
-        }
-    }
-
     pub fn reputation_params(&self) -> ReputationParams {
         ReputationParams {
             admin_pubkey: self.admin,
@@ -88,10 +78,6 @@ impl Board {
 
     pub fn list(&self, list: &List) -> ContractKey {
         address(&self.contracts.index, &self.index_params(list.page()))
-    }
-
-    pub fn profile(&self, member: Id) -> ContractKey {
-        address(&self.contracts.profile, &self.profile_params(member))
     }
 
     pub fn thread(&self, id: Id) -> ContractKey {

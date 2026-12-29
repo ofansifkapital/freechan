@@ -9,7 +9,6 @@ use freechan_index::IndexState;
 use freechan_reputation::ReputationState;
 use freechan_thread_shard::ThreadShardState;
 use freechan_tools::testing::board;
-use freechan_user_shard::UserShardState;
 use freenet_stdlib::client_api::*;
 use freenet_stdlib::prelude::*;
 use futures::{SinkExt, StreamExt};
@@ -35,10 +34,8 @@ fn update(program: &[u8], settings: &[u8], state: &[u8], new: &[u8]) -> Result<V
         updated::<IndexState>(settings, state, it)
     } else if program.starts_with(b"thread") {
         updated::<ThreadShardState>(settings, state, it)
-    } else if program.starts_with(b"reputation") {
-        updated::<ReputationState>(settings, state, it)
     } else {
-        updated::<UserShardState>(settings, state, it)
+        updated::<ReputationState>(settings, state, it)
     }
 }
 
@@ -48,10 +45,8 @@ fn check(program: &[u8], settings: &[u8], new: &[u8]) -> Result<(), String> {
         is_valid::<IndexState>(settings, new)
     } else if program.starts_with(b"thread") {
         is_valid::<ThreadShardState>(settings, new)
-    } else if program.starts_with(b"reputation") {
-        is_valid::<ReputationState>(settings, new)
     } else {
-        is_valid::<UserShardState>(settings, new)
+        is_valid::<ReputationState>(settings, new)
     }
 }
 
@@ -152,7 +147,6 @@ pub fn contracts(version: &str) -> Contracts {
     Contracts {
         index: hash("index"),
         thread: hash("thread"),
-        profile: hash("profile"),
         reputation: Some(hash("reputation")),
     }
 }

@@ -1323,7 +1323,6 @@ dependencies = [
  "freechan-reputation",
  "freechan-thread-shard",
  "freechan-tools",
- "freechan-user-shard",
  "freenet-stdlib",
  "futures",
  "gloo-timers",
@@ -1424,7 +1423,6 @@ dependencies = [
  "freechan-page",
  "freechan-reputation",
  "freechan-thread-shard",
- "freechan-user-shard",
  "freenet-stdlib",
  "futures",
  "rand_core 0.6.4",
@@ -1432,17 +1430,6 @@ dependencies = [
  "serde_bytes",
  "serde_json",
  "tokio",
-]
-
-[[package]]
-name = "freechan-user-shard"
-version = "0.1.0"
-dependencies = [
- "freechan-client",
- "freechan-common",
- "freechan-tools",
- "freenet-stdlib",
- "serde",
 ]
 
 [[package]]

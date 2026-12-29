@@ -27,7 +27,6 @@ use freechan_index::{IndexContract, Page};
 use freechan_reputation::ReputationContract;
 use freechan_thread_shard::{ThreadShard, ThreadShardState, MAX_POSTS};
 use freechan_tools::{agent::Agent, *};
-use freechan_user_shard::UserShardContract;
 use std::{collections::BTreeMap, path::Path};
 
 const FILES: [(&str, &[u8]); 7] = [
@@ -223,7 +222,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let now = now();
     let code = |name: &str| std::fs::read(folder.join("contracts").join(name));
     let (index_code, thread_code) = (code("index.wasm")?, code("thread.wasm")?);
-    let profile_code = code("profile.wasm")?;
     let settings = folder.join("board.json");
     let board = Board::from_json(&std::fs::read_to_string(&settings)?)?;
     let (admin, issuer) = (
@@ -273,7 +271,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let links: String = (0..threads).map(link).collect();
     std::fs::write(folder.join("links"), links)?;
-    let mut profile = vec![];
     for thread in made {
         let first = &thread.first.head;
         for (list, notes) in &mut lists {
@@ -282,9 +279,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 _ => notes.extend(thread.notes.clone()),
             }
         }
-        profile.extend(thread.notes.into_iter().filter(
-            |change| matches!(change, DeltaPayload::Note(n) if n.head.author == members[0].id()),
-        ));
         node.put(contract(&thread_code, thread.params), thread.state)
             .await?;
     }
@@ -311,10 +305,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let state = apply::<ReputationContract>(&params, likes.collect())?;
     let reputation_code = code("reputation.wasm")?;
     node.put(contract(&reputation_code, pack(&params)), state)
-        .await?;
-    let params = board.profile_params(members[0].id());
-    let state = apply::<UserShardContract>(&params, profile)?;
-    node.put(contract(&profile_code, pack(&params)), state)
         .await?;
     std::fs::write(folder.join("member.key"), members[0].export())?;
     std::fs::write(folder.join("second.key"), members[1].export())?;

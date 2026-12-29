@@ -3,7 +3,7 @@
 
 use freechan_client::{
     certificate_text, day, deliver, from_hex, gather, hex, lists_with, name, open, read, Board,
-    Contracts, Gathered, List, Member, Node, Place, ProfileBox, ReputationBox, Route, ThreadBox,
+    Contracts, Gathered, List, Member, Node, Place, ReputationBox, Route, ThreadBox,
 };
 use freechan_common::{ssh::midnight, v2::*, Approval, ByAdmin, Credential, Id, Issuer};
 use freechan_index::IndexState;
@@ -14,7 +14,6 @@ use freechan_tools::{
     agent::{public_key, public_text, read_public, Agent},
     by_admin, certify, end, new_key, now, public, words, Signs, UNSIGNED,
 };
-use freechan_user_shard::UserShardState;
 use freenet_stdlib::prelude::{ContractCode, ContractInstanceId, WrappedContract};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -43,7 +42,7 @@ The agent that has the admin key listens at <folder>/admin.agent, and so for iss
 
 const KEYS: [&str; 3] = ["admin", "issuer", "page"];
 /// The built contracts of the boxes that a move changes.
-const PROGRAMS: [&str; 4] = ["index", "thread", "profile", "reputation"];
+const PROGRAMS: [&str; 3] = ["index", "thread", "reputation"];
 
 /// What was signed, and may have to be sent again.
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -412,22 +411,11 @@ impl Folder {
         Ok((held, note.ok_or("Freenet cannot find this post")?))
     }
 
-    /// Every list, and every thread that they, the profile of this member or an earlier ban name.
-    async fn everything(&self, node: &mut Node, member: Option<Id>) -> Result<Everything, String> {
+    /// Every list, and every thread that they or an earlier ban name.
+    async fn everything(&self, node: &mut Node) -> Result<Everything, String> {
         let lists = self.lists(node).await?;
         let bans = lists[0].1.moderation.clone();
-        let profile: Option<UserShardState> = match member {
-            Some(member) => {
-                let mut found = self.whole(node, [ProfileBox(member)], &bans).await?;
-                found.pop().and_then(|(held, _)| held)
-            }
-            None => None,
-        };
-        if member.is_some() && profile.is_none() {
-            println!("not found: the profile of this member");
-        }
         let notes = lists.iter().flat_map(|(_, held)| held.notes.values());
-        let notes = notes.chain(profile.iter().flat_map(|p| p.notes.values()));
         let mut ids: BTreeSet<Id> = notes.map(Note::thread_id).collect();
         // A ban removes notes, and with them the only trace of a thread that it did not reach.
         let file = self.path.join("threads");
@@ -514,17 +502,6 @@ impl Folder {
     ) -> Result<(), String> {
         let name = link(list).to_string();
         self.change(node, &name, list, change, done).await
-    }
-
-    async fn change_profile(
-        &self,
-        node: &mut Node,
-        member: Id,
-        change: &DeltaPayload,
-        done: impl Fn(&UserShardState) -> bool,
-    ) -> Result<(), String> {
-        let place = ProfileBox(member);
-        self.change(node, "the profile", &place, change, done).await
     }
 
     async fn change_thread(
@@ -616,16 +593,8 @@ impl Folder {
                     let done = |held: &IndexState| held.moderation.is_hidden(&id);
                     note(self.change_list(node, &list, &change, done).await);
                 }
-                let done = |held: &UserShardState| held.moderation.is_hidden(&id);
-                note(
-                    self.change_profile(node, post.head.author, &change, done)
-                        .await,
-                );
             }
             Signed::Ban(record) => {
-                // The members of a banned issuer can be too many to look at each profile. Clients
-                // bring the ban there.
-                let member = Some(record.key).filter(|key| !self.is_issuer(key));
                 if !self.board.earlier.is_empty() {
                     // The rest can take long, and pages take the ban from here.
                     let front = self
@@ -644,7 +613,7 @@ impl Folder {
                         note(self.change_list(node, &List::Front, &change, done).await);
                     }
                 }
-                let all = self.everything(node, member).await?;
+                let all = self.everything(node).await?;
                 // An older ban may keep fewer members, and what it deletes does not come back.
                 let newest = self.banned(&all, &record.key)?;
                 let newest = newest.filter(|ban| replaces(ban, &record, |b| b.timestamp));
@@ -667,10 +636,6 @@ impl Folder {
                 for (list, _) in &all.lists {
                     let done = |held: &IndexState| arrived(&held.moderation, &record);
                     note(self.change_list(node, list, &change, done).await);
-                }
-                let done = |held: &UserShardState| arrived(&held.moderation, &record);
-                if let Some(member) = member {
-                    note(self.change_profile(node, member, &change, done).await);
                 }
                 if ReputationBox.exists(&self.board) {
                     let done = |held: &ReputationState| arrived(&held.moderation, &record);
@@ -737,7 +702,6 @@ fn contracts_in(folder: &Path) -> Result<Contracts, String> {
     Ok(Contracts {
         index: hash("index")?,
         thread: hash("thread")?,
-        profile: hash("profile")?,
         reputation: Some(hash("reputation")?),
     })
 }
@@ -942,7 +906,7 @@ async fn run() -> Result<(), String> {
                     Use ban-issuer, which keeps the honest members"
                     .into());
             }
-            let all = folder.everything(&mut node, Some(member)).await?;
+            let all = folder.everything(&mut node).await?;
             let record = unsigned(member, BTreeSet::new(), reason);
             let (lost, unlisted) = folder.lost(&all, &record);
             ask(&words::ban(&post, reason, &lost, &unlisted))?;
@@ -965,9 +929,7 @@ async fn run() -> Result<(), String> {
                 ),
                 false => None,
             };
-            let all = folder
-                .everything(&mut folder.connect().await?, None)
-                .await?;
+            let all = folder.everything(&mut folder.connect().await?).await?;
             let record = unsigned(key, keep, reason);
             let (lost, unlisted) = folder.lost(&all, &record);
             ask(&words::ban_issuer(

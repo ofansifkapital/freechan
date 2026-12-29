@@ -9,7 +9,6 @@ use freechan_common::v2::{pack, Contents, DeltaPayload, Moderation};
 use freechan_index::IndexState;
 use freechan_reputation::ReputationState;
 use freechan_thread_shard::ThreadShardState;
-use freechan_user_shard::UserShardState;
 use freenet_stdlib::prelude::{CodeHash, ContractCode, ContractInstanceId, ContractKey};
 use serde::Serialize;
 use std::collections::BTreeSet;
@@ -71,23 +70,6 @@ impl Place for ThreadBox {
 
     fn has_begun(&self, held: &ThreadShardState) -> bool {
         held.op.is_some()
-    }
-}
-
-/// Holds the profile of this member.
-#[derive(Clone, Copy)]
-pub struct ProfileBox(pub Id);
-
-impl Place for ProfileBox {
-    type Held = UserShardState;
-    const PROGRAM: &'static str = "profile";
-
-    fn address(&self, board: &Board) -> ContractKey {
-        board.profile(self.0)
-    }
-
-    fn settings(&self, board: &Board) -> Settings<Self> {
-        board.profile_params(self.0)
     }
 }
 

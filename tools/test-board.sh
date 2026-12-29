@@ -102,7 +102,7 @@ page) publish ;;
 move)
     # A section that says nothing makes another file of the same program.
     rm -rf "${folder}/moved"; mkdir "${folder}/moved"
-    for name in index thread profile reputation; do
+    for name in index thread reputation; do
         cp "${folder}/contracts/${name}.wasm" "${folder}/moved/"
         printf '\000\005\004next' >> "${folder}/moved/${name}.wasm"
     done

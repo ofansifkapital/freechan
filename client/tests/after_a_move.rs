@@ -6,8 +6,7 @@ use freechan_client::*;
 use freechan_common::v2::*;
 use freechan_index::IndexState;
 use freechan_thread_shard::ThreadShardState;
-use freechan_tools::{ban, hide, tag_list, testing::*};
-use freechan_user_shard::UserShardState;
+use freechan_tools::{ban, tag_list, testing::*};
 use node::*;
 
 async fn code1(p: &'static str) -> Result<Vec<u8>, String> {
@@ -39,73 +38,27 @@ async fn old(server: &str) -> (PostV2, PostV2) {
     (op, answer)
 }
 
-async fn profile(n: &mut Node) -> Option<UserShardState> {
-    n.read(new_board().profile(member(2).id()).id())
-        .await
-        .unwrap()
-}
-
 #[tokio::test]
-async fn a_login_carries_the_profile() {
+async fn a_login_finds_the_last_name_on_the_front_page() {
     let (server, _s) = node().await;
     old(&server).await;
     let mut n = Node::connect(&server).await.unwrap();
-    assert_eq!(
-        nickname(&mut n, &new_board(), code2, member(2).id())
-            .await
-            .unwrap(),
-        Some("alice".into())
-    );
-    assert_eq!(profile(&mut n).await.unwrap().notes.len(), 1);
+    let mut name = async |by| nickname(&mut n, &new_board(), code2, member(by).id()).await;
+    assert_eq!(name(2).await, Ok(Some("alice".into())));
+    assert_eq!(name(3).await, Ok(None));
 }
 
 #[tokio::test]
-async fn it_does_so_too_after_the_admin_hid_a_post() {
-    let (server, _s) = node().await;
-    let (op, _) = old(&server).await;
-    let mut n = Node::connect(&server).await.unwrap();
-    // As `change_profile` of freechan-admin does it: `hide` of one other post of this member.
-    let other = reply(&member(2), op.post_id(), "bad", 5);
-    let record = UserShardState::from_change(DeltaPayload::Tombstone(hide(
-        &admin(),
-        other.post_id(),
-        3,
-        "x",
-    )))
-    .unwrap();
-    deliver(
-        &mut n,
-        &new_board(),
-        &code2,
-        &ProfileBox(member(2).id()),
-        &record,
-    )
-    .await
-    .unwrap();
-    let name = nickname(&mut n, &new_board(), code2, member(2).id())
-        .await
-        .unwrap();
-    assert_eq!(name, Some("alice".into()));
-}
-
-#[tokio::test]
-async fn it_does_so_too_when_a_stranger_made_an_empty_profile() {
+async fn it_does_so_too_when_a_stranger_made_an_empty_front_page() {
     let (server, _s) = node().await;
     old(&server).await;
     let mut n = Node::connect(&server).await.unwrap();
-    deliver(
-        &mut n,
-        &new_board(),
-        &code2,
-        &ProfileBox(member(2).id()),
-        &UserShardState::default(),
-    )
-    .await
-    .unwrap();
-    let name = nickname(&mut n, &new_board(), code2, member(2).id())
+    let nothing = IndexState::default();
+    deliver(&mut n, &new_board(), &code2, &List::Front, &nothing)
         .await
         .unwrap();
-    assert_eq!(name, Some("alice".into()));
+    let name = nickname(&mut n, &new_board(), code2, member(2).id()).await;
+    assert_eq!(name, Ok(Some("alice".into())));
 }
 
 #[tokio::test]
