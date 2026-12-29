@@ -297,7 +297,9 @@ pages, the reputation box and the webUI by themselves.
   let go of what it keeps itself.
 - **Others can find out what somebody keeps**, and that can weaken a mask. The button says so. Other nodes may see which boxes a node
   subscribes to. And any other Freenet app that the same person opens can ask the node whether there is a delegate for a
-  thread that the app already knows of, because the node answers differently when there is none (read in the source).
+  thread that the app already knows of, because the node answers differently when there is none. Or it asks for the thread and measures the time: a node
+  that subscribes to a box answers from its own disk. That works against every Freenet app, and only Freenet can
+  repair it, so we do not hide the delegates either (all read in the source).
 - **A node remembers at most 4,096 subscriptions of delegates**, for all apps together (read in the source). That is about four full threads
   with a picture in each post. More than that work too, but only until the node restarts, and then the next visit to the thread
   repairs it. At the limit, a new one takes the place of one of the delegate that has the most, which can belong to another app, or is
