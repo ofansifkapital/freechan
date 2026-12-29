@@ -1,6 +1,6 @@
 # Handoff
 
-Written on commit: 56e2083
+Written on commit: 4e95702
 Date: 29 December 2026
 Branch: claude/keep-threads
 
@@ -10,7 +10,7 @@ is open.
 
 The order from here:
 
-1. **The user looks at what was built while they were away** ("Keeping threads" below), answers the two questions there, and merges the branch.
+1. The user merges `claude/keep-threads`. They have settled everything about it ("Keeping threads" below).
 2. testchan's first real move, to the contracts with voting: `docs/launch.md`, "Moving to new contracts". Only then is `contracts/built/` replaced, with
    `tools/build.sh contracts contracts/built`, and `contracts/built/profile.wasm` goes too. The programs must be built again. **Rehearse this move
    first**, on a private board made with `contracts/built`: the last rehearsal still had the archive and the profiles. Both delegates arrive
@@ -41,21 +41,16 @@ else keeps it is accepted. No page of the board lists old threads. Whoever wants
 - The page keeps a file only if the webUI would show it. No contract can check this: a post can name the address of any box.
 - Nobody reports full threads. The admin sees them in the webUI, and closes them.
 
-Built on the same day, while the user was away. What they do not know yet:
+Built on the same day. What it cannot do, and what the user decided about it:
 
 - **Letting go works only in part.** Freenet 1.0.0 gives a web page no way to end what a delegate keeps (read in its source, and seen in a node). The node
-  stops adding, but holds what it has. Our delegate asks to unsubscribe all the same, so this should work without a change of ours once Freenet allows it:
-  <https://github.com/freenet/freenet-core/issues/5600>. The button says so.
+  stops adding, but holds what it has. Our delegate asks to unsubscribe all the same, so this should work without a change of the delegate once Freenet
+  allows it: <https://github.com/freenet/freenet-core/issues/5600>. The button says so. **Decided: release it as it is.**
+- **Other Freenet apps that a member opens can find out which threads they keep**, by asking the node for our delegates, or by measuring how fast a thread
+  arrives (both read, not tried). **Decided: leave it.** A random secret in the settings would stop only the first way. River, Delta and Ghost Keys have
+  one delegate for the whole app, so asking for that does not give away a room, but the second way works against them too.
 - **About four full threads with pictures fill the list of 4,096 subscriptions** that a node remembers, for all apps together. This comes from one
-  delegate for each box. Keeping goes on beyond that, but after a restart the thread must be opened once.
-
-Two questions for them:
-
-1. **Is that good enough for the release, or do we wait for Freenet?** Recommended: release it. Nothing is lost by it but room on the disk, and the button warns.
-2. **Should other Freenet apps be unable to find out which threads somebody keeps?** Another app that the member opens can ask their node whether there is
-   a delegate of ours for a thread that the app knows of (read, not tried). It cannot read or change anything. A random secret in the settings of each delegate
-   (`more`) would prevent it, without another delegate. But the secret is kept in one note, and whoever loses that loses all that they keep. It
-   must be decided before the release, because it forgets what was kept until then.
+  delegate for each box. Keeping goes on beyond that, but after a restart the thread must be opened once. The user was told.
 
 Known and left alone:
 
@@ -63,15 +58,16 @@ Known and left alone:
 - A file whose box is there but does not have the name in the post counts as "not found yet", and is asked for at each visit (assumed).
 - For a program outside the browser, the owner in the settings is zeros. If a node takes connections from other computers, these can read and
   delete its notes (read). No such program exists yet.
+- With a full disk, nobody can let go of a thread, because that begins with a mark in its note. The button says why, and shows the thread as kept.
+- If a slow tab closes at the wrong moment while another one lets go, up to 8 files can stay kept that no note knows (read).
 - Not tested: the real network, a Raspberry Pi, Firefox and Safari.
 
-How it was tested, on private networks with Freenet 1.0.0: 198 Rust tests, and all 70 browser tests in one run on a new board. With the real delegate, by a program outside the
-browser: a full thread with 1,001 boxes, a restart of the node, and two clients that keep and let go at the same time.
+How it was tested, on private networks with Freenet 1.0.0: 202 Rust tests, and all 70 browser tests in one run on a new board. With the real delegate, by a
+program outside the browser: a full thread with 1,001 boxes, a restart of the node, and two clients that keep and let go at the same time.
 
-A fresh agent reviewed it twice. The first time it found that a full disk, a second tab, or one member with false files could spoil what is kept; the second
-time, that letting go was undone when it was interrupted, and that the delegate could end what another tab had just kept. All of it is repaired, with
-tests that failed before. **Nobody else has read the repairs after the second look** (the commit "finish letting go of a thread"). In the delegate that is one
-line, which the reviewer proposed. Let a fresh agent read the delegate once more before testchan gets it, because it can never change after that.
+One agent reviewed it twice, and found faults in the delegate and around it. All that could lose or bring back a kept thread is repaired. **Then a fresh agent read
+the delegate, tried it on a real node, and found it fit to be released as it is.** It found more in the code around it, and that is repaired too, with
+tests that failed before, except for a click that could get lost (only read). Nobody else has read these last repairs. They do not touch the delegate.
 
 ## Questions for the user
 
@@ -181,9 +177,9 @@ A stress test of the real network gets a board of its own, `stresschan`.
   voting code to see whether tests notice.
 - `~/freechan-keep`: `allkeep.sh <name>` makes a fresh private test board in `~/freechan-keep/<name>` and runs every browser test on it (about 5 minutes, only
   once at a time). `scale/` keeps a thread of any size with the real delegate, also from two tabs at once, on a network that `net.sh 1 start G`,
-  `A` and `K` starts. `results/` has the logs. **The board in `board7` is running**, for the user to try the button: its address is in `board7/address`. Stop it with
-  `tools/test-board.sh stop ~/freechan-keep/board7`. The boards `board` to `board7`, and `driver` with the trial delegate, can go when the
-  user agrees. So can `~/freechan-ban`, whose board is stopped, and `~/freechan-review-keep`.
+  `A` and `K` starts. `results/` has the logs. **The board in `board9` is running**, for the user to try the button: its address is in `board9/address`. Stop it with
+  `tools/test-board.sh stop ~/freechan-keep/board9`. The boards `board` to `board9`, and `driver` with the trial delegate, can go when the
+  user agrees. So can `~/freechan-ban`, whose board is stopped, `~/freechan-review-keep` and `~/freechan-review-delegate-last`.
 - `~/freechan-rehearsal`: the rehearsal. `net.sh` starts three private nodes, `use.cjs` plays the members. Can go after the trial.
 - `~/freechan-node-work`: the source of Freenet 1.0.0, and networks of 5 and 14 nodes. Keep it until after the trial.
 - `~/freechan-survey.md` and `~/freechan-survey-work`: keep them until the launch. The cards (`t_...`) are the notes of an earlier
