@@ -14,13 +14,12 @@ either gives a new box.
 | Box | One for each | Contents |
 | --- | --- | --- |
 | `freechan-thread-shard` | thread | first post, replies, a ballot of each member who voted on them, notes of posts elsewhere that quote them, bans, hidden posts, whether it is closed |
-| `freechan-index` | board, tag, and month of the archive | a note of each post, in the archive of each first post and a few replies; bans, and hidden posts; on the front page also the tags of the board |
-| `freechan-user-shard` | member | notes of their own posts, bans, and hidden posts |
+| `freechan-index` | board, and tag | a note of each post, bans, and hidden posts; on the front page also the tags of the board |
 | `freechan-reputation` | board | a ballot of each member about the other members, and bans |
 | `freechan-page` | board | the webUI, with a version; the highest wins |
 | `client/file-contract.wasm`, not ours | file, and preview | the file |
 
-The front page, the tag pages and the archive share one program. A setting tells them apart.
+The front page and the tag pages share one program. A setting tells them apart.
 
 Any computer on Freenet may hold a copy of a box. The rules run on each of them and refuse
 what is not allowed. A client can lie, so a check that only a client makes protects nobody.
@@ -72,7 +71,7 @@ members may choose the same one. So a client must always show the other name wit
 A **note** is a signed post without its text. The author does not sign the text itself, but a hash
 of it, together with its first 200 bytes and everything else: the chosen name, thread, date, title,
 tags, attachment, and the posts that it quotes. So the signature also proves the note, and nobody
-can make a false one. The front page, tag pages, archive and profiles hold notes. A thread holds the
+can make a false one. The front page and the tag pages hold notes. A thread holds the
 notes of posts elsewhere that quote its own.
 
 A post's ID is the BLAKE3 hash of the bytes its author signed, without the key of the board and the certificate. In a
@@ -112,12 +111,12 @@ post was written before or after a ban or a closing:
 - A ban is permanent, and removes everything that the member did, except the first posts of their
   threads, because the threads hang on them. The front page and the tag pages list such a thread
   only while others have replies in it. A ban names no box, so the same record is valid in all of
-  them. `freechan-admin` delivers it to the lists, to every thread that it knows of, to the profile of
-  the member and to the reputation box; in a thread that starts later, the member can still write.
+  them. `freechan-admin` delivers it to the lists, to every thread that it knows of, and to
+  the reputation box; in a thread that starts later, the member can still write.
 - An issuer can be banned like a member, after its key was stolen. The ban names the members to keep, and
   everyone else whom that issuer admitted is out. The newest such ban counts, so the list can be corrected.
   `freechan-admin` always sends the newest that it knows, because what an older one deletes does not come
-  back. It sends such a ban to no profile.
+  back.
   A client brings the bans of the front page to every box that it writes to, because a new box knows of none.
 - Closing a thread names the replies that stay. Votes go on.
 - A full thread keeps the replies with the oldest dates. With false dates, someone can push
@@ -222,10 +221,6 @@ seemed sensible and nobody has tested another.
 | Votes on a ballot, or members on one in the reputation box | 100 | `MAX_LINES` | decided by the user |
 | Notes on the front page, and on each tag page | the 2,000 newest, and the first posts of their threads | `MAX_NOTES` | up to 4,000 in all, which take 1.3 s to check, and 3.0 s when every author is another (measured on this computer). Freenet stops a contract after 5 s, so a slow computer may refuse such a page |
 | Of these by one member | 200 | `MAX_NOTES_PER_MEMBER` | ten keys can fill the page |
-| Threads in a month of the archive | the 1,000 newest | `THREADS_IN_ARCHIVE` | with their replies, 4,000 notes again |
-| Of these by one member | 100 | `THREADS_IN_ARCHIVE_PER_MEMBER` | ten keys can fill the month |
-| Replies to each thread in the archive | 3 | `REPLIES_IN_ARCHIVE` | one would do, but its author can be banned too |
-| Notes in a profile | 500 threads and 500 replies | `MAX_NOTES` | |
 | Summary of a box | 256 groups of 16 bytes | `MAX_GROUPS`, `GROUP` | a new note on a full page sends only a few KB |
 
 **In the names.** A change renames everyone, so it is only possible before the trial.
@@ -266,7 +261,7 @@ seemed sensible and nobody has tested another.
 | --- | --- | --- | --- |
 | Questions open at the same time | 16 in each of three lines: likely there, perhaps missing, files | `PLACES` | Freenet searches 60 s for a missing box, and that must not hold up the others |
 | Boxes for each connection | 400 | `BOXES_PER_CONNECTION` | Freenet allows 500 |
-| Asking again for lists, threads and profiles that were not there | every 5 minutes | `RETRY` | the node may have had no connection yet |
+| Asking again for lists and threads that were not there | every 5 minutes | `RETRY` | the node may have had no connection yet |
 | Asking again for everything | each hour | `RETRIES_IN_A_ROUND` | a busy node drops news |
 | Starting from nothing | each day | `LIFE` | forgets the files of banned members and of hidden posts |
 | Largest box of a file | 4 MiB and 64 KiB | `MAX_BOX` | more than any allowed file takes |
@@ -280,8 +275,9 @@ thread that nobody reads can vanish when its members switch off their computers,
 merely switched on does not help: of 14 nodes on a private network with few connections, seven had
 none of ten new threads (tested).
 
-`tools/src/bin/freechan-annals.rs` runs beside an always-on node and follows every box of the board:
-the reputation box, the lists, and from them each thread, profile and attached file. In the same test, its node had all
+`tools/src/bin/freechan-annals.rs` runs beside an always-on node and follows the reputation box, the
+lists, and from them each thread and attached file. It starts from nothing each day, so it lets go of a thread
+that has fallen off the lists. In the same test, its node had all
 ten, with their replies and files. It needs no keys and only the settings of the board, so it is no
 central server: anyone can run one, and the board goes on without it.
 `tools/freechan-annals.service` starts it on Linux.
@@ -297,18 +293,19 @@ central server: anyone can run one, and the board goes on without it.
 - Freenet gives all boxes together 5 GB at most, and at most half of the disk. A node for a large
   board needs `--max-hosting-disk`.
 
-## The archive
+## Old threads
 
-The front page and the tag pages hold only the newest notes, so an old thread falls off them,
-though it still exists. The archive keeps it findable: each month, in UTC, has a box with the
-first posts that carry a date in that month. A client knows the months from the
-day when the board began, which is in `board.json`.
+The front page and the tag pages hold only the newest notes, so an old thread falls off them. It
+still exists as long as some node keeps it, and its link still works, but no page leads to it.
 
-A thread of a banned member stays only if somebody else, who is not banned, has replied in it. So
-good threads survive their author, and unanswered spam does not. The box cannot see the thread, so
-it also holds up to three replies of each, by three other members, the oldest first. A thread
-without replies from others could not stay either way: nobody can tell whether a banned member
-wrote it before or after the ban.
+A thread of a banned member stays on these pages only as long as somebody else, who is not banned,
+has a reply there.
+
+There are no profile pages. A member who wants to show their threads can start one that lists them,
+with a tag for such threads: each reply can link up to 10 posts, and those then say "referenced by".
+So `freechan-admin ban` can miss a thread: it knows only those that are on the lists, or were during an
+earlier ban. When somebody opens such a thread, the webUI leaves out the replies of the banned member all
+the same, and brings the ban there (tested).
 
 ## Sending a post
 
@@ -321,11 +318,10 @@ wrote it before or after the ban.
 4. **Read the thread again.** A box does not say that it left a post out, and a refused post
    must not leave notes that lead nowhere. What is in the thread shows why: the member is banned
    or has too many replies, or the thread is closed or full.
-5. Then its note to the front page, to the page of each tag that the admin made, to the month of
-   the archive in which the thread began, to the author's profile, and to each other thread that it
-   quotes. In lists, **send a reply together with the note of its thread, in one delivery**: a
-   small copy of the box that holds both. Sent one after the other, both are lost if the thread is
-   too old to be listed.
+5. Then its note to the front page, to the page of each tag that the admin made, and to each
+   other thread that it quotes. In lists, **send a reply together with the note of its thread,
+   in one delivery**: a small copy of the box that holds both. Sent one after the other, both
+   are lost if the thread is too old to be listed.
 
 A box is changed first, and only made if that fails, because then nobody has it yet. Send one
 change at a time: an error does not say which change it is about.
@@ -354,8 +350,8 @@ River. `client/src/moved.rs` does it for every client:
 - A new field in a box needs `#[serde(default)]`, or the new contract cannot read the old boxes.
 - The bans of the front page go along. Nothing is sent before the new front page is there and has them, or the posts of somebody who was
   banned after the move would come back.
-- A thread that nobody opens stays in its old box. `freechan-annals` follows the old boxes too, so it is not lost.
-  A profile moves when its member logs in.
+- A thread that nobody opens stays in its old box. `freechan-annals` follows the old boxes too, of the
+  threads that are still on the lists.
 - A program that needs one box, such as when a post is sent, looks at the older ones only when the new one
   is not there. Before a ban, `freechan-admin` reads them all, to show what the ban deletes.
 - A board from before voting has no older reputation box, so that one starts empty. `board.json` does not name one for

@@ -107,7 +107,7 @@ impl Contents for ThreadShardState {
         self.moderation.add_ballots(&mut self.ballots, new.ballots);
     }
 
-    fn settle(&mut self, _: &Self::Settings) {
+    fn settle(&mut self) {
         let known = &self.moderation;
         self.replies
             .retain(|_, p| !known.is_banned(&p.body.issuer, &p.body.author));

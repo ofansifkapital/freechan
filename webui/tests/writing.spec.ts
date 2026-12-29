@@ -51,7 +51,7 @@ test("a reply arrives with its quote, name and picture, also on the other node",
   await expect(app.locator("article .reply", { hasText: text })).toBeVisible();
 });
 
-test("a new thread is on the front page, on its tag pages and in the archive", async ({ page, app }) => {
+test("a new thread is on the front page and on its tag pages", async ({ page, app }) => {
   await login(app);
   const title = unique("A new thread");
   await start(app, title);
@@ -70,8 +70,8 @@ test("a new thread is on the front page, on its tag pages and in the archive", a
   await expect(row).toBeVisible();
   await expect(row.locator(".tags")).toHaveText("/ books / craft /");
   const all = app.locator("main > nav").last();
-  for (const list of ["books", "craft", "archive"]) {
-    await (list === "archive" ? app.locator("header") : all).getByRole("link", { name: list }).click();
+  for (const list of ["books", "craft"]) {
+    await all.getByRole("link", { name: list }).click();
     await expect(app.locator("h1")).toContainText(list);
     await expect(row).toBeVisible();
   }
@@ -133,7 +133,7 @@ test("sending again after a failure does not make a second post", async ({ page,
   await login(app);
   const title = unique("Sent twice");
   await start(app, title);
-  // The thread arrives, but then the page of the archive cannot be made.
+  // The thread arrives, but then the page of the tag cannot be made.
   await field(app, "empty").check();
   await button(app, "Send").click();
   await expect(alert(app)).toContainText("Your post is in the thread, but not on every page yet.");

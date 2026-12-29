@@ -3,7 +3,6 @@ members = [
     "common",
     "contracts/freechan-thread-shard",
     "contracts/freechan-index",
-    "contracts/freechan-user-shard",
     "contracts/freechan-reputation",
     "contracts/freechan-page",
     "delegate",

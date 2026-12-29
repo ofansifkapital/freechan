@@ -2,13 +2,11 @@
 //! changes nothing, so after a failure a client can simply start over.
 
 use crate::{
-    bans, deliver, moved::read_whole, open, pack_file, quoted, thread::over, Board, Id, List,
-    Month, Node, Pass, ProfileBox, ThreadBox,
+    deliver, open, pack_file, quoted, thread::over, Board, Id, List, Node, Pass, ThreadBox,
 };
 use freechan_common::v2::*;
 use freechan_index::IndexState;
 use freechan_thread_shard::{ThreadShardState, MAX_REPLIES_PER_AUTHOR};
-use freechan_user_shard::UserShardState;
 
 /// What a member writes.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -177,13 +175,6 @@ impl<C: AsyncFn(&'static str) -> Result<Vec<u8>, String>> Sender<'_, C> {
             deliver(self.node, board, &self.code, &list, &both).await?;
         }
 
-        let author = note.head.author;
-        let profile = UserShardState {
-            notes: [(note.post_id(), note.clone())].into(),
-            moderation: self.bans.clone(),
-        };
-        deliver(self.node, board, &self.code, &ProfileBox(author), &profile).await?;
-
         let mut others: Vec<Id> = note.head.post_refs.iter().map(|r| r.thread_id).collect();
         others.sort();
         others.dedup();
@@ -214,8 +205,6 @@ pub fn lists_with(first: &Note, tags: &[String]) -> Vec<List> {
     let mut lists = vec![List::Front];
     let known = first.head.tags.iter().filter(|tag| tags.contains(tag));
     lists.extend(known.cloned().map(List::Tag));
-    // Replies too: they can keep the thread there when its author is banned.
-    lists.extend(Month::of(first.head.timestamp).map(List::Archive));
     lists
 }
 
@@ -243,20 +232,17 @@ pub fn left_out(thread: &ThreadShardState, post: &PostV2) -> Option<String> {
     })
 }
 
-/// The name that a member chose for their last post. `code` is as in `send`.
+/// The name that a member chose for their last post, if the front page still has it. `code` is as
+/// in `send`.
 pub async fn nickname(
     node: &mut Node,
     board: &Board,
     code: impl AsyncFn(&'static str) -> Result<Vec<u8>, String>,
     member: Id,
 ) -> Result<Option<String>, String> {
-    // Not only the newest box: a hidden post, a reply or a stranger may have made it before this.
-    let bans = match board.earlier.is_empty() {
-        true => Moderation::default(),
-        false => bans(node, board).await?,
-    };
-    let profile = read_whole(node, board, &code, &ProfileBox(member), &bans).await?;
-    let notes = profile.iter().flat_map(|p| p.notes.values());
-    let last = notes.max_by_key(|n| n.head.timestamp);
+    let front = open(node, board, &code, &List::Front).await?;
+    let notes = front.iter().flat_map(|front| front.notes.values());
+    let own = notes.filter(|n| n.head.author == member);
+    let last = own.max_by_key(|n| n.head.timestamp);
     Ok(last.and_then(|n| n.head.nickname.clone()))
 }

@@ -63,7 +63,7 @@ pub fn tags(found: Option<&TagList>, known: bool, new: &BTreeSet<String>) -> Str
     }
     words += &line("all:", new.iter().collect());
     if removes {
-        words += "  Its threads stay on the front page and in the archive, but no longer show this tag.\n  \
+        words += "  Its threads stay on the front page, but no longer show this tag.\n  \
             Its page gets no new posts. If you add the tag again later, those posts are missing there.\n";
     }
     if !known {
@@ -157,11 +157,10 @@ pub fn moved(board: &Board) -> String {
     let new = &board.contracts;
     format!(
         "MOVE THE BOARD TO NEW CONTRACTS. Members carry the posts when they open a page.\n  \
-         lists:      {}\n  threads:    {}\n  profiles:   {}\n  reputation: {}\n  Do this only for contracts that were \
+         lists:      {}\n  threads:    {}\n  reputation: {}\n  Do this only for contracts that were \
          tested with the posts of the old ones.\n",
         same(&old.index, &new.index),
         same(&old.thread, &new.thread),
-        same(&old.profile, &new.profile),
         same(&votes(old), &votes(new)),
     )
 }

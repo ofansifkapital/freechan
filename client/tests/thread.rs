@@ -149,8 +149,6 @@ fn links_lead_back_to_the_same_place() {
         list(List::Front, 12),
         list(List::Tag("two-words".into()), 1),
         list(List::Tag("page".into()), 3),
-        list(List::Archive(Month::read("2026-12").unwrap()), 1),
-        list(List::Archive(Month::read("2026-12").unwrap()), 2),
         Route::New,
         Route::Thread {
             thread: id(0xab),
@@ -179,7 +177,7 @@ fn a_broken_link_leads_nowhere() {
         &format!("#/p/ş{}", &id[2..]),
         "#/t/Two words",
         "#/t/",
-        "#/archive/2026-13",
+        "#/archive/2026-12",
         "#/new/page/2",
         &format!("#/p/{id}/page/2"),
     ] {

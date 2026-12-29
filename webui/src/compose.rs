@@ -135,7 +135,7 @@ impl Session {
         self.member.set(Some(member));
         spawn_forever(async move {
             // The node throws them away when a newer webUI arrives, and this page may need them then.
-            let boxes = [List::PROGRAM, ThreadBox::PROGRAM, ProfileBox::PROGRAM];
+            let boxes = [List::PROGRAM, ThreadBox::PROGRAM];
             for program in boxes.into_iter().chain([ReputationBox::PROGRAM]) {
                 let _ = code(program).await;
             }

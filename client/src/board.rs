@@ -5,7 +5,6 @@ use freechan_common::{v2::pack, Issuer};
 use freechan_index::{IndexParams, Page};
 use freechan_reputation::ReputationParams;
 use freechan_thread_shard::ThreadShardParams;
-use freechan_user_shard::UserShardParams;
 use freenet_stdlib::prelude::{ContractKey, Parameters};
 use serde::{Deserialize, Serialize};
 
@@ -20,8 +19,6 @@ pub struct Board {
     pub tag: String,
     /// The public key of the admin, which names the board.
     pub admin: Id,
-    /// When the board began, in seconds. The archive starts with this month.
-    pub began: i64,
     /// Who may admit members. A box does not need to know: each post proves it.
     pub issuers: Vec<Issuer>,
     pub contracts: Contracts,
@@ -33,10 +30,9 @@ pub struct Board {
 /// Which contracts a board uses: the hash of each built file, in base58.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Contracts {
-    /// Of the front page, the tag pages and the archive.
+    /// Of the front page and the tag pages.
     pub index: String,
     pub thread: String,
-    pub profile: String,
     /// `None` before boards had this box.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reputation: Option<String>,
@@ -73,14 +69,6 @@ impl Board {
         }
     }
 
-    pub fn profile_params(&self, member: Id) -> UserShardParams {
-        UserShardParams {
-            admin_pubkey: self.admin,
-            board_tag: self.tag.clone(),
-            member,
-        }
-    }
-
     pub fn reputation_params(&self) -> ReputationParams {
         ReputationParams {
             admin_pubkey: self.admin,
@@ -90,10 +78,6 @@ impl Board {
 
     pub fn list(&self, list: &List) -> ContractKey {
         address(&self.contracts.index, &self.index_params(list.page()))
-    }
-
-    pub fn profile(&self, member: Id) -> ContractKey {
-        address(&self.contracts.profile, &self.profile_params(member))
     }
 
     pub fn thread(&self, id: Id) -> ContractKey {

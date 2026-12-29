@@ -21,13 +21,12 @@
 //!
 //! The file `links` in the folder of the board has a line for each thread, from 0 on.
 
-use freechan_client::{contract, send_file, short, Board, List, Member, Month, Node, Route};
+use freechan_client::{contract, send_file, short, Board, List, Member, Node, Route};
 use freechan_common::{ssh::midnight, v2::*, Id};
 use freechan_index::{IndexContract, Page};
 use freechan_reputation::ReputationContract;
 use freechan_thread_shard::{ThreadShard, ThreadShardState, MAX_POSTS};
 use freechan_tools::{agent::Agent, *};
-use freechan_user_shard::UserShardContract;
 use std::{collections::BTreeMap, path::Path};
 
 const FILES: [(&str, &[u8]); 7] = [
@@ -79,6 +78,7 @@ fn thread(
     now: i64,
     admin: &Agent,
     members: &[Member],
+    banned: &Member,
     files: &[File],
     board: &Board,
 ) -> Made {
@@ -139,6 +139,12 @@ fn thread(
         let hidden = DeltaPayload::Tombstone(hide(admin, replies[0], 0, "a test"));
         posts.push(hidden.clone());
         notes.push(hidden);
+    }
+    if t == 5 {
+        // The ban did not reach this thread.
+        (body.author, body.issuer) = (banned.id(), banned.issuer);
+        body.content = "From a banned member.".into();
+        posts.push(DeltaPayload::Post(banned.write(body.clone())));
     }
     if t == 7 {
         for (i, by) in members.iter().enumerate() {
@@ -223,12 +229,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let now = now();
     let code = |name: &str| std::fs::read(folder.join("contracts").join(name));
     let (index_code, thread_code) = (code("index.wasm")?, code("thread.wasm")?);
-    let profile_code = code("profile.wasm")?;
     let settings = folder.join("board.json");
-    let mut board = Board::from_json(&std::fs::read_to_string(&settings)?)?;
-    // The board is as old as its oldest thread.
-    board.began = now - 3600 * 7 * threads as i64;
-    std::fs::write(&settings, serde_json::to_string(&board)?)?;
+    let board = Board::from_json(&std::fs::read_to_string(&settings)?)?;
     let (admin, issuer) = (
         Agent::open(folder, "admin")?,
         Agent::open(folder, "issuer")?,
@@ -244,6 +246,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
     };
     let members: Vec<Member> = (0..10).map(|_| admit()).collect();
+    let banned = admit();
 
     let node = std::fs::read_to_string(folder.join("node"))?;
     let mut node = Node::connect(&format!("http://{node}")).await?;
@@ -257,16 +260,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut lists = vec![(
         List::Front,
-        vec![DeltaPayload::Tags(tag_list(&admin, now, &TAGS))],
+        vec![
+            DeltaPayload::Tags(tag_list(&admin, now, &TAGS)),
+            DeltaPayload::Ban(ban(&admin, banned.id(), now, "a test")),
+        ],
     )];
     lists.extend(TAGS.map(|tag| (List::Tag(tag.into()), vec![])));
-    lists.extend(
-        board
-            .months(now)
-            .into_iter()
-            .map(|month| (List::Archive(month), vec![])),
-    );
-    let make = |t| thread(t, now, &admin, &members, &files, &board);
+    let make = |t| thread(t, now, &admin, &members, &banned, &files, &board);
     let workers = std::thread::available_parallelism()?.get();
     let made: Vec<_> = std::thread::scope(|scope| {
         let part = |w| scope.spawn(move || (w..threads).step_by(workers).map(make).collect());
@@ -282,19 +282,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let links: String = (0..threads).map(link).collect();
     std::fs::write(folder.join("links"), links)?;
-    let mut profile = vec![];
     for thread in made {
         let first = &thread.first.head;
         for (list, notes) in &mut lists {
             match list {
                 List::Tag(tag) if !first.tags.contains(tag) => {}
-                List::Archive(month) if Month::of(first.timestamp) != Some(*month) => {}
                 _ => notes.extend(thread.notes.clone()),
             }
         }
-        profile.extend(thread.notes.into_iter().filter(
-            |change| matches!(change, DeltaPayload::Note(n) if n.head.author == members[0].id()),
-        ));
         node.put(contract(&thread_code, thread.params), thread.state)
             .await?;
     }
@@ -321,10 +316,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let state = apply::<ReputationContract>(&params, likes.collect())?;
     let reputation_code = code("reputation.wasm")?;
     node.put(contract(&reputation_code, pack(&params)), state)
-        .await?;
-    let params = board.profile_params(members[0].id());
-    let state = apply::<UserShardContract>(&params, profile)?;
-    node.put(contract(&profile_code, pack(&params)), state)
         .await?;
     std::fs::write(folder.join("member.key"), members[0].export())?;
     std::fs::write(folder.join("second.key"), members[1].export())?;

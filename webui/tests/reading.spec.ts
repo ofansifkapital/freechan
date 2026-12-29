@@ -1,5 +1,5 @@
 import type { WebSocket } from "@playwright/test";
-import { expect, inside, motto, test, url } from "./board";
+import { expect, inside, links, motto, test, url } from "./board";
 
 const novels = "Reading thread: long novels";
 const maps = "Maps drawn by hand";
@@ -175,6 +175,12 @@ test("text from posts never runs", async ({ page, app }) => {
   await expect(page).toHaveTitle("freechan");
 });
 
+test("a banned member's reply is hidden in a thread that the ban did not reach", async ({ app }) => {
+  await app.locator(`h2 a[href="${links[5]}"]`).click();
+  await expect(app.locator("main article.post")).toHaveCount(11);
+  await expect(app.getByText("From a banned member.")).toHaveCount(0);
+});
+
 test("a web address opens in a new tab that cannot reach back", async ({ app }) => {
   await app.locator("article").nth(5).locator("h2 a").click();
   const link = app.locator("article.post").first().locator(".text a");
@@ -243,29 +249,6 @@ test("a tag leads to the page of its threads", async ({ app }) => {
   await app.locator("main > nav").last().getByRole("link", { name: "empty" }).click();
   await expect(app.locator("h1")).toHaveText("/ empty /");
   await expect(app.getByText("No threads yet.")).toBeVisible({ timeout: 50_000 });
-});
-
-test("the archive has every thread, by month", async ({ app }) => {
-  await app.getByRole("link", { name: "archive" }).click();
-  await expect(app.locator("h1")).toHaveText(/^archive \d{4}-\d\d$/);
-  await expect(app.locator(".months a").first()).toBeVisible();
-  const months = await app.locator(".months a").allTextContents();
-  expect(months).toEqual([...months].sort().reverse());
-  const seen = new Set<string>();
-  for (const month of months) {
-    await app.locator(".months").getByRole("link", { name: month }).click();
-    await expect(app.locator("h1")).toHaveText(`archive ${month}`);
-    await expect(app.locator("article.old").first()).toBeVisible();
-    const pages = Math.max(1, await app.locator(".pages [title]").count());
-    for (let page = 1; page <= pages; page++) {
-      if (page > 1) await app.locator(".pages").getByTitle(`page ${page}`).click();
-      if (pages > 1) await expect(app.locator('.pages [aria-current="page"]')).toHaveAttribute("title", `page ${page}`);
-      for (const link of await app.locator("article.old h2 a").all()) seen.add((await link.getAttribute("href"))!);
-      const dates = await app.locator("article.old time").evaluateAll((all) => all.map((t) => (t as HTMLElement).title));
-      for (const date of dates) expect(date.startsWith(month)).toBe(true);
-    }
-  }
-  expect(seen.size).toBe(90);
 });
 
 const name = /^[a-z]+\.[0-9a-f]{6}$/;

@@ -229,7 +229,7 @@ fn an_issuer_admits_members_and_keeps_the_list_of_them() {
     let vault = Vault::new("board", &["admin", "issuer", "page"]);
     let built = vault.folder.join("built");
     fs::create_dir(&built).unwrap();
-    for program in ["index", "thread", "profile", "reputation", "page"] {
+    for program in ["index", "thread", "reputation", "page"] {
         fs::write(built.join(program).with_extension("wasm"), program).unwrap();
     }
     let start = [

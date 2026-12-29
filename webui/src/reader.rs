@@ -233,9 +233,7 @@ impl Pages<'_> {
         self.looked.clear();
         match page {
             Some(Route::List { list, page }) => {
-                if !matches!(list, List::Archive(_)) {
-                    self.listed = Some((list.clone(), *page));
-                }
+                self.listed = Some((list.clone(), *page));
                 self.ask_list(node, list.clone(), live).await?;
             }
             Some(Route::Thread { thread, .. }) => {
@@ -308,7 +306,7 @@ impl Pages<'_> {
                 let before = (self.knows_bans(), self.bans.clone());
                 self.show_list(&list);
                 let changed = before != (self.knows_bans(), self.bans.clone());
-                if changed && !self.board.earlier.is_empty() {
+                if changed {
                     // Now that the bans are known.
                     let lists: Vec<List> = self.lists.keys().cloned().collect();
                     lists
@@ -355,7 +353,7 @@ impl Pages<'_> {
         let boxes = &self.lists[list];
         let found = boxes.whole(self.board, &self.bans);
         let lookup = match &found {
-            Some((index, _)) => Lookup::Found(listing(list, index, crate::now())),
+            Some((index, _)) => Lookup::Found(listing(index, crate::now())),
             None if boxes.is_complete() => Lookup::Missing,
             None => return,
         };

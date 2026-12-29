@@ -6,8 +6,7 @@ use freechan_client::*;
 use freechan_common::v2::*;
 use freechan_index::IndexState;
 use freechan_thread_shard::ThreadShardState;
-use freechan_tools::{hide, tag_list, testing::*};
-use freechan_user_shard::UserShardState;
+use freechan_tools::{ban, tag_list, testing::*};
 use node::*;
 
 async fn code1(p: &'static str) -> Result<Vec<u8>, String> {
@@ -39,73 +38,27 @@ async fn old(server: &str) -> (PostV2, PostV2) {
     (op, answer)
 }
 
-async fn profile(n: &mut Node) -> Option<UserShardState> {
-    n.read(new_board().profile(member(2).id()).id())
-        .await
-        .unwrap()
-}
-
 #[tokio::test]
-async fn a_login_carries_the_profile() {
+async fn a_login_finds_the_last_name_on_the_front_page() {
     let (server, _s) = node().await;
     old(&server).await;
     let mut n = Node::connect(&server).await.unwrap();
-    assert_eq!(
-        nickname(&mut n, &new_board(), code2, member(2).id())
-            .await
-            .unwrap(),
-        Some("alice".into())
-    );
-    assert_eq!(profile(&mut n).await.unwrap().notes.len(), 1);
+    let mut name = async |by| nickname(&mut n, &new_board(), code2, member(by).id()).await;
+    assert_eq!(name(2).await, Ok(Some("alice".into())));
+    assert_eq!(name(3).await, Ok(None));
 }
 
 #[tokio::test]
-async fn it_does_so_too_after_the_admin_hid_a_post() {
-    let (server, _s) = node().await;
-    let (op, _) = old(&server).await;
-    let mut n = Node::connect(&server).await.unwrap();
-    // As `change_profile` of freechan-admin does it: `hide` of one other post of this member.
-    let other = reply(&member(2), op.post_id(), "bad", 5);
-    let record = UserShardState::from_change(DeltaPayload::Tombstone(hide(
-        &admin(),
-        other.post_id(),
-        3,
-        "x",
-    )))
-    .unwrap();
-    deliver(
-        &mut n,
-        &new_board(),
-        &code2,
-        &ProfileBox(member(2).id()),
-        &record,
-    )
-    .await
-    .unwrap();
-    let name = nickname(&mut n, &new_board(), code2, member(2).id())
-        .await
-        .unwrap();
-    assert_eq!(name, Some("alice".into()));
-}
-
-#[tokio::test]
-async fn it_does_so_too_when_a_stranger_made_an_empty_profile() {
+async fn it_does_so_too_when_a_stranger_made_an_empty_front_page() {
     let (server, _s) = node().await;
     old(&server).await;
     let mut n = Node::connect(&server).await.unwrap();
-    deliver(
-        &mut n,
-        &new_board(),
-        &code2,
-        &ProfileBox(member(2).id()),
-        &UserShardState::default(),
-    )
-    .await
-    .unwrap();
-    let name = nickname(&mut n, &new_board(), code2, member(2).id())
+    let nothing = IndexState::default();
+    deliver(&mut n, &new_board(), &code2, &List::Front, &nothing)
         .await
         .unwrap();
-    assert_eq!(name, Some("alice".into()));
+    let name = nickname(&mut n, &new_board(), code2, member(2).id()).await;
+    assert_eq!(name, Ok(Some("alice".into())));
 }
 
 #[tokio::test]
@@ -167,17 +120,22 @@ async fn an_empty_box_from_a_move_in_between_does_not_hide_the_older_one() {
     send(n, &board, code3, &post).await.unwrap();
 }
 
-/// The archive keeps no replies of members to their own threads, and Freenet refuses a new box with anything
-/// that would not stay.
+/// Freenet refuses a new box with anything that would not stay in it.
 #[tokio::test]
-async fn a_reply_to_ones_own_thread_makes_the_page_of_the_archive() {
+async fn a_reply_makes_the_page_of_a_tag_although_the_author_of_the_thread_is_banned() {
     let (server, _s) = node().await;
-    let (op, _) = old(&server).await;
+    let (op, answer) = old(&server).await;
     let mut n = Node::connect(&server).await.unwrap();
-    let post = reply(&member(1), op.post_id(), "more", 1_798_000_009);
+    let banned = ban(&admin(), member(1).id(), 2, "x");
+    let banned = IndexState::from_change(DeltaPayload::Ban(banned)).unwrap();
+    deliver(&mut n, &new_board(), &code2, &List::Front, &banned)
+        .await
+        .unwrap();
+    let post = reply(&member(2), op.post_id(), "more", 1_798_000_009);
     send(&mut n, &new_board(), code2, &post).await.unwrap();
-    let month = List::Archive(Month::of(op.body.timestamp).unwrap());
-    let archive: Option<IndexState> = n.read(new_board().list(&month).id()).await.unwrap();
-    let notes: Vec<Id> = archive.unwrap().notes.into_keys().collect();
-    assert_eq!(notes, [op.post_id()]);
+    let books = new_board().list(&List::Tag("books".into()));
+    let books: Option<IndexState> = n.read(books.id()).await.unwrap();
+    let notes = books.unwrap().notes;
+    assert!(notes.contains_key(&op.post_id()) && notes.contains_key(&post.post_id()));
+    assert!(!notes.contains_key(&answer.post_id()), "only what was sent");
 }

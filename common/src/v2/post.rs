@@ -207,8 +207,7 @@ pub struct PostV2 {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-/// A post without its text, for the front page, tag pages, profiles, and the threads that it
-/// quotes.
+/// A post without its text, for the front page, tag pages, and the threads that it quotes.
 pub struct Note {
     pub head: Head,
     pub signature: Sig,

@@ -1,7 +1,7 @@
 //! The links inside a board. They name a thread or post by its ID, never by the address of
 //! a box, so that they survive a move to other boxes.
 
-use crate::{Id, List, Month};
+use crate::{Id, List};
 use freechan_common::v2::{valid_tag, PostRef};
 use std::fmt::{self, Display, Write};
 
@@ -40,7 +40,6 @@ impl Route {
         match parts {
             [] | [""] => list(List::Front),
             ["t", tag] if valid_tag(tag) => list(List::Tag(tag.to_string())),
-            ["archive", month] => list(List::Archive(Month::read(month)?)),
             _ if page > 1 => None,
             ["new"] => Some(Self::New),
             ["p", thread] => Some(Self::Thread {
@@ -63,7 +62,6 @@ impl Display for Route {
                 match list {
                     List::Front => f.write_str("#/")?,
                     List::Tag(tag) => write!(f, "#/t/{tag}/")?,
-                    List::Archive(month) => write!(f, "#/archive/{month}/")?,
                 }
                 if *page > 1 {
                     write!(f, "page/{page}")?;

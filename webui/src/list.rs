@@ -1,8 +1,8 @@
-//! The lists of threads: the front page, the page of a tag, and a month of the archive.
+//! The lists of threads: the front page, and the page of a tag.
 
 use crate::reader::Lookup;
 use crate::vote::{Buttons, Fold, Folded, Votes};
-use crate::{attachment::Attached, compose::Session, thread::By, Go, Heading, Note, Tags, Time};
+use crate::{attachment::Attached, compose::Session, Go, Heading, Note, Tags, Time};
 use dioxus::prelude::*;
 use freechan_client::{
     best_and_newest, hex, posts, Board, Id, Line, List, Listing, Route, Row, Score, ThreadPage,
@@ -33,25 +33,11 @@ pub fn Threads(board: Board, list: List, found: Option<Listing>, page: usize) ->
     let all = shown.tags().into_iter().map(|(tag, _)| tag).collect();
     rsx! {
         Title { board: board.name.clone(), list: list.clone() }
-        if let List::Archive(_) = list {
-            p { class: "meta months",
-                "/"
-                for month in board.months(crate::now()) {
-                    " "
-                    Go { to: Route::List { list: List::Archive(month), page: 1 }, "{month}" }
-                    " /"
-                }
-            }
-            for row in here {
-                Old { key: "{hex(&row.thread[..])}", row }
-            }
-        } else {
-            if me.is_some() {
-                p { class: "new", Go { to: Route::New, "+ new thread" } }
-            }
-            for row in here {
-                Entry { key: "{hex(&row.thread[..])}", page: read(row.thread), row, me }
-            }
+        if me.is_some() {
+            p { class: "new", Go { to: Route::New, "+ new thread" } }
+        }
+        for row in here {
+            Entry { key: "{hex(&row.thread[..])}", page: read(row.thread), row, me }
         }
         if threads.is_empty() {
             Note { text: "No threads yet." }
@@ -68,7 +54,6 @@ pub fn Title(board: String, list: List) -> Element {
     let text = match list {
         List::Front => board,
         List::Tag(tag) => format!("/ {tag} /"),
-        List::Archive(month) => format!("archive {month}"),
     };
     rsx! { Heading { text } }
 }
@@ -164,23 +149,6 @@ fn Reply(line: Line, thread: Id, judged: (Score, Option<bool>, bool)) -> Element
                         Fold { open }
                     }
                 }
-            }
-        }
-    }
-}
-
-/// A line of the archive.
-#[component]
-fn Old(row: Row) -> Element {
-    rsx! {
-        article { class: "old",
-            h2 { Go { to: to_thread(row.thread), class: "plain", "{row.title}" } }
-            p { class: "meta",
-                Time { at: row.posted }
-                " by "
-                By { author: row.author }
-                " "
-                span { class: "tags", Tags { tags: row.tags } }
             }
         }
     }

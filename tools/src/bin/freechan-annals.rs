@@ -1,17 +1,15 @@
-//! Keeps a whole board on one Freenet node, for as long as this runs.
+//! Keeps what the lists of a board show on one Freenet node, for as long as this runs.
 //!
-//! A node keeps, and keeps up to date, only what somebody follows through it. This follows every
-//! box of the board: the reputation box, the lists, and from them each thread, profile and attached
-//! file. It needs no keys, and changes nothing on the board. It prints the address of each box that
+//! A node keeps, and keeps up to date, only what somebody follows through it. This follows the
+//! reputation box, the lists, and from them each thread and attached file. It needs no keys, and changes nothing on the board. It prints the address of each box that
 //! it finds, so that another node can be compared with this one.
 
 use freechan_client::{
-    is_full, read, Board, List, Node, Place, ProfileBox, ReputationBox, Route, ThreadBox, MAX_FILE,
+    is_full, read, Board, List, Node, Place, ReputationBox, Route, ThreadBox, MAX_FILE,
 };
 use freechan_common::v2::Note;
 use freechan_index::IndexState;
 use freechan_thread_shard::ThreadShardState;
-use freechan_user_shard::UserShardState;
 use freenet_stdlib::prelude::ContractInstanceId;
 use futures::future::select_all;
 use std::{
@@ -29,7 +27,7 @@ const PLACES: usize = 16;
 const PATIENCE: Duration = Duration::from_secs(120);
 /// Freenet allows 500.
 const BOXES_PER_CONNECTION: usize = 400;
-/// How often to ask again for the lists, threads and profiles that were not there. The node may
+/// How often to ask again for the lists and threads that were not there. The node may
 /// have had no connection yet.
 const RETRY: Duration = Duration::from_secs(300);
 /// After so many of these, ask again for everything but the files that are there. A busy node
@@ -45,7 +43,6 @@ const MAX_BOX: usize = MAX_FILE + 64 * 1024;
 enum Kind {
     Reputation,
     List,
-    Profile,
     Thread,
     File,
 }
@@ -163,13 +160,8 @@ impl Annals {
                 }
             }
         }
-        let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs() as i64;
-        let months = self.boards[0].months(now).into_iter().map(List::Archive);
-        let lists: Vec<List> = [List::Front].into_iter().chain(months).collect();
         for of in 0..self.boards.len() {
-            for list in &lists {
-                self.add(Kind::List, [of], list);
-            }
+            self.add(Kind::List, [of], &List::Front);
             if ReputationBox.exists(&self.boards[of]) {
                 self.add(Kind::Reputation, [of], &ReputationBox);
             }
@@ -216,10 +208,6 @@ impl Annals {
                 }
                 self.add_notes(&of, list.notes.values());
             }
-            Kind::Profile => {
-                let profile: UserShardState = read(contents)?;
-                self.add_notes(&of, profile.notes.values());
-            }
             Kind::Thread => {
                 let thread: ThreadShardState = read(contents)?;
                 let full = of.contains(&0) && is_full(&thread) && thread.closed.is_none();
@@ -232,7 +220,6 @@ impl Annals {
                     println!("full, to be closed: {}", Route::Thread { thread, post });
                 }
                 for post in thread.op.iter().chain(thread.replies.values()) {
-                    self.add(Kind::Profile, of.clone(), &ProfileBox(post.body.author));
                     let shown = !thread.moderation.is_hidden(&post.post_id());
                     for file in post.body.attachment.iter().filter(|_| shown) {
                         for file in [&file.file].into_iter().chain(&file.preview) {
@@ -250,7 +237,6 @@ impl Annals {
     fn add_notes<'n>(&mut self, of: &BTreeSet<usize>, notes: impl Iterator<Item = &'n Note>) {
         for note in notes {
             self.add(Kind::Thread, of.clone(), &ThreadBox(note.thread_id()));
-            self.add(Kind::Profile, of.clone(), &ProfileBox(note.head.author));
         }
     }
 
@@ -269,10 +255,9 @@ impl Annals {
     fn report(&self) -> String {
         let count = |kind| self.boxes.values().filter(|b| b.kind == kind).count();
         format!(
-            "following {} lists, {} threads, {} profiles and {} files; Freenet cannot find {} of them",
+            "following {} lists, {} threads and {} files; Freenet cannot find {} of them",
             count(Kind::List),
             count(Kind::Thread),
-            count(Kind::Profile),
             count(Kind::File),
             self.missing()
         )
@@ -413,10 +398,6 @@ mod tests {
         annals
             .learn(*board.thread(id).id(), Some(&pack(&thread)))
             .unwrap();
-        for by in [1, 2] {
-            let profile = *board.profile(member(by).id()).id();
-            assert!(annals.boxes[&profile].kind == Kind::Profile);
-        }
         let mut files: Vec<_> = annals
             .boxes
             .iter()
@@ -537,10 +518,7 @@ mod tests {
     /// Right after a move, the new front page is not there yet, and it leads to all new threads.
     #[test]
     fn a_list_that_was_missing_is_asked_for_before_threads_that_were() {
-        let new = Board {
-            began: freechan_tools::now(),
-            ..board()
-        };
+        let new = board();
         let mut annals = Annals::new(&new);
         annals.ask_again(true);
         for n in 0..100 {

@@ -9,7 +9,6 @@ use freechan_common::v2::{pack, Contents, DeltaPayload, Moderation};
 use freechan_index::IndexState;
 use freechan_reputation::ReputationState;
 use freechan_thread_shard::ThreadShardState;
-use freechan_user_shard::UserShardState;
 use freenet_stdlib::prelude::{CodeHash, ContractCode, ContractInstanceId, ContractKey};
 use serde::Serialize;
 use std::collections::BTreeSet;
@@ -74,23 +73,6 @@ impl Place for ThreadBox {
     }
 }
 
-/// Holds the profile of this member.
-#[derive(Clone, Copy)]
-pub struct ProfileBox(pub Id);
-
-impl Place for ProfileBox {
-    type Held = UserShardState;
-    const PROGRAM: &'static str = "profile";
-
-    fn address(&self, board: &Board) -> ContractKey {
-        board.profile(self.0)
-    }
-
-    fn settings(&self, board: &Board) -> Settings<Self> {
-        board.profile_params(self.0)
-    }
-}
-
 /// Holds what the members think of each other. A board has one.
 #[derive(Clone, Copy)]
 pub struct ReputationBox;
@@ -123,8 +105,8 @@ pub async fn deliver<P: Place>(
     place: &P,
     contents: &P::Held,
 ) -> Result<(), String> {
-    let (address, whole) = (place.address(board), pack(contents));
-    if node.update(address, whole.clone()).await.is_ok() {
+    let (address, contents) = (place.address(board), pack(contents));
+    if node.update(address, contents.clone()).await.is_ok() {
         return Ok(());
     }
     let code = code(P::PROGRAM).await?;
@@ -135,19 +117,8 @@ pub async fn deliver<P: Place>(
             P::PROGRAM
         ));
     }
-    let settings = place.settings(board);
-    let new = contract(&code, pack(&settings));
-    let put = node.put(new.clone(), whole.clone()).await;
-    if put.is_ok() {
-        return put;
-    }
-    // Freenet refuses a new box that has anything which would not stay in it.
-    let mut stays = contents.clone();
-    stays.settle(&settings);
-    match pack(&stays) {
-        stays if stays == whole => put,
-        stays => node.put(new, stays).await,
-    }
+    let settings = pack(&place.settings(board));
+    node.put(contract(&code, settings), contents).await
 }
 
 /// The contents of a box, or of its newest predecessor if Freenet cannot find it. The older box
@@ -207,7 +178,7 @@ pub(crate) async fn read_whole<P: Place + Copy>(
 }
 
 /// Those of the front page, which must go along with whatever is carried.
-pub async fn bans(node: &mut Node, board: &Board) -> Result<Moderation, String> {
+async fn bans(node: &mut Node, board: &Board) -> Result<Moderation, String> {
     let (new, old) = newest(node, board, &List::Front).await?;
     let mut bans = Moderation::default();
     for front in new.into_iter().chain(old) {
@@ -229,29 +200,25 @@ fn addresses(board: &Board, place: &impl Place) -> Vec<ContractInstanceId> {
 }
 
 /// Puts the contents of older boxes together with those of the new one, by the rules of the new
-/// one. Returns the whole, and what the new box lacks of it. `bans` are those of the front page: no
-/// older box has heard of a ban since the move.
+/// one. Returns the whole, and what the new box lacks of it. `bans` are those of the front page: an
+/// older box has not heard of a ban since the move, and a ban can miss a new one too.
 pub fn carry<'a, C: Contents + 'a>(
     settings: &C::Settings,
     new: &C,
     older: impl IntoIterator<Item = &'a C>,
     bans: &Moderation,
 ) -> (C, Option<C>) {
-    let mut older = older.into_iter().peekable();
-    if older.peek().is_none() {
-        return (new.clone(), None);
-    }
     let mut old = C::default();
     // First, or a record that they remove could replace a good one.
     for ban in bans.bans.values() {
         let ban = DeltaPayload::Ban(ban.clone());
         old.add(C::from_change(ban).expect("every box takes bans"));
     }
-    older.for_each(|one| old.add(one.clone()));
+    older.into_iter().for_each(|one| old.add(one.clone()));
     loop {
         let mut all = new.clone();
         all.add(old.clone());
-        all.settle(settings);
+        all.settle();
         let more = without(all, new);
         // The new rules may refuse what the older ones took. That must not keep the rest out, nor
         // take its place.
@@ -264,7 +231,7 @@ pub fn carry<'a, C: Contents + 'a>(
         }
         let mut whole = new.clone();
         whole.add(good);
-        whole.settle(settings);
+        whole.settle();
         let missing = without(whole.clone(), new);
         let missing = (missing != C::default()).then_some(missing);
         return (whole, missing);

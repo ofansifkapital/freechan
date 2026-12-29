@@ -1,7 +1,7 @@
 import type { FrameLocator, Page } from "@playwright/test";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { back, button, expect, field, folder, inside, login, logout, start, test, url } from "./board";
+import { back, button, expect, field, folder, inside, links, login, logout, start, test, url } from "./board";
 
 // All move the same board.
 test.describe.configure({ mode: "default" });
@@ -11,10 +11,10 @@ const script = "../../tools/test-board.sh";
 const banner = (app: FrameLocator) => app.getByRole("region", { name: "New version" });
 const build = (app: FrameLocator) => app.locator("#board").getAttribute("data-build");
 
-/** Opens a thread that no other test writes to. In the archive its place never changes. */
+/** Opens a thread that no other test writes to. */
 async function visit(app: FrameLocator) {
-  await app.getByRole("link", { name: "Archive" }).click();
-  await app.getByRole("link", { name: novels }).first().click();
+  await app.getByRole("link", { name: "front page" }).click();
+  await app.locator(`h2 a[href="${links[1]}"]`).click();
   await expect(app.locator("article.post").first()).toBeVisible();
 }
 
