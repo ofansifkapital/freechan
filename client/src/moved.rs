@@ -288,6 +288,18 @@ pub async fn gather<P: Place>(
     Ok(all)
 }
 
+/// Whether the new box has everything that the older ones have.
+pub(crate) async fn has_all<P: Place + Clone>(
+    node: &mut Node,
+    board: &Board,
+    place: &P,
+) -> Result<bool, String> {
+    let bans = bans(node, board).await?;
+    let boxes = gather(node, board, [place.clone()]).await?.remove(0);
+    let whole = boxes.whole(board, &bans);
+    Ok(boxes.is_there() && whole.is_some_and(|(_, missing)| missing.is_none()))
+}
+
 /// The contents of a box and of its predecessors, as they arrive one after the other.
 pub struct Gathered<P: Place> {
     pub place: P,

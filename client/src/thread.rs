@@ -19,6 +19,14 @@ pub struct ThreadPage {
 }
 
 impl ThreadPage {
+    /// What is attached to the posts that are shown.
+    pub fn attachments(&self) -> impl Iterator<Item = &Attachment> {
+        self.posts.iter().filter_map(|post| match &post.body {
+            Body::Shown { attachment, .. } => attachment.as_ref(),
+            Body::Hidden(_) => None,
+        })
+    }
+
     /// The post with an ID that starts like this.
     pub fn find(&self, id: &[u8]) -> Option<&Post> {
         self.posts.iter().find(|p| p.at.post_id.starts_with(id))

@@ -4,18 +4,26 @@
 
 use crate::{
     file::{is_ours, is_shown, path, MAX_FILE, MAX_PREVIEW},
-    moved::addresses,
-    Board, Body, Id, Node, Place, ThreadBox, ThreadPage,
+    moved::{addresses, has_all},
+    node::PATIENCE,
+    Board, Id, Node, Place, ThreadBox, ThreadPage,
 };
 use freechan_common::v2::{pack, File};
-use freechan_delegate::{settings, DONE, FAILED, FORGET, KEEP, LEAVE, NOTE, NO_NOTE, READ};
-use freechan_thread_shard::ThreadShardState;
+use freechan_delegate::{
+    keep, settings, CHANGED, DONE, FAILED, FORGET, LEAVE, NOTE, NO_NOTE, READ,
+};
 use freenet_stdlib::prelude::*;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    time::Duration,
+};
 
 /// Files to load at the same time.
-const AT_ONCE: usize = 4;
+const AT_ONCE: usize = 8;
+/// For these, at first. Freenet looks a minute for a box that is missing, and a post can name many. They
+/// come last.
+const FIRST: Duration = Duration::from_secs(10);
 
 /// What the delegate of a thread notes about the files.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -36,11 +44,7 @@ fn id(claim: &Claim) -> Id {
 /// The files that the page shows, by address. Two posts can say different things about one box.
 fn claims(page: &ThreadPage) -> BTreeMap<Id, Vec<Claim>> {
     let mut all: BTreeMap<Id, Vec<Claim>> = BTreeMap::new();
-    let attached = page.posts.iter().filter_map(|post| match &post.body {
-        Body::Shown { attachment, .. } => attachment.as_ref(),
-        Body::Hidden(_) => None,
-    });
-    for one in attached {
+    for one in page.attachments() {
         let preview = one.preview.iter().map(|file| (file.clone(), true));
         for claim in [(one.file.clone(), false)].into_iter().chain(preview) {
             all.entry(claim.0.address).or_default().push(claim);
@@ -112,8 +116,17 @@ impl Keeper {
         Ok(Some(said[1..].to_vec()))
     }
 
-    /// Keeps this box from now on, with a new note.
+    /// Keeps this box from now on, without a note.
     pub async fn keep(
+        &self,
+        node: &mut Node,
+        address: &ContractInstanceId,
+        of: &[u8],
+    ) -> Result<(), String> {
+        self.add(node, address, of, &[]).await
+    }
+
+    async fn add(
         &self,
         node: &mut Node,
         address: &ContractInstanceId,
@@ -121,41 +134,43 @@ impl Keeper {
         note: &[u8],
     ) -> Result<(), String> {
         let delegate = self.delegate(address, of);
-        let message = [&[KEEP], note].concat();
         // Not only when it is missing: after a question to one that is, a node refuses the next for a while.
         node.add_delegate(&delegate).await?;
-        let said = tell(node, &delegate, &message).await?;
-        said.map(drop).ok_or("Another tab let go of it.".into())
+        match tell(node, &delegate, &keep(&[], note)).await? {
+            Some(said) if said[0] == DONE => Ok(()),
+            _ => Err(BUSY.into()),
+        }
     }
 
-    pub async fn let_go(
+    /// Lets go of a box, if this is still its note. Otherwise returns false.
+    async fn let_go(
         &self,
         node: &mut Node,
         address: &ContractInstanceId,
         of: &[u8],
-    ) -> Result<(), String> {
+        note: &[u8],
+    ) -> Result<bool, String> {
         let delegate = self.delegate(address, of);
-        match tell(node, &delegate, &[FORGET]).await? {
-            Some(_) => remove(node, &delegate).await,
-            None => Ok(()),
+        match tell(node, &delegate, &[&[FORGET], note].concat()).await? {
+            Some(said) if said[0] == CHANGED => return Ok(false),
+            Some(_) => remove(node, &delegate).await?,
+            None => {}
         }
+        Ok(true)
     }
 
-    /// Keeps a box that everyone keeps. After a move, lets go of the older one once the new one is there.
-    pub async fn keep_page<P: Place>(
+    /// Keeps a box that everyone keeps. After a move, lets go of the older one once the new one has all of it.
+    pub async fn keep_page<P: Place + Clone>(
         &self,
         node: &mut Node,
         board: &Board,
         place: &P,
     ) -> Result<(), String> {
         let boxes = addresses(board, place);
-        self.keep(node, &boxes[0], &[], &[]).await?;
+        self.keep(node, &boxes[0], &[]).await?;
         for older in &boxes[1..] {
-            if self.note(node, older).await?.is_some() {
-                let new: Option<P::Held> = node.read(&boxes[0]).await?;
-                if new.is_some_and(|new| place.has_begun(&new)) {
-                    self.let_go(node, older, &[]).await?;
-                }
+            if self.note(node, older).await?.is_some() && has_all(node, board, place).await? {
+                self.let_go(node, older, &[], &[]).await?;
             }
         }
         Ok(())
@@ -167,11 +182,11 @@ impl Keeper {
         node: &mut Node,
         board: &Board,
         thread: Id,
-    ) -> Result<Vec<(ContractInstanceId, Kept)>, String> {
+    ) -> Result<Vec<(ContractInstanceId, Vec<u8>)>, String> {
         let mut all = vec![];
         for address in addresses(board, &ThreadBox(thread)) {
             if let Some(note) = self.note(node, &address).await? {
-                all.push((address, crate::read(&note).unwrap_or_default()));
+                all.push((address, note));
             }
         }
         Ok(all)
@@ -186,26 +201,41 @@ impl Keeper {
         Ok(!self.notes(node, board, thread).await?.is_empty())
     }
 
-    /// Changes the note of a thread that is kept. If another tab let go of it meanwhile, this lets go of
-    /// the files too, and returns false.
+    /// Changes the note of a thread that is kept, and `was` with it. If another tab has done that meanwhile,
+    /// this lets go of the files that the other does not count as kept, and returns false if the thread is not kept any more.
     async fn write(
         &self,
         node: &mut Node,
         address: &ContractInstanceId,
         of: &[u8],
+        was: &mut Vec<u8>,
         kept: &Kept,
     ) -> Result<bool, String> {
-        let message = [&[KEEP], &pack(kept)[..]].concat();
-        if tell(node, &self.delegate(address, &[]), &message)
-            .await?
-            .is_some()
+        let note = pack(kept);
+        let said = tell(node, &self.delegate(address, &[]), &keep(was, &note)).await?;
+        let now = match said {
+            Some(said) if said[0] == DONE => {
+                *was = note;
+                return Ok(true);
+            }
+            Some(_) => self.note(node, address).await?,
+            None => None,
+        };
+        let theirs = now.as_deref().map(unpack).unwrap_or_default();
+        for file in kept
+            .files
+            .iter()
+            .filter_map(|(file, done)| done.then_some(file))
         {
-            return Ok(true);
+            // If the other tab has just added it too, its next visit repairs that.
+            if theirs.files.get(file) != Some(&true) {
+                self.let_go(node, &box_of(file), of, &[]).await?;
+            }
         }
-        for file in kept.files.keys() {
-            self.let_go(node, &box_of(file), of).await?;
+        match now {
+            Some(_) => Err(BUSY.into()),
+            None => Ok(false),
         }
-        Ok(false)
     }
 
     /// Keeps a thread with all files that its page shows, and lets go of those that it no longer
@@ -226,6 +256,7 @@ impl Keeper {
         let notes = self.notes(node, board, thread).await?;
         let mut kept = Kept::default();
         for (_, note) in &notes {
+            let note = unpack(note);
             kept.refused.extend(&note.refused);
             for (file, done) in &note.files {
                 *kept.files.entry(*file).or_default() |= done;
@@ -245,61 +276,99 @@ impl Keeper {
             *done &= claims.contains_key(file);
         }
         // First of all, so that no file is ever kept without a note about it.
-        if !notes.iter().any(|(a, _)| *a == address) {
-            self.keep(node, &address, &[], &pack(&kept)).await?;
-        } else if !self.write(node, &address, of, &kept).await? {
-            return Ok(None);
+        let mut was = pack(&kept);
+        if let Some((_, note)) = notes.iter().find(|(a, _)| *a == address) {
+            was = note.clone();
+            if !self.write(node, &address, of, &mut was, &kept).await? {
+                return Ok(None);
+            }
+        } else {
+            self.add(node, &address, &[], &was).await?;
         }
-        for (older, _) in notes.iter().filter(|(a, _)| *a != address) {
-            if has_all(node, &address, page).await? {
-                self.let_go(node, older, &[]).await?;
+        for (older, note) in notes.iter().filter(|(a, _)| *a != address) {
+            if has_all(node, board, &ThreadBox(thread)).await? {
+                self.let_go(node, older, &[], note).await?;
             }
         }
 
         let gone = |file: &Id| !claims.contains_key(file);
         let unwanted: Vec<Id> = kept.files.keys().copied().filter(gone).collect();
-        for file in unwanted {
-            self.let_go(node, &box_of(&file), of).await?;
-            kept.files.remove(&file);
+        for file in &unwanted {
+            self.let_go(node, &box_of(file), of, &[]).await?;
+            kept.files.remove(file);
         }
         // What it let go of must not stay in the note, also when there is nothing to add.
-        if !self.write(node, &address, of, &kept).await? {
+        if !unwanted.is_empty() && !self.write(node, &address, of, &mut was, &kept).await? {
             return Ok(None);
         }
-        let open = |(file, kept): (&Id, &bool)| (!kept).then_some(*file);
-        let open: Vec<Id> = kept.files.iter().filter_map(open).collect();
+        let of_kind = |kept: &Kept, done| -> Vec<Id> {
+            let files = kept.files.iter().filter(|(_, d)| **d == done);
+            files.map(|(file, _)| *file).collect()
+        };
+        let old = of_kind(&kept, true);
+        let mut open = of_kind(&kept, false);
         let mut missing = 0;
         if !say(kept.progress(missing)) {
             return Ok(None);
         }
-        for part in open.chunks(AT_ONCE) {
-            let boxes: Vec<_> = part.iter().map(box_of).collect();
-            let found = node.boxes(&boxes).await?;
-            for ((file, address), found) in part.iter().zip(&boxes).zip(found) {
-                let Some((program, contents)) = found else {
-                    missing += 1;
-                    continue;
-                };
-                match judge(&claims[file], &program, &contents, load).await {
-                    Some(true) => {
-                        self.keep(node, address, of, &[]).await?;
-                        kept.files.insert(*file, true);
+        for patience in [FIRST, PATIENCE] {
+            let mut late = vec![];
+            for part in open.chunks(AT_ONCE) {
+                let boxes: Vec<_> = part.iter().map(box_of).collect();
+                let found = node.boxes(&boxes, patience).await?;
+                for ((file, address), found) in part.iter().zip(&boxes).zip(found) {
+                    let (program, contents) = match found {
+                        Some(Some(found)) => found,
+                        None if patience == FIRST => {
+                            late.push(*file);
+                            continue;
+                        }
+                        _ => {
+                            missing += 1;
+                            continue;
+                        }
+                    };
+                    match judge(&claims[file], &program, &contents, load).await {
+                        Some(true) => {
+                            self.keep(node, address, of).await?;
+                            kept.files.insert(*file, true);
+                        }
+                        Some(false) => {
+                            kept.refused.extend(claims[file].iter().map(id));
+                            kept.files.remove(file);
+                        }
+                        None => missing += 1,
                     }
-                    Some(false) => {
-                        kept.refused.extend(claims[file].iter().map(id));
-                        kept.files.remove(file);
-                    }
-                    None => missing += 1,
+                }
+                if !self.write(node, &address, of, &mut was, &kept).await?
+                    || !say(kept.progress(missing))
+                {
+                    return Ok(None);
                 }
             }
-            if !self.write(node, &address, of, &kept).await? || !say(kept.progress(missing)) {
+            open = late;
+        }
+        // A node with a full disk can have lost one. This changes nothing for one that is still there.
+        for part in old.chunks(AT_ONCE) {
+            let mut lost = false;
+            for file in part {
+                let delegate = self.delegate(&box_of(file), of);
+                if !matches!(tell(node, &delegate, &keep(&[], &[])).await, Ok(Some(_))) {
+                    kept.files.insert(*file, false);
+                    missing += 1;
+                    lost = true;
+                }
+            }
+            if lost && !self.write(node, &address, of, &mut was, &kept).await?
+                || !say(kept.progress(missing))
+            {
                 return Ok(None);
             }
         }
         Ok(Some(kept.progress(missing)))
     }
 
-    /// Lets go of a thread and its files.
+    /// Lets go of a thread and its files. Fails if another tab adds some meanwhile.
     pub async fn let_go_of_thread(
         &self,
         node: &mut Node,
@@ -307,14 +376,32 @@ impl Keeper {
         thread: Id,
     ) -> Result<(), String> {
         for (address, note) in self.notes(node, board, thread).await? {
-            for file in note.files.keys() {
-                self.let_go(node, &box_of(file), &thread[..]).await?;
+            // At first no file counts as kept any more. This stops a tab that is adding some.
+            let mut kept = unpack(&note);
+            kept.files.values_mut().for_each(|done| *done = false);
+            let claim = pack(&kept);
+            let delegate = self.delegate(&address, &[]);
+            match tell(node, &delegate, &keep(&note, &claim)).await? {
+                Some(said) if said[0] == CHANGED => return Err(BUSY.into()),
+                Some(_) => {}
+                None => continue,
+            }
+            for file in kept.files.keys() {
+                self.let_go(node, &box_of(file), &thread[..], &[]).await?;
             }
             // Last, because it knows the files.
-            self.let_go(node, &address, &[]).await?;
+            if !self.let_go(node, &address, &[], &claim).await? {
+                return Err(BUSY.into());
+            }
         }
         Ok(())
     }
+}
+
+const BUSY: &str = "Another tab is changing what is kept. Try again.";
+
+fn unpack(note: &[u8]) -> Kept {
+    crate::read(note).unwrap_or_default()
 }
 
 fn box_of(address: &Id) -> ContractInstanceId {
@@ -339,25 +426,10 @@ async fn tell(
     let said = node.tell_delegate(delegate, message.to_vec()).await?;
     match said.as_deref().map(<[u8]>::split_first) {
         None => Ok(None),
-        Some(Some((&(DONE | NOTE | NO_NOTE), _))) => Ok(said),
+        Some(Some((&(DONE | NOTE | NO_NOTE | CHANGED), _))) => Ok(said),
         Some(Some((&FAILED, why))) => Err(String::from_utf8_lossy(why).into()),
         Some(_) => Err("Your Freenet node gave an answer that makes no sense here.".into()),
     }
-}
-
-/// Whether the new box of a thread has every post of this page. After a move, somebody must have
-/// carried them there.
-async fn has_all(
-    node: &mut Node,
-    address: &ContractInstanceId,
-    page: &ThreadPage,
-) -> Result<bool, String> {
-    let held: Option<ThreadShardState> = node.read(address).await?;
-    Ok(held.is_some_and(|held| {
-        let first = held.op.as_ref().map(|post| post.post_id());
-        let mut posts = page.posts.iter().map(|post| post.at.post_id);
-        posts.all(|post| first == Some(post) || held.replies.contains_key(&post))
-    }))
 }
 
 /// Whether a box is a file that the page would show, by what at least one post says. `None` if the node

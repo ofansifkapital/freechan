@@ -5,7 +5,7 @@
 
 use freechan_client::*;
 use freechan_common::v2::{is_valid, updated};
-use freechan_delegate::{hear, Act, DONE, FAILED, NOTE, NO_NOTE};
+use freechan_delegate::{hear, Act, CHANGED, DONE, FAILED, NOTE, NO_NOTE};
 use freechan_index::IndexState;
 use freechan_reputation::ReputationState;
 use freechan_thread_shard::ThreadShardState;
@@ -39,6 +39,10 @@ pub struct Delegates {
     pub by_page: bool,
     /// Freenet 1.0.0 cannot end the subscription of a delegate.
     pub can_leave: bool,
+    /// The disk is full, so no other note can be stored.
+    pub full: bool,
+    /// Boxes that Freenet goes on looking for.
+    pub sought: HashSet<ContractInstanceId>,
 }
 
 fn delegate(
@@ -85,8 +89,14 @@ fn delegate(
                 ))
                 .into());
             }
+            let now = all.notes.get(&key).cloned();
+            let known = |was: &[u8]| was == now.as_deref().unwrap_or_default();
             let answer = match hear(params.as_ref(), None, inbound.remove(0)) {
-                Act::Keep { address, note } => {
+                Act::Keep { was, .. } | Act::Forget { was } if !known(&was) => vec![CHANGED],
+                Act::Keep { note, .. } if all.full && now.as_ref() != Some(&note) => {
+                    [&[FAILED], &b"full"[..]].concat()
+                }
+                Act::Keep { address, note, .. } => {
                     all.notes.insert(key.clone(), note);
                     let address = ContractInstanceId::new(address);
                     if boxes.contains_key(&address) {
@@ -96,11 +106,11 @@ fn delegate(
                         [&[FAILED], &b"not found"[..]].concat()
                     }
                 }
-                Act::Read => match all.notes.get(&key) {
+                Act::Read => match now {
                     Some(note) => [&[NOTE], &note[..]].concat(),
                     None => vec![NO_NOTE],
                 },
-                Act::Forget => {
+                Act::Forget { .. } => {
                     all.notes.remove(&key);
                     vec![DONE]
                 }
@@ -201,6 +211,11 @@ pub async fn node_with_delegates() -> (String, Store, Arc<Mutex<Delegates>>) {
                         known.requests += usize::from(!matches!(request, ClientRequest::Close));
                         if known.breaks_at.is_some_and(|n| known.requests > n) {
                             break;
+                        }
+                    }
+                    if let ClientRequest::ContractOp(ContractRequest::Get { key, .. }) = &request {
+                        if known.lock().unwrap().sought.contains(key) {
+                            continue;
                         }
                     }
                     let answer: Result<HostResponse, ClientError> = {

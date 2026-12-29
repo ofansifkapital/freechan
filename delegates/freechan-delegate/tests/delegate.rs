@@ -22,13 +22,25 @@ fn is_refused(act: Act) -> bool {
 #[test]
 fn it_does_what_its_owner_asks() {
     for (owner, origin) in [(PAGE, page(PAGE)), ([0; 32], None)] {
-        let ask = |message| ask(owner, origin.clone(), message);
-        let (address, note) = (BOX, b"note".to_vec());
-        assert_eq!(ask(b"knote"), Act::Keep { address, note });
-        let note = vec![];
-        assert_eq!(ask(b"k"), Act::Keep { address, note });
+        let ask = |message: &[u8]| ask(owner, origin.clone(), message);
+        let address = BOX;
+        for (was, note) in [("", ""), ("", "new"), ("old", ""), ("old", "new")] {
+            let (was, note) = (was.as_bytes().to_vec(), note.as_bytes().to_vec());
+            let message = keep(&was, &note);
+            assert_eq!(ask(&message), Act::Keep { address, was, note });
+        }
+        for broken in [
+            &b"k"[..],
+            b"k\0\0\0",
+            b"k\x04\0\0\0old",
+            b"k\xff\xff\xff\xffold",
+        ] {
+            assert!(is_refused(ask(broken)));
+        }
         assert_eq!(ask(b"r"), Act::Read);
-        assert_eq!(ask(b"f"), Act::Forget);
+        let was = b"old".to_vec();
+        assert_eq!(ask(b"fold"), Act::Forget { was });
+        assert_eq!(ask(b"f"), Act::Forget { was: vec![] });
         assert_eq!(ask(b"l"), Act::Leave { address });
         assert!(is_refused(ask(b"x")));
         assert!(is_refused(ask(b"")));
@@ -43,7 +55,7 @@ fn it_tells_nobody_else_what_is_kept() {
         page([0; 32]),
         Some(MessageOrigin::Delegate(delegate)),
     ];
-    for message in [&b"knote"[..], b"r", b"f", b"l"] {
+    for message in [&keep(b"", b"note")[..], b"r", b"f", b"l"] {
         for origin in others.clone() {
             assert!(is_refused(ask(PAGE, origin, message)));
         }

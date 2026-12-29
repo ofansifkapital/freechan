@@ -7,6 +7,7 @@ use freechan_common::v2::*;
 use freechan_index::IndexState;
 use freechan_thread_shard::ThreadShardState;
 use freechan_tools::{hide, tag_list, testing::*};
+use freenet_stdlib::prelude::ContractInstanceId;
 use node::*;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
@@ -125,12 +126,16 @@ impl Place {
             .await
     }
 
+    /// As the page does it: once more if another tab is busy.
     async fn let_go(&self, board: &Board, thread: Id) {
-        let mut node = self.connect().await;
-        keeper()
-            .let_go_of_thread(&mut node, board, thread)
-            .await
-            .unwrap();
+        for _ in 0..20 {
+            let mut node = self.connect().await;
+            let ended = keeper().let_go_of_thread(&mut node, board, thread).await;
+            if ended.is_ok() {
+                return;
+            }
+        }
+        panic!("it cannot let go");
     }
 
     /// The boxes that the node keeps.
@@ -271,8 +276,8 @@ async fn it_keeps_nothing_that_the_page_would_not_show_and_never_loads_it_again(
     let before = at.delegates.lock().unwrap().requests;
     assert_eq!(at.keep(&board, &shown).await, done(2, 0, 2));
     assert!(at.loaded.lock().unwrap().is_empty());
-    // It reads the notes of two boxes and writes its own, twice. It asks for no file.
-    assert_eq!(at.delegates.lock().unwrap().requests - before, 4);
+    // It reads the notes of two boxes, writes its own, and checks two files. It asks for no file.
+    assert_eq!(at.delegates.lock().unwrap().requests - before, 5);
     at.let_go(&board, first.post_id()).await;
     assert!(at.is_clean());
 }
@@ -390,6 +395,166 @@ async fn after_a_move_it_lets_go_of_the_old_box_only_when_the_new_one_has_all_po
     assert!(at.is_clean());
 }
 
+/// The first post, and six replies with a file each.
+fn with_six_files(at: &Place) -> (Id, ThreadShardState, ThreadPage) {
+    let first = first_post(&member(1), "first", DATE, &["books"]);
+    let mut posts = vec![];
+    for i in 0..6 {
+        let file = at.file(&avif(i), "image.avif", true);
+        let post = reply(&member(2), first.post_id(), "a", DATE + i as i64);
+        posts.push(with(post, 2, &file, None));
+    }
+    let (thread, shown) = page(&first, &posts.iter().collect::<Vec<_>>());
+    (first.post_id(), thread, shown)
+}
+
+/// What two tabs do at the same time, the second after so many requests of the first. At the end the node keeps
+/// all or nothing, and nothing that nobody knows of.
+#[tokio::test]
+async fn two_tabs_do_not_get_in_each_others_way() {
+    for by_page in [false, true] {
+        for lets_go in [false, true] {
+            for is_kept in [false, true] {
+                for after in 1..40 {
+                    let (at, board) = (Place::new().await, new_board());
+                    at.delegates.lock().unwrap().by_page = by_page;
+                    at.delegates.lock().unwrap().can_leave = by_page;
+                    let (id, thread, shown) = with_six_files(&at);
+                    at.publish(&board, "2", &thread).await;
+                    if is_kept {
+                        assert_eq!(at.keep(&board, &shown).await, done(6, 0, 6));
+                    }
+                    at.delegates.lock().unwrap().requests = 0;
+                    let first_ended = Mutex::new(false);
+                    let first = async {
+                        let ended = at.keep(&board, &shown).await;
+                        *first_ended.lock().unwrap() = true;
+                        ended
+                    };
+                    let second = async {
+                        while at.delegates.lock().unwrap().requests < after
+                            && !*first_ended.lock().unwrap()
+                        {
+                            tokio::task::yield_now().await;
+                        }
+                        match lets_go {
+                            true => at.let_go(&board, id).await,
+                            false => drop(at.keep(&board, &shown).await),
+                        }
+                    };
+                    tokio::join!(first, second).0.ok();
+                    let what = format!("{by_page} {lets_go} {is_kept} {after}");
+                    let now = at.is_kept(&board, id).await.unwrap();
+                    assert!(now || lets_go, "{what}");
+                    assert!(!(now && lets_go && is_kept), "{what}: brought back");
+                    if now {
+                        assert_eq!(at.keep(&board, &shown).await, done(6, 0, 6), "{what}");
+                        assert_eq!(at.kept().len(), 7, "{what}");
+                        at.let_go(&board, id).await;
+                    }
+                    // Outside the browser, a note can stay behind. The next visit finds it.
+                    assert!(at.kept().is_empty(), "{what}");
+                    assert!(at.is_free() || !by_page, "{what}");
+                }
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_full_disk_loses_nothing_that_is_kept() {
+    let (at, board) = (Place::new().await, new_board());
+    let (id, thread, shown) = with_six_files(&at);
+    at.publish(&board, "2", &thread).await;
+    assert_eq!(at.keep(&board, &shown).await, done(6, 0, 6));
+    let mut fewer = shown.clone();
+    fewer.posts.pop();
+    at.delegates.lock().unwrap().full = true;
+    assert!(at.keep(&board, &fewer).await.is_err());
+    assert_eq!(at.is_kept(&board, id).await, Ok(true));
+    at.delegates.lock().unwrap().full = false;
+    at.let_go(&board, id).await;
+    assert!(at.is_clean());
+}
+
+#[tokio::test]
+async fn a_visit_repairs_what_the_node_has_lost() {
+    let (at, board) = (Place::new().await, new_board());
+    let (_, thread, shown) = with_six_files(&at);
+    at.publish(&board, "2", &thread).await;
+    assert_eq!(at.keep(&board, &shown).await, done(6, 0, 6));
+    for held in at.delegates.lock().unwrap().registered.values_mut() {
+        *held = None;
+    }
+    assert_eq!(at.keep(&board, &shown).await, done(6, 0, 6));
+    assert_eq!(at.kept().len(), 7);
+}
+
+/// This takes 10 seconds. If it waited for them, it would take minutes.
+#[tokio::test]
+async fn files_that_do_not_exist_do_not_hold_up_the_others() {
+    let (at, board) = (Place::new().await, new_board());
+    let good = at.file(&avif(1), "image.avif", true);
+    let first = first_post(&member(1), "first", DATE, &["books"]);
+    let mut posts = vec![with(
+        reply(&member(1), first.post_id(), "a", DATE),
+        1,
+        &good,
+        None,
+    )];
+    for n in 0..8 {
+        let mut lost = good.clone();
+        lost.address = Id::new([&[0, n][..], &[0; 30]].concat().try_into().unwrap());
+        let sought = ContractInstanceId::new(lost.address.into_array());
+        at.delegates.lock().unwrap().sought.insert(sought);
+        let post = reply(&member(2), first.post_id(), "a", DATE + 1 + n as i64);
+        posts.push(with(post, 2, &lost, None));
+    }
+    let (thread, shown) = page(&first, &posts.iter().collect::<Vec<_>>());
+    at.publish(&board, "2", &thread).await;
+    let load = async |path, limit| at.load(path, limit).await;
+    let mut node = at.connect().await;
+    let keeper = keeper();
+    let say = |progress: Progress| progress.kept == 0;
+    let ended = keeper.keep_thread(&mut node, &board, first.post_id(), &shown, &load, say);
+    let ended = tokio::time::timeout(std::time::Duration::from_secs(20), ended).await;
+    assert_eq!(ended, Ok(Ok(None)));
+    assert!(at.kept().contains(&good.address));
+}
+
+#[tokio::test]
+async fn an_empty_new_tag_page_does_not_replace_the_old_one() {
+    let (at, old, new) = (Place::new().await, old_board(), new_board());
+    let list = List::Tag("books".into());
+    let address = |board: &Board| Id::new(**board.list(&list).id());
+    let mut node = at.connect().await;
+    let code = |version| async move |p| Ok(code_of(p, version));
+    let front = IndexState {
+        tags: Some(tag_list(&admin(), 1, &["books"])),
+        ..Default::default()
+    };
+    deliver(&mut node, &new, &code("2"), &List::Front, &front)
+        .await
+        .unwrap();
+    let first = first_post(&member(1), "first", DATE, &["books"]);
+    let mut full = IndexState::default();
+    full.add(IndexState::from_change(DeltaPayload::Note(first.note())).unwrap());
+    deliver(&mut node, &old, &code("1"), &list, &full)
+        .await
+        .unwrap();
+    keeper().keep_page(&mut node, &old, &list).await.unwrap();
+    deliver(&mut node, &new, &code("2"), &list, &IndexState::default())
+        .await
+        .unwrap();
+    keeper().keep_page(&mut node, &new, &list).await.unwrap();
+    assert_eq!(at.kept(), [address(&old), address(&new)].into());
+    deliver(&mut node, &new, &code("2"), &list, &full)
+        .await
+        .unwrap();
+    keeper().keep_page(&mut node, &new, &list).await.unwrap();
+    assert_eq!(at.kept(), [address(&new)].into());
+}
+
 /// Wherever it stops, opening the thread again finishes it, and letting go leaves nothing behind.
 #[tokio::test]
 async fn it_can_stop_anywhere() {
@@ -435,25 +600,17 @@ async fn it_can_stop_anywhere() {
 #[tokio::test]
 async fn it_stops_when_another_tab_lets_go() {
     let (at, board) = (Place::new().await, new_board());
-    let first = first_post(&member(1), "first", DATE, &["books"]);
-    let mut posts = vec![];
-    for i in 0..6 {
-        let file = at.file(&avif(i), "image.avif", true);
-        let post = reply(&member(2), first.post_id(), "a", DATE + i as i64);
-        posts.push(with(post, 2, &file, None));
-    }
-    let (thread, shown) = page(&first, &posts.iter().collect::<Vec<_>>());
+    let (id, thread, shown) = with_six_files(&at);
     at.publish(&board, "2", &thread).await;
     let count = Mutex::new(0);
     let load = async |path, limit| {
         *count.lock().unwrap() += 1;
         if *count.lock().unwrap() == 6 {
-            at.let_go(&board, first.post_id()).await;
+            at.let_go(&board, id).await;
         }
         at.load(path, limit).await
     };
     let mut node = at.connect().await;
-    let id = first.post_id();
     let ended = keeper()
         .keep_thread(&mut node, &board, id, &shown, &load, |_| true)
         .await;
@@ -512,7 +669,7 @@ async fn it_stops_when_it_is_told_to() {
     let (at, board) = (Place::new().await, new_board());
     let first = first_post(&member(1), "first", DATE, &["books"]);
     let mut posts = vec![];
-    for i in 0..9 {
+    for i in 0..10 {
         let file = at.file(&avif(i), "image.avif", true);
         let post = reply(&member(2), first.post_id(), "a", DATE + i as i64);
         posts.push(with(post, 2, &file, None));
@@ -526,7 +683,7 @@ async fn it_stops_when_it_is_told_to() {
         .keep_thread(&mut node, &board, id, &shown, &load, say)
         .await;
     assert_eq!(ended, Ok(None));
-    assert_eq!(at.kept().len(), 5);
+    assert_eq!(at.kept().len(), 9);
     at.let_go(&board, id).await;
     assert!(at.is_clean());
 }

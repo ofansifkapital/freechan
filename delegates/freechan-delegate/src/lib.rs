@@ -5,10 +5,10 @@
 
 use freenet_stdlib::prelude::*;
 
-/// What a client asks for: one of these, and after `KEEP` the note.
+/// Subscribes to the box, and stores a note. `keep` makes this message.
 pub const KEEP: u8 = b'k';
 pub const READ: u8 = b'r';
-/// Deletes the note. Freenet does not do it when it removes a delegate.
+/// Deletes the note, which comes after it. Freenet does not do that when it removes a delegate.
 pub const FORGET: u8 = b'f';
 /// Ends the subscription. Freenet 1.0.0 refuses that: there, only removing the delegate from outside the
 /// browser ends it.
@@ -18,6 +18,8 @@ pub const LEAVE: u8 = b'l';
 pub const DONE: u8 = b'd';
 pub const NOTE: u8 = b'n';
 pub const NO_NOTE: u8 = b'-';
+/// The note is not the one that the client knows, so nothing was done.
+pub const CHANGED: u8 = b'c';
 pub const FAILED: u8 = b'e';
 
 /// The address of the box, and that of the webUI that may ask, or zeros for a program outside the
@@ -26,14 +28,35 @@ pub fn settings(keeps: [u8; 32], owner: [u8; 32], more: &[u8]) -> Vec<u8> {
     [&keeps[..], &owner, more].concat()
 }
 
+/// The message that replaces the note `was` with another. No note counts as an empty one.
+pub fn keep(was: &[u8], note: &[u8]) -> Vec<u8> {
+    let length = (was.len() as u32).to_le_bytes();
+    [&[KEEP], &length[..], was, note].concat()
+}
+
+/// The two notes of `keep`.
+fn notes(message: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
+    let (length, notes) = message.split_first_chunk()?;
+    let (was, note) = notes.split_at_checked(u32::from_le_bytes(*length) as usize)?;
+    Some((was.to_vec(), note.to_vec()))
+}
+
 const SECRET: &[u8] = b"note";
 
 #[derive(Debug, PartialEq)]
 pub enum Act {
-    Keep { address: [u8; 32], note: Vec<u8> },
+    Keep {
+        address: [u8; 32],
+        was: Vec<u8>,
+        note: Vec<u8>,
+    },
     Read,
-    Forget,
-    Leave { address: [u8; 32] },
+    Forget {
+        was: Vec<u8>,
+    },
+    Leave {
+        address: [u8; 32],
+    },
     Say(Vec<u8>),
     Nothing,
 }
@@ -66,12 +89,12 @@ pub fn hear(settings: &[u8], origin: Option<&MessageOrigin>, message: InboundDel
             };
             match message.payload.split_first() {
                 _ if !ours => Act::Say(failed("this is not the page that keeps this")),
-                Some((&KEEP, note)) => Act::Keep {
-                    address,
-                    note: note.to_vec(),
+                Some((&KEEP, rest)) => match notes(rest) {
+                    Some((was, note)) => Act::Keep { address, was, note },
+                    None => Act::Say(failed("the message is too short")),
                 },
                 Some((&READ, _)) => Act::Read,
-                Some((&FORGET, _)) => Act::Forget,
+                Some((&FORGET, was)) => Act::Forget { was: was.to_vec() },
                 Some((&LEAVE, _)) => Act::Leave { address },
                 _ => Act::Say(failed("this is not something that it does")),
             }
@@ -93,21 +116,22 @@ impl DelegateInterface for Keeper {
         origin: Option<MessageOrigin>,
         message: InboundDelegateMsg,
     ) -> Result<Vec<OutboundDelegateMsg>, DelegateError> {
+        let now = ctx.get_secret(SECRET);
+        let known = |was: &[u8]| was == now.as_deref().unwrap_or_default();
         let say = match hear(settings.as_ref(), origin.as_ref(), message) {
-            Act::Keep { address, note } => {
-                // Freenet keeps old versions of what is only replaced.
-                ctx.remove_secret(SECRET);
-                if ctx.set_secret(SECRET, &note) {
+            Act::Keep { was, .. } | Act::Forget { was } if !known(&was) => vec![CHANGED],
+            Act::Keep { address, note, .. } => {
+                if now.as_ref() == Some(&note) || ctx.set_secret(SECRET, &note) {
                     let address = ContractInstanceId::new(address);
                     return Ok(vec![SubscribeContractRequest::new(address).into()]);
                 }
                 failed("your Freenet node could not store the note")
             }
-            Act::Read => match ctx.get_secret(SECRET) {
+            Act::Read => match now {
                 Some(note) => [&[NOTE], &note[..]].concat(),
                 None => vec![NO_NOTE],
             },
-            Act::Forget => {
+            Act::Forget { .. } => {
                 ctx.remove_secret(SECRET);
                 match ctx.has_secret(SECRET) {
                     false => vec![DONE],

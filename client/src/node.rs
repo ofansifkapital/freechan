@@ -6,16 +6,12 @@ use freenet_stdlib::client_api::{
 };
 use freenet_stdlib::prelude::*;
 use serde::de::DeserializeOwned;
-use std::{
-    collections::{HashMap, HashSet},
-    future::Future,
-    time::Duration,
-};
+use std::{collections::HashMap, future::Future, time::Duration};
 
 type Answer = Result<HostResponse, ClientError>;
 
 /// For one answer. A slow network needs long for a large file.
-const PATIENCE: Duration = Duration::from_secs(120);
+pub(crate) const PATIENCE: Duration = Duration::from_secs(120);
 /// Boxes to ask for at the same time.
 const OPEN: usize = 32;
 
@@ -298,36 +294,38 @@ impl Node {
         &mut self,
         addresses: &[ContractInstanceId],
     ) -> Result<Vec<Option<Vec<u8>>>, String> {
-        let all = self.boxes(addresses).await?.into_iter();
-        Ok(all
-            .map(|found| found.map(|(_, contents)| contents))
-            .collect())
+        let mut all = vec![];
+        for part in addresses.chunks(OPEN) {
+            for found in self.boxes(part, PATIENCE).await? {
+                all.push(found.ok_or(LATE)?.map(|(_, contents)| contents));
+            }
+        }
+        Ok(all)
     }
 
-    /// As `contents`, with the program of each box.
-    pub async fn boxes(
+    /// Asks for different boxes at once, each with its program, and waits only so long. `None` for each
+    /// that has not answered by then.
+    pub(crate) async fn boxes(
         &mut self,
         addresses: &[ContractInstanceId],
-    ) -> Result<Vec<Option<Found>>, String> {
-        let mut found = HashMap::new();
-        for part in addresses.chunks(OPEN) {
-            for address in part {
-                self.ask(address).await?;
-            }
-            in_time(async {
-                let mut open: HashSet<_> = part.iter().copied().collect();
-                while !open.is_empty() {
-                    let (from, contents) = self.found().await?;
-                    if open.remove(&from) {
-                        found.insert(from, contents);
-                    }
-                }
-                Ok(())
-            })
-            .await?;
+        patience: Duration,
+    ) -> Result<Vec<Option<Option<Found>>>, String> {
+        for address in addresses {
+            self.ask(address).await?;
         }
-        let take = |address| found.remove(address).flatten();
-        Ok(addresses.iter().map(take).collect())
+        let mut found = HashMap::new();
+        let all = async {
+            while found.len() < addresses.len() {
+                let (from, contents) = self.found().await?;
+                // Or a late answer to an earlier question.
+                if addresses.contains(&from) {
+                    found.insert(from, contents);
+                }
+            }
+            Ok::<_, String>(())
+        };
+        within(patience, all).await.unwrap_or(Ok(()))?;
+        Ok(addresses.iter().map(|a| found.remove(a)).collect())
     }
 }
 
@@ -336,19 +334,27 @@ fn held(key: &ContractKey, contents: Vec<u8>) -> Option<Found> {
     (!contents.is_empty()).then_some((*key.code_hash(), contents))
 }
 
+const LATE: &str = "Freenet does not answer. Try again.";
+
 async fn in_time<T>(work: impl Future<Output = Result<T, String>>) -> Result<T, String> {
+    let done = within(PATIENCE, work).await;
+    done.unwrap_or_else(|| Err(LATE.into()))
+}
+
+/// `None` if it takes longer.
+async fn within<T>(patience: Duration, work: impl Future<Output = T>) -> Option<T> {
     #[cfg(not(target_family = "wasm"))]
-    let done = tokio::time::timeout(PATIENCE, work).await.ok();
+    let done = tokio::time::timeout(patience, work).await.ok();
     #[cfg(target_family = "wasm")]
     let done = {
         use futures::future::{select, Either};
-        let late = gloo_timers::future::sleep(PATIENCE);
+        let late = gloo_timers::future::sleep(patience);
         match select(std::pin::pin!(work), late).await {
             Either::Left((done, _)) => Some(done),
             Either::Right(_) => None,
         }
     };
-    done.unwrap_or_else(|| Err("Freenet does not answer. Try again.".into()))
+    done
 }
 
 /// Reads the contents of a box.
