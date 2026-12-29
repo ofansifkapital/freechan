@@ -223,12 +223,16 @@ test("a new member makes a key here, and gets in with it and its certificate", a
   const line = app.getByLabel("Public key");
   await expect(app.getByLabel("Secret key")).toBeVisible();
   await expect(line).toHaveCount(0);
+  await expect(button(app, "I have saved it")).toBeDisabled();
   const saving = page.waitForEvent("download");
   await app.getByRole("link", { name: "Save as a file" }).click();
   const saved = await saving;
   expect(saved.suggestedFilename()).toBe(`${mine}.txt`);
   const secret = readFileSync(await saved.path(), "utf8");
   expect(secret).toBe(await app.getByLabel("Secret key").inputValue());
+  await button(app, "I have saved it").click();
+  // Now nobody can send the wrong one.
+  await expect(app.getByLabel("Secret key")).toHaveCount(0);
   await expect(app.getByRole("dialog")).toContainText("Send this line to the person who invited you.");
   const open = await line.inputValue();
   expect(open).toMatch(/^ssh-ed25519 AAAA\S+ [a-z]+\.[0-9a-f]{6}$/);
@@ -239,8 +243,10 @@ test("a new member makes a key here, and gets in with it and its certificate", a
   expect(from).toBeGreaterThan(4);
   const half = bytes.subarray(from, from + 32);
   expect(sent.length).toBeGreaterThan(0);
-  for (const form of ["latin1", "hex", "base64"] as const)
-    expect(sent.filter((text) => text.includes(half.toString(form)))).toEqual([]);
+  const inText = secret.split("\n").filter((part) => part.length === 70);
+  expect(inText.length).toBeGreaterThan(3);
+  const forms = [...inText, ...inText.map(encodeURIComponent), half.toString("latin1"), half.toString("hex"), half.toString("base64")];
+  expect(sent.filter((text) => forms.some((form) => text.includes(form)))).toEqual([]);
 
   // Days can pass until the certificate comes.
   await page.reload();
@@ -271,6 +277,30 @@ test("a new member makes a key here, and gets in with it and its certificate", a
   await login(app, whole);
   await expect(app.locator(".login .author")).toHaveText(mine);
   await expect(app.getByRole("dialog")).toHaveCount(0);
+});
+
+test("a new key can also be copied, with the button or by hand", async ({ page, app }) => {
+  const save = button(app, "I have saved it");
+  for (const byHand of [false, true]) {
+    await button(app, "New ID").click();
+    await button(app, "Take this name").click();
+    await expect(save).toBeDisabled();
+    if (byHand) {
+      await app.getByLabel("Secret key").click();
+      await page.keyboard.press("Control+A");
+      await page.keyboard.press("Control+C");
+    } else {
+      await button(app, "Copy").click();
+      await expect(button(app, "Copied")).toBeVisible();
+    }
+    const secret = await app.getByLabel("Secret key").inputValue();
+    await save.click();
+    await button(app, "Close").click();
+    await button(app, "Import ID").click();
+    await box(app).press("Control+V");
+    await expect(box(app)).toHaveValue(secret);
+    await button(app, "Cancel").click();
+  }
 });
 
 test("a wrong key does not log in, and says why", async ({ app }) => {

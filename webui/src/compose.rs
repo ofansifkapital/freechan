@@ -225,7 +225,7 @@ pub fn Compose(board: Board, #[props(default)] thread: Option<Id>) -> Element {
         signed,
     } = writing.unwrap_or_default();
     if session.member.read().is_none() {
-        return rsx! { Note { text: "Import your ID to write." } };
+        return rsx! { Note { text: "Import your ID to write, or make a new one." } };
     }
     let waits = busy.is_some() || signed.is_some();
     let link = pasted.clone();

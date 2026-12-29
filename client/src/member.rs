@@ -170,13 +170,13 @@ impl Member {
     /// member to read.
     pub fn read(text: &str, board: &Board) -> Result<Self, String> {
         let after = text.split_once(START).map(|(_, after)| after);
-        let Some((secret, below)) = after.and_then(|after| after.split_once(END)) else {
+        let Some((secret, _)) = after.and_then(|after| after.split_once(END)) else {
             return Err(format!(
                 "This is not a complete SkeletonKey. It starts with {START}."
             ));
         };
         let key = read_secret(secret)?;
-        let certificate = read_certificate(below, &public(&key))?;
+        let certificate = read_certificate(text, &public(&key))?;
         Self::new(&key.to_bytes().into(), Pass::read(&certificate, board)?)
     }
 
@@ -228,9 +228,10 @@ pub fn public_text(key: &Id, comment: &str) -> String {
     format!("ssh-ed25519 {key} {comment}\n")
 }
 
-/// Mail may break long lines, and add spaces, empty lines, and `>` before each line.
+/// Mail may break long lines, and add spaces, empty lines, and `>` before each line. Chat programs may add
+/// characters that nobody sees.
 fn unfold(text: &str) -> String {
-    let added = |c: char| c.is_whitespace() || c == '>';
+    let added = |c: char| c.is_whitespace() || c == '>' || !c.is_ascii();
     text.replace(added, "")
 }
 
@@ -258,9 +259,9 @@ pub fn certificate_text(certificate: &Certificate, issuer: &Id, member: &Id) -> 
     format!("-----BEGIN {TITLE}\n{CERTIFICATE} {bytes} {name}\n-----END {TITLE}\n")
 }
 
-/// Finds the bytes of a certificate for this member in a text.
+/// Finds the bytes of the last certificate in a text. Without one, this member needs one.
 fn read_certificate(text: &str, member: &Id) -> Result<Vec<u8>, String> {
-    let (_, after) = text.split_once(CERTIFICATE).ok_or_else(|| {
+    let (_, after) = text.rsplit_once(CERTIFICATE).ok_or_else(|| {
         let line = public_text(member, &name(member));
         format!("The certificate is missing. It starts with {CERTIFICATE}. To get one, send this line to the person who invited you: {line}")
     })?;

@@ -50,6 +50,13 @@ fn an_exported_key_can_be_imported() {
             .map(|line| format!("> {line}\n"))
             .collect::<String>()
     ));
+    // Chat programs add characters that nobody sees.
+    assert!(good(&text.replace("AAAA", "AA\u{200b}A\u{ad}A")));
+    // The certificate can come first. After an older one, the last one counts.
+    let (key, certificate) = text.split_at(text.find(FRAME).unwrap());
+    assert!(good(&format!("{certificate}{key}")));
+    let older = OPENSSH.split_once("KEY-----\nssh").unwrap().1;
+    assert!(good(&format!("{key}ssh{older}{certificate}")));
     // Some mail programs cut long lines.
     let (key, certificate) = text.split_at(text.len() - 300);
     assert!(good(&format!("{key}\n{certificate}")));
@@ -106,8 +113,6 @@ fn a_wrong_key_is_refused_with_a_reason() {
     let missing = error(key);
     assert!(missing.contains("certificate is missing") && missing.contains(line.trim_end()));
     assert!(error(&format!("{key}{line}")).contains("certificate is missing"));
-    // OpenSSH does not read a certificate above the key either.
-    assert!(error(&format!("{certificate}{key}")).contains("certificate is missing"));
     assert!(error(&text[..key.len() + 200]).contains("damaged"));
     assert!(error(&text.replace("b3BlbnNz", "b3BlbnNx")).contains("secret part"));
     assert!(error(&format!("{LOCKED}{certificate}")).contains("passphrase"));

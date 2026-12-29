@@ -123,6 +123,8 @@ fn LogOut(done: EventHandler<()>) -> Element {
 fn New(done: EventHandler<()>) -> Element {
     let mut key = use_signal(new_key);
     let mut taken = use_signal(|| false);
+    // The member took a copy, and then said that it is safe.
+    let mut copied = use_signal(|| false);
     let mut saved = use_signal(|| false);
     let id = public(&key.read());
     let own = name(&id);
@@ -137,20 +139,22 @@ fn New(done: EventHandler<()>) -> Element {
                 button { onclick: move |_| key.set(new_key()), "Another name" }
                 button { onclick: move |_| taken.set(true), "Take this name" }
             }
-        } else {
-            p { "This is the secret key of {own}. Whoever has it can write in your name, so show it to nobody. Save it now, in a safe place: this page does not keep it, and nobody can give you a lost one again." }
+        } else if !saved() {
+            p { "This is the secret key of {own}. Whoever has it can write in your name, so show it to nobody. Save it now, in a safe place: this page does not keep it, and nobody can give you a lost one again. If you copy it, paste it there before you go on. If you save it as a file, look whether the file is there." }
             Text {
                 label: "Secret key",
                 text: secret_text(&key.read()),
                 file: "{own}.txt",
                 done,
-                taken: move |()| saved.set(true),
+                taken: move |()| copied.set(true),
             }
-            if saved() {
-                p { "Send this line to the person who invited you. It is not secret, but whoever sees it knows your name here." }
-                Text { label: "Public key", text: public_text(&id, &own).trim_end() }
-                p { "You get a certificate back. Then click \"Import ID\", and bring your secret key and the certificate." }
+            p { class: "buttons",
+                button { disabled: !copied(), onclick: move |_| saved.set(true), "I have saved it" }
             }
+        } else {
+            p { "Send this line to the person who invited you. It is not secret, but whoever sees it knows your name here." }
+            Text { label: "Public key", text: public_text(&id, &own).trim_end(), done }
+            p { "You get a certificate back. Then click \"Import ID\", and bring your secret key and the certificate." }
         }
     }
 }
@@ -190,7 +194,7 @@ fn Import(board: Board, done: EventHandler<()>) -> Element {
     }
     rsx! {
         h2 { "Import ID" }
-        p { "Paste your SkeletonKey here, or choose the file you keep it in. It stays in your Freenet node until you log out. Everyone who uses this computer can write as you until then." }
+        p { "Paste your SkeletonKey or your secret key here, or choose the file you keep it in. It stays in your Freenet node until you log out. Everyone who uses this computer can write as you until then." }
         // Some browsers send text to a server to check its spelling.
         textarea {
             aria_label: "SkeletonKey",
@@ -275,10 +279,10 @@ fn Text(
     label: String,
     text: String,
     file: Option<String>,
-    done: Option<EventHandler<()>>,
+    done: EventHandler<()>,
     #[props(default)] taken: EventHandler<()>,
 ) -> Element {
-    let mut copied = use_signal(|| false);
+    let mut copied = use_signal(|| "Copy");
     // Not the text itself as the address: browsers keep the addresses of downloads.
     let address = use_hook(|| {
         let parts = js_sys::Array::of1(&text.as_str().into());
@@ -299,10 +303,8 @@ fn Text(
             shown.select();
             // Freenet's page wrapper blocks the newer way.
             let document = document.unchecked_ref::<web_sys::HtmlDocument>();
-            copied.set(document.exec_command("copy").unwrap_or(false));
-        }
-        if copied() {
-            taken.call(());
+            let done = document.exec_command("copy").unwrap_or(false);
+            copied.set(if done { "Copied" } else { "Press Ctrl+C" });
         }
     };
     rsx! {
@@ -313,12 +315,11 @@ fn Text(
             spellcheck: false,
             autocomplete: "off",
             value: "{text}",
+            oncopy: move |_| taken.call(()),
             onmounted: move |event| shown.set(Some(event.data().as_web_event().unchecked_into())),
         }
         p { class: "buttons",
-            if let Some(done) = done {
-                button { onclick: move |_| done.call(()), "Close" }
-            }
+            button { onclick: move |_| done.call(()), "Close" }
             if let Some(file) = &file {
                 a {
                     href: "{address}",
@@ -328,7 +329,7 @@ fn Text(
                     "Save as a file"
                 }
             }
-            button { onclick: copy, if copied() { "Copied" } else { "Copy" } }
+            button { onclick: copy, "{copied}" }
         }
     }
 }
