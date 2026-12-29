@@ -1,31 +1,24 @@
 # Handoff
 
-Written on commit: 4ae308a6ceca5eb8c303ce6c636e8cc2876c5e31
+Written on commit: 56e2083
 Date: 29 December 2026
-Branch: claude/freechan-delegate
+Branch: claude/keep-threads
 
-Done: sessions 1 to 10, voting (11), new posts by themselves (14) and staying logged in (15). **testchan, the trial board, is on the real
-Freenet since 29 December.** It was built from `257b64c`, so it has no voting, and logging in lasts only as long as the page is open.
-
-**The plan changed on 29 December: members keep the threads, not our VPS.** See "Members keep the threads" below.
+Done: sessions 1 to 10, voting (11), new posts by themselves (14), staying logged in (15), and keeping threads. **testchan, the trial board, is on
+the real Freenet since 29 December.** It was built from `257b64c`, so it has no voting and no button "Keep", and logging in lasts only as long as the page
+is open.
 
 The order from here:
 
-1. **`freechan-annals` is not installed**, neither on the VPS nor on the Raspberry Pi.
-2. **The archive and the profiles are removed** (29 December, with the user), from the contracts, the clients and the tools. testchan keeps its own
-   until its move (point 5). Then `contracts/built/profile.wasm` goes too. **Rehearse that move again first**, on a private
-   board made with `contracts/built`: the last rehearsal still had both.
-3. **A delegate keeps a box: tested on 29 December, on private networks.** See "Members keep the threads". `freechan-delegate` itself is not
-   built yet.
-4. **Rename the old delegate to `skeletonkey-delegate`, and build the new `freechan-delegate`**, after settling its open questions with the
-   user, one at a time. testchan has no delegate yet, so the renaming logs nobody out.
-5. testchan's first real move, to the contracts with voting: `docs/launch.md`, "Moving to new contracts", but without its step about
-   `freechan-annals`. Only then is `contracts/built/` replaced, with `tools/build.sh contracts contracts/built`. The programs must be built again
-   too. Both delegates arrive with the same webUI. Until this move, testchan's webUI can only be built from `257b64c`, because the new one needs a
-   contract that testchan does not have. **Copy its `board.json` first, and use no new `freechan-admin` on it before the move:** once `approve` or
-   `move` has saved that file, the old programs cannot read it any more (tested).
-6. Then members get the address. Nobody has it yet.
-7. Remove `freechan-annals`, its service file and what the documents say about it.
+1. **The user looks at what was built while they were away** ("Keeping threads" below), answers the two questions there, and merges the branch.
+2. testchan's first real move, to the contracts with voting: `docs/launch.md`, "Moving to new contracts". Only then is `contracts/built/` replaced, with
+   `tools/build.sh contracts contracts/built`, and `contracts/built/profile.wasm` goes too. The programs must be built again. **Rehearse this move
+   first**, on a private board made with `contracts/built`: the last rehearsal still had the archive and the profiles. Both delegates arrive
+   with the same webUI, and from then on neither may change. Until this move, testchan's webUI can only be built from `257b64c`, because the new one
+   needs a contract that testchan does not have. **Copy its `board.json` first, and use no new `freechan-admin` on it before the move:** once `approve`
+   or `move` has saved that file, the old programs cannot read it any more (tested).
+3. Then members get the address. Nobody has it yet. A thread on the board explains the button: "Keep the threads you start."
+4. Remove `freechan-annals`, its service file and what `docs/design.md` says about it. It is installed nowhere.
 
 **How the user wants to work**, said on 29 December when a session went too fast: say what a step does, then wait for their yes, also when the step
 stays on this computer. Show the full command. After a detour, say again where we are.
@@ -33,54 +26,52 @@ stays on this computer. Show the full command. After a detour, say again where w
 What freechan is: `docs/what-freechan-is.md`. How we work: `AGENTS.md`. We finish it with the user, one topic per session, in the
 order below. The aim for the launch with the real keys is 1 January.
 
-## Members keep the threads
+## Keeping threads
 
-Decided by the user on 29 December. A board should not depend on one server, as a forum does. **A thread lives as long as somebody is interested
-in it.** Whoever wants to keep one clicks a button, and their own node keeps it. The admin does the same, for example on the Raspberry Pi. A
-thread that nobody keeps may disappear, and that is right. The risk that everybody thinks somebody else keeps it is accepted: the readme and a
-thread on the board will explain the button. No page of the board lists old threads. Whoever wants an archive saves one outside Freenet (see 20).
+Decided by the user on 29 December: a board should not depend on one server. **A thread lives as long as somebody is interested in it.** The admin
+clicks the button too, for example on the Raspberry Pi. A thread that nobody keeps may disappear, and that is right. The risk that everybody thinks somebody
+else keeps it is accepted. No page of the board lists old threads. Whoever wants an archive saves one outside Freenet (see 20).
 
-How it works, read in the source of Freenet 1.0.0 and in its issues:
-
-- A node evicts first the boxes that nobody subscribes to, then those that only other nodes subscribe to through it, and last those that a program
-  on the same computer subscribes to. It evicts nothing while there is room. A subscription of a delegate belongs to the last group, goes on when the
-  browser is closed, and comes back after a restart.
-- Freenet has no "pin". On 28 December its maintainer declined one and advised a delegate that subscribes, because the nodes along the way then
-  hold the box too: <https://github.com/freenet/freenet-core/issues/5041>.
-- One delegate can hold 256 subscriptions, and then drops the least active. The same program with other settings is another delegate, with 256 of
-  its own. A node saves at most 4,096 for all delegates of all apps together.
-- A delegate cannot end a single subscription (<https://github.com/freenet/freenet-core/issues/5600>, open). Removing the delegate ends all of its own. So
-  the idea is **one small delegate for each kept thread**, with the thread in its settings. They share one program, which Freenet deletes only with
-  the last of them.
-- A delegate is not told when a subscription does not count (<https://github.com/freenet/freenet-core/issues/5565>, open).
-
-Tested on 29 December with a trial delegate of about 30 lines, one for each box, and no page open:
-
-- On a node that may hold 40 MB, 90 MB of other files pushed out all 3 files that were only opened, and none of 10 that were kept. The same
-  again after a restart of the node: 3 of 3 threads and 10 of 10 files stayed, and nothing that was only opened.
-- After one delegate was removed, its file was pushed out, and the 12 other boxes stayed. The shared program goes with the last delegate.
-- A new reader found the threads and files on that one node, with their author gone and the gateway emptied.
-- New replies arrived, also after a restart, and 11 minutes after another delegate was removed. **But threads that were only opened got them
-  too**, on up to 8 connected nodes. So these small networks do not show whether keeping also brings the news on the real one.
-- A node without any connection keeps its boxes but gets no news. When both ends of its only connection restarted at once, it needed more than
-  2 minutes to come back.
-- Not tested: the real network, a real browser that hands over the delegate, a node with thousands of boxes, and the limit of 256.
-
-Agreed: it needs no SkeletonKey. The front page (with the tags and the bans), the webUI and the reputation box are kept for every user by
-themselves. The button says that other nodes may see which threads somebody keeps, which can weaken a mask. Whoever needs more runs Freenet on a rented
-server. A thread that nobody has any more needs a clear message, because Freenet searches for about a minute.
-
-Settled with the user, one question at a time, on 29 December:
+`docs/design.md`, "Keeping the board", says how it works, what it cannot do, and what it costs. Settled with the user, one question at a time:
 
 - Keeping a thread keeps everything: text, pictures, videos and previews. There is no setting for it.
-- The page does the work, and the delegate stays tiny, because it must never change after its release. Each box has a delegate of its own,
-  which subscribes to it and holds a short note for the page. It answers only whoever set it up.
-- Opening a kept thread brings its keeping up to date: new pictures, those of hidden posts and banned members, and a move.
-- Only the button keeps a thread, also one that the member starts. Everyone keeps the front page, all tag pages, the reputation box and the
-  webUI by themselves.
-- The page keeps a file only if its box belongs to our file contract and is no larger than our largest file needs, and if the webUI
-  would show it. No contract can check this: a post can name the address of any box.
+- The page does the work, and the delegate stays tiny, because it must never change after its release.
+- Only the button keeps a thread, also one that the member starts. Everyone keeps the front page, all tag pages, the reputation box and the webUI by
+  themselves.
+- The page keeps a file only if the webUI would show it. No contract can check this: a post can name the address of any box.
 - Nobody reports full threads. The admin sees them in the webUI, and closes them.
+
+Built on the same day, while the user was away. What they do not know yet:
+
+- **Letting go works only in part.** Freenet 1.0.0 gives a web page no way to end what a delegate keeps (read in its source, and seen in a node). The node
+  stops adding, but holds what it has. Our delegate asks to unsubscribe all the same, so this should work without a change of ours once Freenet allows it:
+  <https://github.com/freenet/freenet-core/issues/5600>. The button says so.
+- **About four full threads with pictures fill the list of 4,096 subscriptions** that a node remembers, for all apps together. This comes from one
+  delegate for each box. Keeping goes on beyond that, but after a restart the thread must be opened once.
+
+Two questions for them:
+
+1. **Is that good enough for the release, or do we wait for Freenet?** Recommended: release it. Nothing is lost by it but room on the disk, and the button warns.
+2. **Should other Freenet apps be unable to find out which threads somebody keeps?** Another app that the member opens can ask their node whether there is
+   a delegate of ours for a thread that the app knows of (read, not tried). It cannot read or change anything. A random secret in the settings of each delegate
+   (`more`) would prevent it, without another delegate. But the secret is kept in one note, and whoever loses that loses all that they keep. It
+   must be decided before the release, because it forgets what was kept until then.
+
+Known and left alone:
+
+- A post can name a box of up to 50 MB that is not ours. It is loaded once by whoever keeps the thread, up to 8 at a time, and then refused for good.
+- A file whose box is there but does not have the name in the post counts as "not found yet", and is asked for at each visit (assumed).
+- For a program outside the browser, the owner in the settings is zeros. If a node takes connections from other computers, these can read and
+  delete its notes (read). No such program exists yet.
+- Not tested: the real network, a Raspberry Pi, Firefox and Safari.
+
+How it was tested, on private networks with Freenet 1.0.0: 198 Rust tests, and all 70 browser tests in one run on a new board. With the real delegate, by a program outside the
+browser: a full thread with 1,001 boxes, a restart of the node, and two clients that keep and let go at the same time.
+
+A fresh agent reviewed it twice. The first time it found that a full disk, a second tab, or one member with false files could spoil what is kept; the second
+time, that letting go was undone when it was interrupted, and that the delegate could end what another tab had just kept. All of it is repaired, with
+tests that failed before. **Nobody else has read the repairs after the second look** (the commit "finish letting go of a thread"). In the delegate that is one
+line, which the reviewer proposed. Let a fresh agent read the delegate once more before testchan gets it, because it can never change after that.
 
 ## Questions for the user
 
@@ -104,15 +95,14 @@ webUI and the front page with its tags. There are no members and no posts yet.
 tried the buttons in Firefox too, and likes them. A fresh review found no fault in the contracts, five in the client and one missing
 step in the move instructions. All are repaired, each with a test that fails without the repair.
 
-**Full threads.** A thread with 500 posts says so and has no form. `freechan-annals` prints `full, to be closed: <link>` once a day
-until the admin closes it. A box cannot close itself for good, because two copies can each get another last reply.
+**Full threads.** A thread with 500 posts says so and has no form, until the admin closes it. A box cannot close itself for good, because two copies can each get another last reply.
 
 **The admin's duties**, in `docs/launch.md`. The user, on 28 December: "We shouldn't try to "algorithmize" good human governance."
 Noticing floods, banning, raising the price or stopping to issue keys is a person's work. So the limits for each member stay as they
 are: 100 replies in a thread, 200 notes on the front page.
 
-**Staying logged in** (`claude/delegate`). `docs/keys.md`, "Staying logged in". Built as decided. **A change of
-`delegate/freechan-delegate.wasm` logs everyone out**, and carrying a key from an old delegate to a new one is not built. After the
+**Staying logged in** (`claude/delegate`). `docs/keys.md`, "Staying logged in". Built as decided. The delegate is called `skeletonkey-delegate` now. **A
+change of `delegates/built/skeletonkey-delegate.wasm` logs everyone out**, and carrying a key from an old delegate to a new one is not built. After the
 first release, change it only together with that.
 
 Four fresh reviews found no way to get the key out without the member's yes. The first two found that "Import ID" and "Log out" could
@@ -186,10 +176,14 @@ A stress test of the real network gets a board of its own, `stresschan`.
   are gone after a restart: put them into `rc.local` then.
 - `~/freechan-webui-work`: tools for tests. `. env.sh` sets the paths, `bin1` has Freenet 1.0.0 and `fdev`, `par.sh <packages>` runs
   Rust tests side by side, and `commit.sh` commits what is staged in the way that `AGENTS.md` wants.
-- `~/freechan-voting`: the tests of voting and of the delegate. The private test board that runs since 29 December, on ports 7571 and 7572, is
-  in `~/freechan-ban/net`: stop it with `tools/test-board.sh stop ~/freechan-ban/net` before starting another. Start the scripts with `sh`. The voting tests need a fresh board, or old votes make them fail. `ff.py` tries the login in a real Firefox. `all.sh` runs every browser test on a fresh board (about 5 minutes; only once at a time),
-  `moves.sh` only the moves, and `break.py` takes checks out of the voting code to see whether tests notice.
-- `~/freechan-keep`: the trial delegate, the program that tested it (`driver`, networks 1 to 4) and its `results`.
+- `~/freechan-voting`: the tests of voting and of staying logged in. `env.sh` sets the paths. Start the scripts with `sh`. The voting tests need a fresh
+  board, or old votes make them fail. `ff.py` tries the login in a real Firefox. `moves.sh` runs only the moves, and `break.py` takes checks out of the
+  voting code to see whether tests notice.
+- `~/freechan-keep`: `allkeep.sh <name>` makes a fresh private test board in `~/freechan-keep/<name>` and runs every browser test on it (about 5 minutes, only
+  once at a time). `scale/` keeps a thread of any size with the real delegate, also from two tabs at once, on a network that `net.sh 1 start G`,
+  `A` and `K` starts. `results/` has the logs. **The board in `board7` is running**, for the user to try the button: its address is in `board7/address`. Stop it with
+  `tools/test-board.sh stop ~/freechan-keep/board7`. The boards `board` to `board7`, and `driver` with the trial delegate, can go when the
+  user agrees. So can `~/freechan-ban`, whose board is stopped, and `~/freechan-review-keep`.
 - `~/freechan-rehearsal`: the rehearsal. `net.sh` starts three private nodes, `use.cjs` plays the members. Can go after the trial.
 - `~/freechan-node-work`: the source of Freenet 1.0.0, and networks of 5 and 14 nodes. Keep it until after the trial.
 - `~/freechan-survey.md` and `~/freechan-survey-work`: keep them until the launch. The cards (`t_...`) are the notes of an earlier
@@ -209,6 +203,10 @@ About Freenet 1.0.0 (tested, if nothing else is said):
 - A change to a box that does not exist gives an error within milliseconds. Making a box that exists merges the two.
 - It has no setting to keep a box for ever, and following lasts only while the program is connected (read). `MAX_HOSTING_DISK`, in
   bytes, sets how much disk it may use.
+- After a request to a delegate that failed, a connection gets no answer about the same delegate for a while (at first 0.1 s). Registering it ends that.
+- When a page removes a delegate, the node says yes and does nothing. Only a program outside the browser can. **So a test outside the browser does not show
+  what a page can do**: this one passed, and the page failed.
+- After a restart, a node with 1,001 kept boxes had come back to a third of its subscriptions after 1 minute, and to two thirds after 2.
 - A delegate is told which page asks. It keeps its secrets when the node restarts, and old versions of what is only replaced.
 - As a system service under an account of its own: run the official `install.sh` as that account with `FREENET_NO_SERVICE=1`, then
   `sudo env SUDO_USER=<account> <its home>/.local/bin/freenet service install --system`. Our settings go in a file in
@@ -224,6 +222,8 @@ About tests:
 - A browser test finds its thread by its link or title, because the front page moves. A login belongs to the node, so tests that run
   at the same time share it, and a thread that the member voted against is folded for them.
 - Votes and pictures come a moment after a list: wait for them before comparing text.
+- Never open "the 13th thread" of the front page: tests add threads. Take one from `links`. And a test that logs in at the other node must log out there.
+- `par.sh` can fail in the step "Doc-tests" of `freechan-tools`, because the packages build at the same time. Run that package alone then.
 
 About the webUI: links need `data-freenet-no-intercept`, or a click closes the connection. Freenet's page wrapper owns the address
 bar. A file to save must be a `blob:` link, because browsers keep the address of a download. "Copy link" gives an address with
