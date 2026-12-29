@@ -32,6 +32,10 @@ struct Kept {
     files: BTreeMap<Id, bool>,
     /// The claims of posts that were not true, so that nobody loads these files again.
     refused: BTreeSet<Id>,
+    /// Files that Freenet did not find soon. They come last.
+    late: BTreeSet<Id>,
+    /// Somebody is letting go of the thread, or was interrupted.
+    leaving: bool,
 }
 
 /// What a post says about a file, and whether it is a preview.
@@ -109,8 +113,8 @@ impl Keeper {
             return Ok(None);
         };
         if said[0] == NO_NOTE {
-            // The page closed while it was being added or removed.
-            remove(node, &delegate).await?;
+            // The page closed while it was being added or removed. Or the note is damaged.
+            self.let_go(node, address, &[], &[]).await?;
             return Ok(None);
         }
         Ok(Some(said[1..].to_vec()))
@@ -198,7 +202,8 @@ impl Keeper {
         board: &Board,
         thread: Id,
     ) -> Result<bool, String> {
-        Ok(!self.notes(node, board, thread).await?.is_empty())
+        let notes = self.notes(node, board, thread).await?;
+        Ok(!notes.is_empty() && !is_leaving(&notes))
     }
 
     /// Changes the note of a thread that is kept, and `was` with it. If another tab has done that meanwhile,
@@ -222,42 +227,47 @@ impl Keeper {
             None => None,
         };
         let theirs = now.as_deref().map(unpack).unwrap_or_default();
-        for file in kept
-            .files
-            .iter()
-            .filter_map(|(file, done)| done.then_some(file))
-        {
+        for (file, _) in kept.files.iter().filter(|(_, done)| **done) {
             // If the other tab has just added it too, its next visit repairs that.
             if theirs.files.get(file) != Some(&true) {
                 self.let_go(node, &box_of(file), of, &[]).await?;
             }
         }
         match now {
-            Some(_) => Err(BUSY.into()),
-            None => Ok(false),
+            Some(_) if !theirs.leaving => Err(BUSY.into()),
+            _ => Ok(false),
         }
     }
 
-    /// Keeps a thread with all files that its page shows, and lets go of those that it no longer
-    /// shows. `load` reads a file from the node, or gives `None` if it has more bytes than a limit. `say` tells
-    /// whether to go on. `None` if not, or if another tab let go of the thread. What fails here is
-    /// done the next time.
+    /// Keeps a thread with all files that its page shows, and lets go of those that it no longer shows.
+    /// Without `begin`, only if somebody keeps the thread already. `load` reads a file from the node, or gives
+    /// `None` if it has more bytes than a limit. `say` tells whether to go on. The answer is `None` if nobody
+    /// keeps the thread, or not any more. What fails here is done the next time.
+    #[allow(clippy::too_many_arguments)]
     pub async fn keep_thread(
         &self,
         node: &mut Node,
         board: &Board,
         thread: Id,
         page: &ThreadPage,
+        begin: bool,
         load: &impl AsyncFn(String, usize) -> Result<Option<Vec<u8>>, String>,
         mut say: impl FnMut(Progress) -> bool,
     ) -> Result<Option<Progress>, String> {
         let address = *board.thread(thread).id();
         let of = &thread[..];
-        let notes = self.notes(node, board, thread).await?;
+        let mut notes = self.notes(node, board, thread).await?;
+        if is_leaving(&notes) {
+            self.leave(node, thread, std::mem::take(&mut notes)).await?;
+        }
+        if notes.is_empty() && !begin {
+            return Ok(None);
+        }
         let mut kept = Kept::default();
         for (_, note) in &notes {
             let note = unpack(note);
             kept.refused.extend(&note.refused);
+            kept.late.extend(&note.late);
             for (file, done) in &note.files {
                 *kept.files.entry(*file).or_default() |= done;
             }
@@ -275,6 +285,7 @@ impl Keeper {
         for (file, done) in &mut kept.files {
             *done &= claims.contains_key(file);
         }
+        kept.late.retain(|file| claims.contains_key(file));
         // First of all, so that no file is ever kept without a note about it.
         let mut was = pack(&kept);
         if let Some((_, note)) = notes.iter().find(|(a, _)| *a == address) {
@@ -306,13 +317,13 @@ impl Keeper {
             files.map(|(file, _)| *file).collect()
         };
         let old = of_kind(&kept, true);
-        let mut open = of_kind(&kept, false);
+        let open = of_kind(&kept, false).into_iter();
+        let (mut late, mut open): (Vec<_>, Vec<_>) = open.partition(|f| kept.late.contains(f));
         let mut missing = 0;
         if !say(kept.progress(missing)) {
             return Ok(None);
         }
         for patience in [FIRST, PATIENCE] {
-            let mut late = vec![];
             for part in open.chunks(AT_ONCE) {
                 let boxes: Vec<_> = part.iter().map(box_of).collect();
                 let found = node.boxes(&boxes, patience).await?;
@@ -321,6 +332,7 @@ impl Keeper {
                         Some(Some(found)) => found,
                         None if patience == FIRST => {
                             late.push(*file);
+                            kept.late.insert(*file);
                             continue;
                         }
                         _ => {
@@ -332,6 +344,7 @@ impl Keeper {
                         Some(true) => {
                             self.keep(node, address, of).await?;
                             kept.files.insert(*file, true);
+                            kept.late.remove(file);
                         }
                         Some(false) => {
                             kept.refused.extend(claims[file].iter().map(id));
@@ -346,7 +359,7 @@ impl Keeper {
                     return Ok(None);
                 }
             }
-            open = late;
+            open = std::mem::take(&mut late);
         }
         // A node with a full disk can have lost one. This changes nothing for one that is still there.
         for part in old.chunks(AT_ONCE) {
@@ -375,22 +388,40 @@ impl Keeper {
         board: &Board,
         thread: Id,
     ) -> Result<(), String> {
-        for (address, note) in self.notes(node, board, thread).await? {
-            // At first no file counts as kept any more. This stops a tab that is adding some.
+        let notes = self.notes(node, board, thread).await?;
+        self.leave(node, thread, notes).await
+    }
+
+    async fn leave(
+        &self,
+        node: &mut Node,
+        thread: Id,
+        notes: Vec<(ContractInstanceId, Vec<u8>)>,
+    ) -> Result<(), String> {
+        for (address, note) in notes {
+            // First the mark. It stops a tab that is adding files, and whoever comes next finishes this.
             let mut kept = unpack(&note);
             kept.files.values_mut().for_each(|done| *done = false);
+            kept.leaving = true;
             let claim = pack(&kept);
             let delegate = self.delegate(&address, &[]);
-            match tell(node, &delegate, &keep(&note, &claim)).await? {
-                Some(said) if said[0] == CHANGED => return Err(BUSY.into()),
-                Some(_) => {}
-                None => continue,
+            match tell(node, &delegate, &keep(&note, &claim)).await {
+                Ok(None) => continue,
+                Ok(Some(said)) if said[0] == DONE => {}
+                Ok(Some(_)) => return Err(BUSY.into()),
+                // The box may be gone. The note is there all the same.
+                Err(why) => {
+                    if self.note(node, &address).await?.as_ref() != Some(&claim) {
+                        return Err(why);
+                    }
+                }
             }
             for file in kept.files.keys() {
                 self.let_go(node, &box_of(file), &thread[..], &[]).await?;
             }
             // Last, because it knows the files.
-            if !self.let_go(node, &address, &[], &claim).await? {
+            let ended = self.let_go(node, &address, &[], &claim).await?;
+            if !ended && self.note(node, &address).await?.is_some() {
                 return Err(BUSY.into());
             }
         }
@@ -399,6 +430,10 @@ impl Keeper {
 }
 
 const BUSY: &str = "Another tab is changing what is kept. Try again.";
+
+fn is_leaving(notes: &[(ContractInstanceId, Vec<u8>)]) -> bool {
+    notes.iter().any(|(_, note)| unpack(note).leaving)
+}
 
 fn unpack(note: &[u8]) -> Kept {
     crate::read(note).unwrap_or_default()

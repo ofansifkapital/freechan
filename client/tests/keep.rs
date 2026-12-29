@@ -112,11 +112,26 @@ impl Place {
             .unwrap();
     }
 
+    /// After a click on "Keep".
     async fn keep(&self, board: &Board, page: &ThreadPage) -> Result<Option<Progress>, String> {
+        self.update(board, page, true).await
+    }
+
+    /// When somebody opens the thread.
+    async fn visit(&self, board: &Board, page: &ThreadPage) -> Result<Option<Progress>, String> {
+        self.update(board, page, false).await
+    }
+
+    async fn update(
+        &self,
+        board: &Board,
+        page: &ThreadPage,
+        begin: bool,
+    ) -> Result<Option<Progress>, String> {
         let (mut node, thread) = (self.connect().await, page.posts[0].at.thread_id);
         let load = async |path, limit| self.load(path, limit).await;
         keeper()
-            .keep_thread(&mut node, board, thread, page, &load, |_| true)
+            .keep_thread(&mut node, board, thread, page, begin, &load, |_| true)
             .await
     }
 
@@ -143,6 +158,10 @@ impl Place {
         let all = self.delegates.lock().unwrap();
         let boxes = all.registered.values().flatten();
         boxes.map(|address| Id::new(**address)).collect()
+    }
+
+    fn is_noteless(&self) -> bool {
+        self.delegates.lock().unwrap().notes.is_empty()
     }
 
     /// Whether nothing is subscribed to, nor noted.
@@ -427,7 +446,7 @@ async fn two_tabs_do_not_get_in_each_others_way() {
                     at.delegates.lock().unwrap().requests = 0;
                     let first_ended = Mutex::new(false);
                     let first = async {
-                        let ended = at.keep(&board, &shown).await;
+                        let ended = at.update(&board, &shown, !is_kept).await;
                         *first_ended.lock().unwrap() = true;
                         ended
                     };
@@ -516,7 +535,7 @@ async fn files_that_do_not_exist_do_not_hold_up_the_others() {
     let mut node = at.connect().await;
     let keeper = keeper();
     let say = |progress: Progress| progress.kept == 0;
-    let ended = keeper.keep_thread(&mut node, &board, first.post_id(), &shown, &load, say);
+    let ended = keeper.keep_thread(&mut node, &board, first.post_id(), &shown, true, &load, say);
     let ended = tokio::time::timeout(std::time::Duration::from_secs(20), ended).await;
     assert_eq!(ended, Ok(Ok(None)));
     assert!(at.kept().contains(&good.address));
@@ -612,7 +631,7 @@ async fn it_stops_when_another_tab_lets_go() {
     };
     let mut node = at.connect().await;
     let ended = keeper()
-        .keep_thread(&mut node, &board, id, &shown, &load, |_| true)
+        .keep_thread(&mut node, &board, id, &shown, true, &load, |_| true)
         .await;
     assert_eq!(ended, Ok(None));
     assert!(at.is_clean());
@@ -680,7 +699,7 @@ async fn it_stops_when_it_is_told_to() {
     let load = async |path, limit| at.load(path, limit).await;
     let say = |progress: Progress| progress.kept < 4;
     let ended = keeper()
-        .keep_thread(&mut node, &board, id, &shown, &load, say)
+        .keep_thread(&mut node, &board, id, &shown, true, &load, say)
         .await;
     assert_eq!(ended, Ok(None));
     assert_eq!(at.kept().len(), 9);
@@ -728,4 +747,123 @@ async fn everyone_keeps_a_list_and_its_older_box_until_the_new_one_has_begun() {
         .await
         .unwrap();
     assert_eq!(at.kept(), [address(&new)].into());
+}
+
+#[tokio::test]
+async fn a_visit_does_not_end_what_another_tab_just_kept() {
+    let mut bad = vec![];
+    for steps in 0..200 {
+        let (at, board) = (Place::new().await, new_board());
+        at.delegates.lock().unwrap().by_page = true;
+        at.delegates.lock().unwrap().can_leave = true;
+        let first = first_post(&member(1), "first", DATE, &["books"]);
+        let (thread, shown) = page(&first, &[]);
+        at.publish(&board, "2", &thread).await;
+        // Kept once and let go of, as pages leave it.
+        assert_eq!(at.keep(&board, &shown).await, done(0, 0, 0));
+        at.let_go(&board, first.post_id()).await;
+        let look = async {
+            for _ in 0..steps {
+                tokio::task::yield_now().await;
+            }
+            at.is_kept(&board, first.post_id()).await
+        };
+        let (ended, _) = tokio::join!(at.keep(&board, &shown), look);
+        let noted = !at.delegates.lock().unwrap().notes.is_empty();
+        if ended == done(0, 0, 0) && noted && at.kept().is_empty() {
+            bad.push(steps);
+        }
+    }
+    assert!(bad.is_empty(), "says kept, but not subscribed, at {bad:?}");
+}
+
+#[tokio::test]
+async fn it_lets_go_of_a_thread_whose_box_is_gone() {
+    let (at, board) = (Place::new().await, new_board());
+    at.delegates.lock().unwrap().by_page = true;
+    let (id, thread, shown) = with_six_files(&at);
+    at.publish(&board, "2", &thread).await;
+    assert_eq!(at.keep(&board, &shown).await, done(6, 0, 6));
+    // The node had no room, and nobody else has it.
+    at.boxes.lock().unwrap().remove(board.thread(id).id());
+    let mut last = Ok(());
+    for _ in 0..4 {
+        let mut node = at.connect().await;
+        last = keeper().let_go_of_thread(&mut node, &board, id).await;
+    }
+    assert_eq!(last, Ok(()));
+    assert_eq!(at.is_kept(&board, id).await, Ok(false));
+}
+
+/// The tab closes while it lets go.
+#[tokio::test]
+async fn letting_go_that_is_interrupted_is_finished_and_not_undone() {
+    let mut back = vec![];
+    for n in 3..14 {
+        let (at, board) = (Place::new().await, new_board());
+        at.delegates.lock().unwrap().by_page = true;
+        let (id, thread, shown) = with_six_files(&at);
+        at.publish(&board, "2", &thread).await;
+        assert_eq!(at.keep(&board, &shown).await, done(6, 0, 6));
+        {
+            let mut known = at.delegates.lock().unwrap();
+            (known.requests, known.breaks_at) = (0, Some(n));
+        }
+        let mut node = at.connect().await;
+        let ended = keeper().let_go_of_thread(&mut node, &board, id).await;
+        assert!(ended.is_err());
+        at.delegates.lock().unwrap().breaks_at = None;
+        if at.visit(&board, &shown).await != Ok(None) || !at.is_noteless() {
+            back.push(n);
+        }
+    }
+    assert!(back.is_empty(), "{back:?}");
+}
+
+/// One tab starts an update after the other has begun to let go, and closes.
+#[tokio::test]
+async fn a_tab_that_closes_leaves_no_file_that_no_note_knows() {
+    let mut bad = vec![];
+    for start in 1..30 {
+        for steps in (0..400).step_by(10) {
+            let (at, board) = (Place::new().await, new_board());
+            at.delegates.lock().unwrap().by_page = true;
+            at.delegates.lock().unwrap().can_leave = true;
+            let (id, thread, shown) = with_six_files(&at);
+            at.publish(&board, "2", &thread).await;
+            assert_eq!(at.keep(&board, &shown).await, done(6, 0, 6));
+            at.delegates.lock().unwrap().requests = 0;
+            let over = Mutex::new(false);
+            let first = async {
+                at.let_go(&board, id).await;
+                *over.lock().unwrap() = true;
+            };
+            let second = async {
+                while at.delegates.lock().unwrap().requests < start && !*over.lock().unwrap() {
+                    tokio::task::yield_now().await;
+                }
+                let closes = async {
+                    for _ in 0..steps {
+                        tokio::task::yield_now().await;
+                    }
+                };
+                tokio::select! {
+                    _ = at.visit(&board, &shown) => {}
+                    () = closes => {}
+                }
+            };
+            tokio::join!(first, second);
+            for _ in 0..200 {
+                tokio::task::yield_now().await;
+            }
+            if at.is_kept(&board, id).await == Ok(false) && !at.kept().is_empty() {
+                bad.push((start, steps, at.kept().len()));
+            }
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "(start, steps, boxes left): {:?}",
+        &bad[..bad.len().min(8)]
+    );
 }

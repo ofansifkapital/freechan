@@ -12,7 +12,7 @@ fn page(address: [u8; 32]) -> Option<MessageOrigin> {
 
 fn ask(owner: [u8; 32], origin: Option<MessageOrigin>, message: &[u8]) -> Act {
     let message = ApplicationMessage::new(message.to_vec()).into();
-    hear(&settings(BOX, owner, b"more"), origin.as_ref(), message)
+    hear(&settings(BOX, owner, b"more"), origin.as_ref(), message).unwrap()
 }
 
 fn is_refused(act: Act) -> bool {
@@ -69,7 +69,7 @@ fn it_refuses_settings_that_are_too_short() {
     let whole = settings(BOX, PAGE, b"");
     let hear = |length| {
         let message = ApplicationMessage::new(vec![READ]).into();
-        hear(&whole[..length], page(PAGE).as_ref(), message)
+        hear(&whole[..length], page(PAGE).as_ref(), message).unwrap()
     };
     assert_eq!(hear(64), Act::Read);
     for length in [0, 31, 32, 63] {
@@ -86,7 +86,7 @@ fn it_passes_on_whether_the_node_keeps_the_box() {
             context: DelegateContext::default(),
         };
         let message = InboundDelegateMsg::SubscribeContractResponse(answer);
-        hear(&settings(BOX, PAGE, b""), None, message)
+        hear(&settings(BOX, PAGE, b""), None, message).unwrap()
     };
     assert_eq!(hear(Ok(())), Act::Say(vec![DONE]));
     assert_eq!(hear(Err("no".into())), Act::Say(b"eno".to_vec()));
@@ -101,7 +101,7 @@ fn it_passes_on_whether_the_node_has_let_go_of_the_box() {
             context: DelegateContext::default(),
         };
         let message = InboundDelegateMsg::UnsubscribeContractResponse(answer);
-        hear(&settings(BOX, PAGE, b""), None, message)
+        hear(&settings(BOX, PAGE, b""), None, message).unwrap()
     };
     assert_eq!(hear(Ok(())), Act::Say(vec![DONE]));
     assert_eq!(hear(Err("no".into())), Act::Say(b"eno".to_vec()));
@@ -115,5 +115,5 @@ fn it_says_nothing_when_the_box_changes() {
         context: DelegateContext::default(),
     };
     let message = InboundDelegateMsg::ContractNotification(change);
-    assert_eq!(hear(&settings(BOX, PAGE, b""), None, message), Act::Nothing);
+    assert_eq!(hear(&settings(BOX, PAGE, b""), None, message), None);
 }

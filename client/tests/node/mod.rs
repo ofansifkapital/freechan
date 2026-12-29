@@ -91,7 +91,7 @@ fn delegate(
             }
             let now = all.notes.get(&key).cloned();
             let known = |was: &[u8]| was == now.as_deref().unwrap_or_default();
-            let answer = match hear(params.as_ref(), None, inbound.remove(0)) {
+            let answer = match hear(params.as_ref(), None, inbound.remove(0)).expect("an answer") {
                 Act::Keep { was, .. } | Act::Forget { was } if !known(&was) => vec![CHANGED],
                 Act::Keep { note, .. } if all.full && now.as_ref() != Some(&note) => {
                     [&[FAILED], &b"full"[..]].concat()
@@ -114,6 +114,7 @@ fn delegate(
                     all.notes.remove(&key);
                     vec![DONE]
                 }
+                Act::Leave { .. } if now.is_some() => vec![CHANGED],
                 Act::Leave { .. } if all.can_leave => {
                     all.registered.insert(key.clone(), None);
                     vec![DONE]
@@ -123,7 +124,6 @@ fn delegate(
                     return Err("not implemented".to_string().into());
                 }
                 Act::Say(say) => say,
-                Act::Nothing => panic!("a client cannot cause this"),
             };
             said(key, Some(answer))
         }

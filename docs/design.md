@@ -280,14 +280,14 @@ pages, the reputation box and the webUI by themselves.
 
 - **`freechan-delegate` does one thing.** It subscribes to the box in its settings, and holds a note for the page that
   set it up. No other page can read or change that. A note is replaced only by whoever knows the one that is there, so
-  two tabs do not undo each other's work. Each box has a delegate of its own, and all share one program. **It must never
+  a tab notices when another one has kept or let go of the same thread, and steps back. Each box has a delegate of its own, and all share one program. **It must never
   change after its release**: another built file is another delegate, which knows nothing of what the old one keeps.
 - **`client/src/keep.rs` does the rest**, for every client. Opening a kept thread brings its keeping up to date: it adds new files,
   lets go of those of hidden posts and banned members, asks again for whatever the node has lost, and after a move keeps the
-  new box, and lets go of the old one when the new one has everything. What was interrupted, or is not found, follows at the next visit.
+  new box, and lets go of the old one when the new one has everything. What was interrupted, also letting go, or is not found, follows at the next visit.
 - **A file is kept only if the webUI would show it.** A post can name any box, so the client checks that this one belongs to
   our file contract, is not larger than our largest file needs, and holds what the post says. The note remembers the claims that
-  were false, so those files load only once. A file that is missing is looked for at each visit, after all others.
+  were false, so those files load only once. A file that did not come within 10 s is noted too, and from then on it is looked for after all others.
 - **Letting go works only in part today.** Freenet 1.0.0 lets no web page remove a delegate, and refuses the request of a delegate
   to unsubscribe (<https://github.com/freenet/freenet-core/issues/5600>). So after "Kept" is clicked again, the node
   adds nothing new and forgets that it was meant to keep the thread, but it holds what it has until it has no room, and
@@ -300,11 +300,12 @@ pages, the reputation box and the webUI by themselves.
   thread that the app already knows of, because the node answers differently when there is none (read in the source).
 - **A node remembers at most 4,096 subscriptions of delegates**, for all apps together (read in the source). That is about four full threads
   with a picture in each post. More than that work too, but only until the node restarts, and then the next visit to the thread
-  repairs it. At the limit, a new one takes the place of one of the delegate that has the most, which can belong to another app.
+  repairs it. At the limit, a new one takes the place of one of the delegate that has the most, which can belong to another app, or is
+  not remembered if none has more than one.
 - The user can give Freenet more room than 5 GB: `max-hosting-disk` in its `config.toml`, in bytes.
 
 Measured on a private network with Freenet 1.0.0, by a program outside the browser: a thread with 500 pictures of 100 KB and
-their previews, in 1,001 boxes, was kept in 61 s. A second visit took 0.1 s. After a restart the node had all boxes, and
+their previews, in 1,001 boxes, was kept in 67 s. A second visit, which checks them all, took 1.8 s. After a restart the node had all boxes, and
 came back to 663 of the 1,001 subscriptions within two minutes. Letting go of all took 8 s.
 
 ### `freechan-annals`

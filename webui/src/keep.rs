@@ -27,8 +27,14 @@ enum State {
     Starting,
     Kept(Progress),
     LettingGo,
-    /// It is not kept, and this is why.
-    Wrong(String),
+    /// The last click did not work: whether the thread is kept all the same, and why.
+    Wrong(bool, String),
+}
+
+impl State {
+    fn is_kept(&self) -> bool {
+        matches!(self, Self::Kept(_) | Self::Wrong(true, _))
+    }
 }
 
 /// Something to do for a thread.
@@ -102,37 +108,28 @@ impl Keeping {
     }
 
     async fn work(self, board: &Board, thread: Id, choice: Option<bool>) -> Result<(), String> {
-        let page = match self.shown.threads.peek().get(&thread) {
-            Some(Lookup::Found(page)) => page.clone(),
-            _ => return Ok(()),
-        };
-        let keeper = keeper().await?;
-        let kept = match choice {
-            Some(false) => {
-                let mut node = connect().await?;
-                keeper.let_go_of_thread(&mut node, board, thread).await?;
-                false
-            }
-            Some(true) => true,
-            None => keeper.is_kept(&mut connect().await?, board, thread).await?,
-        };
-        let load = async |path: String, limit| fetch_up_to(&path, limit).await;
-        let say = |progress| {
-            let stop = self.waits(thread) == Some(false);
-            if !stop {
-                self.set(thread, State::Kept(progress));
-            }
-            !stop
-        };
-        let ended = match kept {
-            true => {
-                let mut node = connect().await?;
-                keeper
-                    .keep_thread(&mut node, board, thread, &page, &load, say)
-                    .await?
-            }
-            false => None,
-        };
+        let (keeper, mut node) = (keeper().await?, connect().await?);
+        let mut ended = None;
+        if choice == Some(false) {
+            keeper.let_go_of_thread(&mut node, board, thread).await?;
+        } else {
+            let page = match self.shown.threads.peek().get(&thread) {
+                Some(Lookup::Found(page)) => page.clone(),
+                _ => return Err("the thread is not there now".into()),
+            };
+            let load = async |path: String, limit| fetch_up_to(&path, limit).await;
+            let say = |progress| {
+                let stop = self.waits(thread) == Some(false);
+                if !stop {
+                    self.set(thread, State::Kept(progress));
+                }
+                !stop
+            };
+            let begin = choice == Some(true);
+            ended = keeper
+                .keep_thread(&mut node, board, thread, &page, begin, &load, say)
+                .await?;
+        }
         if ended.is_none() && self.waits(thread).is_none() {
             self.set(thread, State::No);
         }
@@ -157,13 +154,13 @@ impl Keeping {
                 };
                 self.ask(board, thread, Todo { choice, tries });
             });
-        } else if last.choice.is_some() {
-            self.set(thread, State::Wrong(why));
+        } else if let Some(choice) = last.choice {
+            self.set(thread, State::Wrong(!choice, why));
         }
     }
 
     fn click(self, board: Board, thread: Id) {
-        let keep = !matches!(self.states.peek().get(&thread), Some(State::Kept(_)));
+        let keep = !self.states.peek().get(&thread).is_some_and(State::is_kept);
         self.set(
             thread,
             if keep {
@@ -189,14 +186,14 @@ pub fn Keep(board: Board, thread: Id, files: Vec<Attachment>) -> Element {
     let Some(state) = state else {
         return rsx! {};
     };
-    let kept = matches!(state, State::Kept(_));
+    let kept = state.is_kept();
     let say = match &state {
         State::Starting => "keeping ...".into(),
         State::Kept(p) if p.kept + p.missing < p.of => {
             format!("{} of {} files", p.kept, p.of)
         }
         State::Kept(p) if p.missing > 0 => format!("files not found yet: {}", p.missing),
-        State::Wrong(why) => why.clone(),
+        State::Wrong(_, why) => why.clone(),
         _ => String::new(),
     };
     rsx! {

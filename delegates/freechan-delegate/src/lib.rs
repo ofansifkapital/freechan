@@ -10,7 +10,7 @@ pub const KEEP: u8 = b'k';
 pub const READ: u8 = b'r';
 /// Deletes the note, which comes after it. Freenet does not do that when it removes a delegate.
 pub const FORGET: u8 = b'f';
-/// Ends the subscription. Freenet 1.0.0 refuses that: there, only removing the delegate from outside the
+/// Ends the subscription, unless there is a note. Freenet 1.0.0 refuses that: there, only removing the delegate from outside the
 /// browser ends it.
 pub const LEAVE: u8 = b'l';
 
@@ -58,7 +58,6 @@ pub enum Act {
         address: [u8; 32],
     },
     Say(Vec<u8>),
-    Nothing,
 }
 
 fn failed(why: &str) -> Vec<u8> {
@@ -73,14 +72,18 @@ fn said(result: Result<(), String>) -> Act {
     })
 }
 
-/// What to do with a message.
-pub fn hear(settings: &[u8], origin: Option<&MessageOrigin>, message: InboundDelegateMsg) -> Act {
+/// What to do with a message, if anything.
+pub fn hear(
+    settings: &[u8],
+    origin: Option<&MessageOrigin>,
+    message: InboundDelegateMsg,
+) -> Option<Act> {
     let parts = settings.split_first_chunk::<32>();
     let parts = parts.and_then(|(address, rest)| Some((*address, rest.first_chunk::<32>()?)));
     let Some((address, owner)) = parts else {
-        return Act::Say(failed("the settings are too short"));
+        return Some(Act::Say(failed("the settings are too short")));
     };
-    match message {
+    Some(match message {
         InboundDelegateMsg::ApplicationMessage(message) => {
             let ours = match origin {
                 Some(MessageOrigin::WebApp(page)) => page.as_bytes() == owner,
@@ -102,8 +105,8 @@ pub fn hear(settings: &[u8], origin: Option<&MessageOrigin>, message: InboundDel
         InboundDelegateMsg::SubscribeContractResponse(answer) => said(answer.result),
         InboundDelegateMsg::UnsubscribeContractResponse(answer) => said(answer.result),
         // The box has changed. The node has it, and that is all.
-        _ => Act::Nothing,
-    }
+        _ => return None,
+    })
 }
 
 pub struct Keeper;
@@ -116,9 +119,12 @@ impl DelegateInterface for Keeper {
         origin: Option<MessageOrigin>,
         message: InboundDelegateMsg,
     ) -> Result<Vec<OutboundDelegateMsg>, DelegateError> {
+        let Some(act) = hear(settings.as_ref(), origin.as_ref(), message) else {
+            return Ok(vec![]);
+        };
         let now = ctx.get_secret(SECRET);
         let known = |was: &[u8]| was == now.as_deref().unwrap_or_default();
-        let say = match hear(settings.as_ref(), origin.as_ref(), message) {
+        let say = match act {
             Act::Keep { was, .. } | Act::Forget { was } if !known(&was) => vec![CHANGED],
             Act::Keep { address, note, .. } => {
                 if now.as_ref() == Some(&note) || ctx.set_secret(SECRET, &note) {
@@ -138,12 +144,12 @@ impl DelegateInterface for Keeper {
                     true => failed("your Freenet node could not remove the note"),
                 }
             }
+            Act::Leave { .. } if now.is_some() => vec![CHANGED],
             Act::Leave { address } => {
                 let address = ContractInstanceId::new(address);
                 return Ok(vec![UnsubscribeContractRequest::new(address).into()]);
             }
             Act::Say(say) => say,
-            Act::Nothing => return Ok(vec![]),
         };
         Ok(vec![ApplicationMessage::new(say).into()])
     }
