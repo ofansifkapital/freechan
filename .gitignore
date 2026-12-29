@@ -17,5 +17,5 @@ logs/
 webui/tests/node_modules/
 webui/tests/test-results/
 !client/file-contract.wasm
-!delegate/freechan-delegate.wasm
+!delegates/built/*.wasm
 !contracts/built/*.wasm

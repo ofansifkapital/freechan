@@ -1,20 +1,20 @@
-//! Staying logged in: `freechan-delegate` keeps the SkeletonKey in the member's own node, and signs.
+//! Staying logged in: `skeletonkey-delegate` keeps the SkeletonKey in the member's own node, and signs.
 
 use crate::{Board, Member, Node, Pass, Signer};
 use freechan_common::{v2::pack, Id, Sig};
-use freechan_delegate::{Ask, Say, SkeletonKey};
 use freenet_stdlib::prelude::*;
+use skeletonkey_delegate::{Ask, Say, SkeletonKey};
 
 const ODD: &str = "Your Freenet node gave an answer that makes no sense here.";
 
 /// The delegate of one webUI on one node.
 #[derive(Clone)]
-pub struct Keeper {
+pub struct KeyHolder {
     server: String,
     delegate: Delegate<'static>,
 }
 
-impl Keeper {
+impl KeyHolder {
     /// `code` is the built delegate, and `page` the box of the webUI, which alone it obeys.
     pub fn new(server: String, code: Vec<u8>, page: &ContractInstanceId) -> Self {
         let settings = Parameters::from(page.as_bytes().to_vec());
@@ -79,7 +79,7 @@ impl Keeper {
 #[derive(Clone)]
 pub struct LoggedIn {
     pub pass: Pass,
-    pub keeper: Keeper,
+    pub holder: KeyHolder,
 }
 
 impl Signer for LoggedIn {
@@ -93,7 +93,7 @@ impl Signer for LoggedIn {
             namespace: namespace.into(),
             message,
         };
-        match self.keeper.ask(ask).await? {
+        match self.holder.ask(ask).await? {
             Say::Signature(signature) => Ok(signature),
             _ => Err(ODD.into()),
         }

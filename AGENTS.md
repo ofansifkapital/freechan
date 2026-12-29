@@ -92,8 +92,10 @@ Our history before 25 December 2026 is private. Never bring its commits in here;
 - `contracts/`: the programs that run on Freenet, in Rust. One holds a thread, one the
   front page or a tag page, one what members think of each other's posts, and one the webUI. The one for files is not ours, and is in `client/`.
 - `common/`: what the contracts share.
-- `delegate/`: keeps a member logged in, as a program in their own Freenet node. Its built file is there too: another
-  one logs everyone out, so replace it only when that is meant, with `tools/build.sh delegate delegate`.
+- `delegates/`: programs in a member's own Freenet node. `freechan-delegate` keeps one box there. It is small on purpose, and **must
+  never change after its release**, or everyone's kept threads are forgotten. `skeletonkey-delegate` keeps them logged in. `delegates/built/` holds the
+  built files: another one of the second logs everyone out. Replace either only when that is meant, with
+  `tools/build.sh delegates delegates/built`.
 - `client/`: what every client does in the same way: find the boxes of a board, read them,
   work out what to show, and send posts. It also has a small command line, to try it without a browser.
 - `webui/`: the webUI, with Dioxus. It only shows things and takes input. Where it cannot avoid JavaScript,

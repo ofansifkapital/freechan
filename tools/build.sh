@@ -4,11 +4,11 @@
 #
 #   build.sh contracts <folder>    the contracts: index, thread, reputation and page, as .wasm
 #   build.sh page <board>          the webUI of the board in this folder, as page.tar.xz there
-#   build.sh delegate <folder>     what keeps a member logged in, as freechan-delegate.wasm
+#   build.sh delegates <folder>    the delegates, as .wasm
 #   build.sh tools <folder>        freechan-annals (also for a Raspberry Pi) and freechan-admin
 #
 # contracts/built holds the contracts that boards use. Another file there gives every box a new
-# address, and another delegate/freechan-delegate.wasm logs everyone out. CARGO_TARGET_DIR works as usual. "page" needs wasm-bindgen.
+# address, and another delegates/built/skeletonkey-delegate.wasm logs everyone out. CARGO_TARGET_DIR works as usual. "page" needs wasm-bindgen.
 set -eu
 export LC_ALL=C
 command="${1:-}"; [ ${#} = 2 ] || { sed -n 's/^#   //p' "${0}"; exit 1; }
@@ -27,9 +27,11 @@ contracts)
     for name in index:index thread_shard:thread reputation:reputation page:page; do
         cp "${built}/${wasm}/release/freechan_${name%:*}.wasm" "${folder}/${name#*:}.wasm"
     done ;;
-delegate)
-    cargo build -q --release --target ${wasm} -p freechan-delegate
-    cp "${built}/${wasm}/release/freechan_delegate.wasm" "${folder}/freechan-delegate.wasm" ;;
+delegates)
+    for name in freechan skeletonkey; do
+        cargo build -q --release --target ${wasm} -p "${name}-delegate"
+        cp "${built}/${wasm}/release/${name}_delegate.wasm" "${folder}/${name}-delegate.wasm"
+    done ;;
 page)
     # An old one must not stay when this fails.
     page="${folder}/page"; rm -rf "${page}" "${folder}/page.tar.xz"; mkdir -p "${page}/new"
@@ -39,7 +41,7 @@ page)
         "${built}/${wasm}/webui/freechan-webui.wasm"
     cp logo.png "${page}/"
     cp webui/style.css "${page}/new/"
-    cp delegate/freechan-delegate.wasm "${page}/new/delegate.wasm"
+    cp delegates/built/*.wasm "${page}/new/"
     # A client makes new boxes from these.
     for name in index thread reputation; do cp "${folder}/contracts/${name}.wasm" "${page}/new/"; done
     # Browsers may keep these files for days, so each build has names of its own. Only for

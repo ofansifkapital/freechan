@@ -143,10 +143,10 @@ pub fn hear(
     }
 }
 
-pub struct Keeper;
+pub struct KeyHolder;
 
 #[delegate]
-impl DelegateInterface for Keeper {
+impl DelegateInterface for KeyHolder {
     fn process(
         ctx: &mut DelegateCtx,
         settings: Parameters<'static>,

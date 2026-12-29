@@ -3,6 +3,7 @@
 mod attachment;
 mod compose;
 mod hover;
+mod keep;
 mod list;
 mod login;
 mod place;
@@ -39,7 +40,7 @@ async fn code(program: &'static str) -> Result<Vec<u8>, String> {
         return Ok(code);
     }
     let file = format!("{}/{program}.wasm", version::build());
-    let code = attachment::fetch(&file, usize::MAX).await?;
+    let code = attachment::fetch(&file).await?;
     CODES.with_borrow_mut(|codes| codes.insert(program, code.clone()));
     Ok(code)
 }
@@ -73,6 +74,8 @@ fn Page(board: Board) -> Element {
     use_context_provider(|| board.clone());
     vote::Votes::provide();
     compose::Session::provide();
+    keep::Keeping::provide(shown);
+    keep::keep_pages(board.clone(), shown);
     let wrong = use_signal(Default::default);
     use_context_provider(|| attachment::Wrong(wrong));
     let reader = {
@@ -111,9 +114,9 @@ fn Page(board: Board) -> Element {
                 thread::Thread { board: board.clone(), thread: *thread, page: found.clone(), wanted: *post }
             },
             Some(Lookup::Missing) => rsx! { Heading { text: "Thread not found" }
-                Note { text: "It may not have reached your node yet, or the link is wrong." }
+                Note { text: "Perhaps nobody keeps this thread any more. Or it has not reached your node yet, or the link is wrong." }
             },
-            _ => rsx! { Note { text: "Loading the thread ..." } },
+            _ => rsx! { Searching {} },
         },
         None => rsx! { Heading { text: "There is no such page" } },
     };
@@ -172,6 +175,21 @@ fn Heading(text: String) -> Element {
 #[component]
 fn Note(text: String) -> Element {
     rsx! { p { class: "note", "{text}" } }
+}
+
+/// While a thread loads. Freenet needs a minute to give up on one that nobody has.
+#[component]
+fn Searching() -> Element {
+    let mut long = use_signal(|| false);
+    use_future(move || async move {
+        gloo_timers::future::TimeoutFuture::new(5000).await;
+        long.set(true);
+    });
+    let text = match long() {
+        false => "Loading the thread ...",
+        true => "Your node does not have this thread. Freenet is looking for it, which can take a minute ...",
+    };
+    rsx! { Note { text } }
 }
 
 /// A link inside the board. Without the mark, Freenet's page wrapper takes the click for

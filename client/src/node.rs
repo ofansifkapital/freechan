@@ -6,18 +6,17 @@ use freenet_stdlib::client_api::{
 };
 use freenet_stdlib::prelude::*;
 use serde::de::DeserializeOwned;
-use std::{
-    collections::{HashMap, HashSet},
-    future::Future,
-    time::Duration,
-};
+use std::{collections::HashMap, future::Future, time::Duration};
 
 type Answer = Result<HostResponse, ClientError>;
 
 /// For one answer. A slow network needs long for a large file.
-const PATIENCE: Duration = Duration::from_secs(120);
+pub(crate) const PATIENCE: Duration = Duration::from_secs(120);
 /// Boxes to ask for at the same time.
 const OPEN: usize = 32;
+
+/// The hash of the program of a box, and its contents.
+type Found = (CodeHash, Vec<u8>);
 
 pub struct Node {
     api: WebApi,
@@ -140,15 +139,25 @@ impl Node {
 
     /// Puts a delegate into the node. One that is there already keeps what it knows.
     pub async fn add_delegate(&mut self, delegate: &Delegate<'static>) -> Result<(), String> {
-        let delegate = DelegateWasmAPIVersion::V1(delegate.clone());
         // The node ignores the last two.
         let request = DelegateRequest::RegisterDelegate {
-            delegate: DelegateContainer::Wasm(delegate),
+            delegate: DelegateContainer::Wasm(DelegateWasmAPIVersion::V1(delegate.clone())),
             cipher: [0; 32],
             nonce: [0; 24],
         };
         self.send_any(ClientRequest::DelegateOp(request)).await?;
-        self.delegate_says(|_| Some(())).await.map(drop)
+        self.delegate_says(delegate.key(), |_| Some(()))
+            .await
+            .map(drop)
+    }
+
+    /// Removes a delegate, and ends what it subscribes to. Its secrets stay on the disk. For a web page,
+    /// the node says yes, but does nothing.
+    pub async fn remove_delegate(&mut self, delegate: &Delegate<'static>) -> Result<(), String> {
+        let key = delegate.key();
+        let request = DelegateRequest::UnregisterDelegate(key.clone());
+        self.send_any(ClientRequest::DelegateOp(request)).await?;
+        self.delegate_says(key, |_| Some(())).await.map(drop)
     }
 
     /// Sends a message to a delegate, and waits for the answer. `None` if the node does not have it.
@@ -164,7 +173,7 @@ impl Node {
             inbound: vec![InboundDelegateMsg::ApplicationMessage(message)],
         };
         self.send_any(ClientRequest::DelegateOp(request)).await?;
-        self.delegate_says(|said| {
+        self.delegate_says(delegate.key(), |said| {
             said.into_iter().find_map(|said| match said {
                 OutboundDelegateMsg::ApplicationMessage(message) => Some(message.payload),
                 _ => None,
@@ -175,12 +184,13 @@ impl Node {
 
     async fn delegate_says<T>(
         &mut self,
+        from: &DelegateKey,
         wanted: impl Fn(Vec<OutboundDelegateMsg>) -> Option<T>,
     ) -> Result<Option<T>, String> {
         in_time(async {
             loop {
                 match self.next().await {
-                    Ok(HostResponse::DelegateResponse { values, .. }) => {
+                    Ok(HostResponse::DelegateResponse { key, values }) if key == *from => {
                         if let Some(found) = wanted(values) {
                             return Ok(Some(found));
                         }
@@ -227,6 +237,12 @@ impl Node {
 
     /// The next box that arrives. `None` if Freenet cannot find it, or if it is empty.
     pub async fn answer(&mut self) -> Result<(ContractInstanceId, Option<Vec<u8>>), String> {
+        let (from, found) = self.found().await?;
+        Ok((from, found.map(|(_, contents)| contents)))
+    }
+
+    /// As `answer`, with the program of the box.
+    async fn found(&mut self) -> Result<(ContractInstanceId, Option<Found>), String> {
         loop {
             let answer = match self.next().await {
                 Ok(HostResponse::ContractResponse(answer)) => answer,
@@ -241,12 +257,12 @@ impl Node {
             };
             match answer {
                 ContractResponse::GetResponse { key, state, .. } => {
-                    return Ok((*key.id(), held(state.to_vec())))
+                    return Ok((*key.id(), held(&key, state.to_vec())))
                 }
                 ContractResponse::UpdateNotification {
                     key,
                     update: UpdateData::State(state),
-                } => return Ok((*key.id(), held(state.into_bytes()))),
+                } => return Ok((*key.id(), held(&key, state.into_bytes()))),
                 ContractResponse::NotFound { instance_id } => return Ok((instance_id, None)),
                 _ => {}
             }
@@ -278,46 +294,67 @@ impl Node {
         &mut self,
         addresses: &[ContractInstanceId],
     ) -> Result<Vec<Option<Vec<u8>>>, String> {
-        let mut found = HashMap::new();
+        let mut all = vec![];
         for part in addresses.chunks(OPEN) {
-            for address in part {
-                self.ask(address).await?;
+            for found in self.boxes(part, PATIENCE).await? {
+                all.push(found.ok_or(LATE)?.map(|(_, contents)| contents));
             }
-            in_time(async {
-                let mut open: HashSet<_> = part.iter().copied().collect();
-                while !open.is_empty() {
-                    let (from, contents) = self.answer().await?;
-                    if open.remove(&from) {
-                        found.insert(from, contents);
-                    }
-                }
-                Ok(())
-            })
-            .await?;
         }
-        let take = |address| found.remove(address).flatten();
-        Ok(addresses.iter().map(take).collect())
+        Ok(all)
+    }
+
+    /// Asks for different boxes at once, each with its program, and waits only so long. `None` for each
+    /// that has not answered by then.
+    pub(crate) async fn boxes(
+        &mut self,
+        addresses: &[ContractInstanceId],
+        patience: Duration,
+    ) -> Result<Vec<Option<Option<Found>>>, String> {
+        for address in addresses {
+            self.ask(address).await?;
+        }
+        let mut found = HashMap::new();
+        let all = async {
+            while found.len() < addresses.len() {
+                let (from, contents) = self.found().await?;
+                // Or a late answer to an earlier question.
+                if addresses.contains(&from) {
+                    found.insert(from, contents);
+                }
+            }
+            Ok::<_, String>(())
+        };
+        within(patience, all).await.unwrap_or(Ok(()))?;
+        Ok(addresses.iter().map(|a| found.remove(a)).collect())
     }
 }
 
 /// Anyone can make a box without contents. That is no more than a box that does not exist.
-fn held(contents: Vec<u8>) -> Option<Vec<u8>> {
-    (!contents.is_empty()).then_some(contents)
+fn held(key: &ContractKey, contents: Vec<u8>) -> Option<Found> {
+    (!contents.is_empty()).then_some((*key.code_hash(), contents))
 }
 
+const LATE: &str = "Freenet does not answer. Try again.";
+
 async fn in_time<T>(work: impl Future<Output = Result<T, String>>) -> Result<T, String> {
+    let done = within(PATIENCE, work).await;
+    done.unwrap_or_else(|| Err(LATE.into()))
+}
+
+/// `None` if it takes longer.
+async fn within<T>(patience: Duration, work: impl Future<Output = T>) -> Option<T> {
     #[cfg(not(target_family = "wasm"))]
-    let done = tokio::time::timeout(PATIENCE, work).await.ok();
+    let done = tokio::time::timeout(patience, work).await.ok();
     #[cfg(target_family = "wasm")]
     let done = {
         use futures::future::{select, Either};
-        let late = gloo_timers::future::sleep(PATIENCE);
+        let late = gloo_timers::future::sleep(patience);
         match select(std::pin::pin!(work), late).await {
             Either::Left((done, _)) => Some(done),
             Either::Right(_) => None,
         }
     };
-    done.unwrap_or_else(|| Err("Freenet does not answer. Try again.".into()))
+    done
 }
 
 /// Reads the contents of a box.
