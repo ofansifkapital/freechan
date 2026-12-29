@@ -194,6 +194,9 @@ work, and a board needs an admin who looks in often:
   keys together can fill the front page. With old dates, they can push honest replies out of a thread.
 - **Ban those keys, soon.** A ban removes what they wrote. It does not bring back the replies that they pushed out: those are
   gone, unless some copy still has them.
+- **Ban impostors.** That is whoever takes the chosen name of a known member, or has searched for a key with the same word in its
+  name, such as `zhoosughzuul`. Such a search takes only hours. So look at the last six characters too: in `zhoosughzuul.c6de3d` and
+  `zhoosughzuul.41b09f` they differ, so these are two members. To get those right as well would take hundreds of years (calculated).
 - **When a thread must go from sight**, such as one with a forbidden picture: copy its link, ban the author, then `hide` its first post.
   A ban alone takes the thread off the lists only if nobody else replied, and whoever has the link still sees it. `hide` takes one post at a time.
 - **If it goes on, raise the price of a SkeletonKey, or stop issuing them.** This is the real defence, because each attack
