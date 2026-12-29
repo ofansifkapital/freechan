@@ -143,6 +143,38 @@ A new member needs the issuer once:
 The admin can also make the whole SkeletonKey and hand it out. That is simpler, but then the admin has
 seen the secret.
 
+## Staying logged in
+
+"Import ID" gives the SkeletonKey to `freechan-delegate`, a small program of ours in the member's own Freenet node.
+Freenet calls such a program a delegate. It keeps the key, and signs for the webUI, until "Log out" removes it. It
+does nothing else: it keeps no settings and no unsent posts. No contract and no post is different because of it.
+
+- **The login belongs to the node**, not to the browser. All tabs share it, and everyone who uses that computer
+  can write as the member. The window "Import ID" says so. What a member was writing stays in its tab when another tab
+  logs out, and comes back when the same member logs in there. When the node restarts, Freenet loads the page again, and it is lost.
+- **It obeys only the webUI of its own board**: its settings are the address of that webUI, and Freenet tells it which page
+  asks. So each board has a login of its own, with one member at a time.
+- **It gives the key back only after a yes.** Before "Export ID", Freenet itself asks the member, above the page and out
+  of its reach, and takes silence for a no after 60 s. Signing a post or a vote never asks.
+- **It signs only in the form of `ssh-keygen -Y`, and only in a namespace of freechan.** So a signature from it opens no SSH server,
+  and is worth nothing for git.
+- **It never replaces the key of another member.** That one has to log out first, and is then asked about a copy. "Export ID" and
+  "Log out" also say which member they mean, because another tab may have logged in somebody else.
+- "Log out" first says that the key will be gone, because a member without a copy can never write under that name again.
+
+It protects a member from other pages in Freenet, and partly from a false webUI, published with a stolen page key: that could
+sign while it is open, but would have to ask for the key itself. It does **not** protect from programs on the
+member's own computer, which can pretend to be our page. The key is encrypted on the disk, but what opens it lies
+beside it, so a copy of Freenet's data is enough to write as the member. Whoever uses somebody else's node hands
+their key to its owner (read in the source, not tested).
+
+**The built file must hardly ever change**: `delegate/freechan-delegate.wasm` is in the repository, because another one is another delegate,
+which starts without the key. If it must change, the new page has to ask the old delegate for the key as "Export ID" does,
+give it to the new one after a yes, and then remove it from the old one. The question already fits that case.
+This is not built, because there is no older delegate yet.
+
+River, Mail, Ghost Keys, Delta and Raven keep their keys in the same way, also without asking (read in their code).
+
 ## More than one issuer
 
 A board can have several issuers at the same time, each with a key of its own: one for the admin's own hand,
@@ -200,8 +232,3 @@ from it.
 
 Members should use a key for freechan alone in any case. Some sites show the public SSH keys of their
 users, and that would tell who a member is.
-
-## Open
-
-- A full page where every one of the 4,000 notes has another author takes 3.0 s to check, against 1.3 s with
-  few authors (measured). Votes have no limit yet, which is worse. Settle that with voting, before the launch.

@@ -25,7 +25,8 @@ fn at(thread: u8, post: u8) -> PostRef {
 #[test]
 fn a_draft_becomes_a_post_that_every_contract_takes() {
     let admin = Admin::new(&public(&admin()));
-    let post = draft().sign(&member(10), None, &[], 5).unwrap();
+    let by = member(10);
+    let post = by.write(draft().body(&by.pass(), None, &[], 5).unwrap());
     post.verify(&admin).unwrap();
     assert!(post.is_op());
     assert_eq!(post.body.nickname.as_deref(), Some("some_name"));
@@ -42,9 +43,8 @@ fn a_draft_becomes_a_post_that_every_contract_takes() {
         ..draft()
     };
     let known = [at(1, 0xab), at(2, 0xcd), at(1, 0xef)];
-    let reply = written
-        .sign(&member(10), Some(Id::new([1; 32])), &known, 5)
-        .unwrap();
+    let thread = Some(Id::new([1; 32]));
+    let reply = by.write(written.body(&by.pass(), thread, &known, 5).unwrap());
     reply.verify(&admin).unwrap();
     assert_eq!((&reply.body.title, reply.body.tags.len()), (&None, 0));
     assert_eq!(reply.body.nickname, None);
@@ -76,7 +76,8 @@ fn a_draft_says_what_is_wrong_with_it() {
     for (why, change) in changes {
         let mut wrong = draft();
         change(&mut wrong);
-        let said = wrong.sign(&member(10), None, &many(11), 5).unwrap_err();
+        let said = wrong.body(&member(10).pass(), None, &many(11), 5);
+        let said = said.unwrap_err();
         assert!(said.contains(why), "{said}");
     }
 }

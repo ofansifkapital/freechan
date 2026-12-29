@@ -1,6 +1,6 @@
 // Opens the test board of `tools/test-board.sh start $BOARD 90` as a member does: in a real
 // browser, inside Freenet's page wrapper, from the node that did not make the board.
-import { test as base, type FrameLocator, type Page } from "@playwright/test";
+import { expect, test as base, type FrameLocator, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
 export const folder = process.env.BOARD ?? "";
@@ -8,16 +8,51 @@ const address = readFileSync(`${folder}/address`, "utf8").trim();
 export const motto: string = JSON.parse(readFileSync(`${folder}/board.json`, "utf8")).motto;
 export const url = `http://127.0.0.1:7572/v1/contract/web/${address}/`;
 
+/** The link of each thread, from 0 on. */
+export const links = readFileSync(`${folder}/links`, "utf8").split("\n");
+
 export const inside = (page: Page): FrameLocator => page.frameLocator("iframe#app");
 
 export const key = readFileSync(`${folder}/member.key`, "utf8");
+/** The key of another member. */
+export const second = readFileSync(`${folder}/second.key`, "utf8");
 export const button = (app: FrameLocator, name: string) => app.getByRole("button", { name, exact: true });
 export const box = (app: FrameLocator) => app.getByRole("textbox", { name: "SkeletonKey" });
 
+/** The login belongs to the node, so tests that run at the same time share it. */
+export async function isLoggedIn(app: FrameLocator) {
+  await expect(button(app, "Import ID").or(button(app, "Log out"))).toBeVisible();
+  return button(app, "Log out").isVisible();
+}
+
 export async function login(app: FrameLocator, text = key) {
+  if (await isLoggedIn(app)) return;
   await button(app, "Import ID").click();
   await box(app).fill(text);
   await button(app, "Import").click();
+  // Another tab can log in first, and then the form is there, but behind the window.
+  if (text === key) await expect(app.getByRole("dialog")).toHaveCount(0);
+}
+
+export async function logout(app: FrameLocator) {
+  if (!(await isLoggedIn(app))) return;
+  await button(app, "Log out").click();
+  await button(app, "I have a copy, log out").click();
+  await expect(button(app, "Import ID")).toBeVisible();
+}
+
+/** As when the member comes back to this tab. A browser without a screen does not say so. */
+export const back = (tab: Page) =>
+  tab.frames().find((f) => f.url().includes("__sandbox"))!.evaluate(() => void window.dispatchEvent(new Event("focus")));
+
+export const field = (app: FrameLocator, name: string) => app.locator(".compose").getByLabel(name, { exact: true });
+
+export async function start(app: FrameLocator, title: string) {
+  await app.getByRole("link", { name: "front page" }).click();
+  await app.getByRole("link", { name: "+ new thread" }).click();
+  await field(app, "Title").fill(title);
+  await field(app, "books").check();
+  await field(app, "Text").fill("The first post.");
 }
 
 /** The app, open on the front page. Errors in the browser fail the test. */
@@ -27,7 +62,7 @@ export const test = base.extend<{ app: FrameLocator }>({
     page.on("pageerror", (error) => errors.push(String(error)));
     await page.goto(url);
     await use(inside(page));
-    base.expect(errors).toEqual([]);
+    expect(errors).toEqual([]);
   },
 });
-export { expect } from "@playwright/test";
+export { expect };

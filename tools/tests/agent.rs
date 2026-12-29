@@ -227,13 +227,17 @@ fn only_a_public_ed25519_key_is_taken() {
 #[test]
 fn an_issuer_admits_members_and_keeps_the_list_of_them() {
     let vault = Vault::new("board", &["admin", "issuer", "page"]);
-    let built = concat!(env!("CARGO_MANIFEST_DIR"), "/../contracts/built");
+    let built = vault.folder.join("built");
+    fs::create_dir(&built).unwrap();
+    for program in ["index", "thread", "profile", "reputation", "page"] {
+        fs::write(built.join(program).with_extension("wasm"), program).unwrap();
+    }
     let start = [
         "start",
         "b",
         "127.0.0.1:1",
         ".",
-        built,
+        built.to_str().unwrap(),
         "name",
         "motto",
         "tag",
@@ -279,4 +283,14 @@ fn an_issuer_admits_members_and_keeps_the_list_of_them() {
     let list = list.lines().filter(|line| !line.is_empty());
     let list: Result<Vec<_>, _> = list.map(public_key).collect();
     assert_eq!(list, Ok(vec![public(&key(5)), public(&key(6))]));
+
+    // Also when the same key comes with another comment.
+    let before = fs::read_to_string(&issued).unwrap();
+    let again = certify(&public_text(&public(&key(5)), "again")).unwrap_err();
+    let known = format!(
+        "certified already: {}",
+        freechan_client::name(&public(&key(5)))
+    );
+    assert!(again.contains(&known), "{again}");
+    assert_eq!(fs::read_to_string(&issued).unwrap(), before);
 }

@@ -1,8 +1,7 @@
 import type { FrameLocator, Page } from "@playwright/test";
-import { button, expect, inside, login, test, url } from "./board";
+import { button, expect, field, inside, links, login, start, test, url } from "./board";
 
 const pictures = "../../tools/pictures";
-const field = (app: FrameLocator, name: string) => app.locator(".compose").getByLabel(name, { exact: true });
 const alert = (app: FrameLocator) => app.locator(".compose").getByRole("alert");
 const unique = (what: string) => `${what} ${Date.now()} ${Math.random()}`;
 
@@ -11,35 +10,12 @@ async function open(app: FrameLocator, number: number) {
   await expect(app.locator("article.post").first()).toBeVisible();
 }
 
-async function start(app: FrameLocator, title: string) {
-  await app.getByRole("link", { name: "front page" }).click();
-  await app.getByRole("link", { name: "+ new thread" }).click();
-  await field(app, "Title").fill(title);
-  await field(app, "books").check();
-  await field(app, "Text").fill("The first post.");
-}
-
 /** The same page, as the other node shows it. */
 async function elsewhere(page: Page) {
   const other = await page.context().newPage();
   await other.goto(page.url().replace(":7572/", ":7571/"));
   return inside(other);
 }
-
-test("only members see the form, and nobody in a closed thread", async ({ app }) => {
-  await expect(app.locator("article").first()).toBeVisible();
-  await expect(app.getByRole("link", { name: "+ new thread" })).toHaveCount(0);
-  await app.getByRole("link", { name: "What did you repair this winter?" }).first().click();
-  await expect(app.locator("article.post").first()).toBeVisible();
-  await expect(app.locator(".compose")).toHaveCount(0);
-  await login(app);
-  await expect(app.locator(".compose")).toBeVisible();
-  await app.getByRole("link", { name: "front page" }).click();
-  await app.getByRole("link", { name: "Maps drawn by hand" }).first().click();
-  await expect(app.getByText("This thread is closed.")).toBeVisible();
-  await expect(app.locator(".compose")).toHaveCount(0);
-  await expect(button(app, "reply")).toHaveCount(0);
-});
 
 test("a reply arrives with its quote, name and picture, also on the other node", async ({ page, app }) => {
   await login(app);
@@ -152,24 +128,6 @@ test("a link to a file on Freenet can be posted", async ({ app }) => {
   }
 });
 
-test("what is written stays while the member looks around, and log out clears it", async ({ app }) => {
-  await login(app);
-  await start(app, "Not sent");
-  await field(app, "Name").fill("Capital");
-  await button(app, "Send").click();
-  await expect(alert(app)).toContainText("A name has at most 24 characters");
-  await app.getByRole("link", { name: "front page" }).click();
-  await app.getByRole("link", { name: "+ new thread" }).click();
-  await expect(field(app, "Title")).toHaveValue("Not sent");
-  await expect(field(app, "books")).toBeChecked();
-  await expect(field(app, "Text")).toHaveValue("The first post.");
-  await button(app, "Log out").click();
-  await expect(app.locator(".compose")).toHaveCount(0);
-  await login(app);
-  await expect(field(app, "Title")).toHaveValue("");
-  await expect(field(app, "Text")).toHaveValue("");
-});
-
 test("sending again after a failure does not make a second post", async ({ page, app }) => {
   await page.route("**/index.wasm", (route) => route.abort());
   await login(app);
@@ -217,4 +175,13 @@ test("nothing is sent before the tags of the board are there", async ({ page, ap
   await expect(app.locator("article.wanted")).toContainText(text);
   await app.locator("main > .meta a").first().click();
   await expect(app.locator(".reply", { hasText: text })).toBeVisible();
+});
+
+test("a full thread says so, and has no form", async ({ page }) => {
+  await page.goto(`${url}${links[39]}`);
+  const app = inside(page);
+  await login(app);
+  await expect(app.getByText("This thread is full: it has 500 posts.")).toBeVisible();
+  await expect(app.locator(".compose")).toHaveCount(0);
+  await expect(button(app, "reply")).toHaveCount(0);
 });

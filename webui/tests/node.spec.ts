@@ -1,8 +1,9 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { expect, folder, test } from "./board";
+import { button, expect, folder, login, test } from "./board";
 
 test("the page recovers by itself when the node restarts", async ({ page, app }) => {
+  await login(app);
   const title = "Reading thread: long novels";
   // There its place never changes.
   await app.getByRole("link", { name: "Archive" }).click();
@@ -17,4 +18,7 @@ test("the page recovers by itself when the node restarts", async ({ page, app })
   await app.getByRole("link", { name: "front page" }).click();
   await app.getByRole("link", { name: "Maps drawn by hand" }).first().click();
   await expect(app.locator("article.post").nth(1)).toBeVisible();
+  // The key is still there.
+  await page.reload();
+  await expect(button(app, "Log out")).toBeVisible();
 });

@@ -116,7 +116,7 @@ fn tell_wrapper() {
 }
 
 /// For as long as the page is open.
-fn listen(event: &str, act: impl FnMut(web_sys::Event) + 'static) {
+pub fn listen(event: &str, act: impl FnMut(web_sys::Event) + 'static) {
     let act = Closure::<dyn FnMut(web_sys::Event)>::new(act);
     let _ = window().add_event_listener_with_callback(event, act.as_ref().unchecked_ref());
     act.forget();

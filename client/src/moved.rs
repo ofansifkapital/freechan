@@ -4,9 +4,10 @@
 //! Whoever opens a page then reads the older boxes too, and carries what the new one lacks into it.
 //! They need no key, because the new contract checks every signature.
 
-use crate::{contract, Board, Id, List, Node};
+use crate::{board::address, contract, Board, Id, List, Node};
 use freechan_common::v2::{pack, Contents, DeltaPayload, Moderation};
 use freechan_index::IndexState;
+use freechan_reputation::ReputationState;
 use freechan_thread_shard::ThreadShardState;
 use freechan_user_shard::UserShardState;
 use freenet_stdlib::prelude::{CodeHash, ContractCode, ContractInstanceId, ContractKey};
@@ -23,6 +24,11 @@ pub trait Place {
 
     fn address(&self, board: &Board) -> ContractKey;
     fn settings(&self, board: &Board) -> Settings<Self>;
+
+    /// Whether the contracts of this board have such a box.
+    fn exists(&self, _board: &Board) -> bool {
+        true
+    }
 
     /// Anyone can make an empty box, also in the place of one that was not carried yet.
     fn has_begun(&self, _held: &Self::Held) -> bool {
@@ -85,6 +91,29 @@ impl Place for ProfileBox {
     }
 }
 
+/// Holds what the members think of each other. A board has one.
+#[derive(Clone, Copy)]
+pub struct ReputationBox;
+
+impl Place for ReputationBox {
+    type Held = ReputationState;
+    const PROGRAM: &'static str = "reputation";
+
+    fn address(&self, board: &Board) -> ContractKey {
+        let code = board.contracts.reputation.as_deref();
+        let code = code.expect("a board has this box since its threads have ballots");
+        address(code, &self.settings(board))
+    }
+
+    fn settings(&self, board: &Board) -> Settings<Self> {
+        board.reputation_params()
+    }
+
+    fn exists(&self, board: &Board) -> bool {
+        board.contracts.reputation.is_some()
+    }
+}
+
 /// Adds these contents to a box, and makes it first if Freenet does not have it. `code` gives the
 /// built contract with this name.
 pub async fn deliver<P: Place>(
@@ -94,8 +123,8 @@ pub async fn deliver<P: Place>(
     place: &P,
     contents: &P::Held,
 ) -> Result<(), String> {
-    let (address, contents) = (place.address(board), pack(contents));
-    if node.update(address, contents.clone()).await.is_ok() {
+    let (address, whole) = (place.address(board), pack(contents));
+    if node.update(address, whole.clone()).await.is_ok() {
         return Ok(());
     }
     let code = code(P::PROGRAM).await?;
@@ -106,8 +135,19 @@ pub async fn deliver<P: Place>(
             P::PROGRAM
         ));
     }
-    let settings = pack(&place.settings(board));
-    node.put(contract(&code, settings), contents).await
+    let settings = place.settings(board);
+    let new = contract(&code, pack(&settings));
+    let put = node.put(new.clone(), whole.clone()).await;
+    if put.is_ok() {
+        return put;
+    }
+    // Freenet refuses a new box that has anything which would not stay in it.
+    let mut stays = contents.clone();
+    stays.settle(&settings);
+    match pack(&stays) {
+        stays if stays == whole => put,
+        stays => node.put(new, stays).await,
+    }
 }
 
 /// The contents of a box, or of its newest predecessor if Freenet cannot find it. The older box
@@ -148,6 +188,24 @@ async fn newest<P: Place>(
     Ok((new, None))
 }
 
+/// What a box and all its predecessors hold together, for when somebody may have made the new box
+/// before the older ones were carried. `bans` are those of the front page.
+pub(crate) async fn read_whole<P: Place + Copy>(
+    node: &mut Node,
+    board: &Board,
+    code: &impl AsyncFn(&'static str) -> Result<Vec<u8>, String>,
+    place: &P,
+    bans: &Moderation,
+) -> Result<Option<P::Held>, String> {
+    let boxes = gather(node, board, [*place]).await?.remove(0);
+    let (whole, missing) = boxes.whole(board, bans).unzip();
+    if let Some(missing) = missing.flatten() {
+        // If this fails, whoever needs the box next does it.
+        let _ = deliver(node, board, code, place, &missing).await;
+    }
+    Ok(whole)
+}
+
 /// Those of the front page, which must go along with whatever is carried.
 pub async fn bans(node: &mut Node, board: &Board) -> Result<Moderation, String> {
     let (new, old) = newest(node, board, &List::Front).await?;
@@ -161,7 +219,7 @@ pub async fn bans(node: &mut Node, board: &Board) -> Result<Moderation, String> 
 /// Where a box is, and then where it was before each move. A move need not change every contract.
 fn addresses(board: &Board, place: &impl Place) -> Vec<ContractInstanceId> {
     let mut all = vec![*place.address(board).id()];
-    for older in board.before() {
+    for older in board.before().filter(|older| place.exists(older)) {
         let address = *place.address(&older).id();
         if !all.contains(&address) {
             all.push(address);

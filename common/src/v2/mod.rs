@@ -16,4 +16,4 @@ pub use post::{
     SigningBodyV2, MAX_FILE_NAME, MAX_NICKNAME, MAX_POST_REFS, MAX_POST_TEXT, MAX_TAGS_V2,
     MAX_TAG_LEN, MAX_TITLE_V2, POST_NAMESPACE,
 };
-pub use vote::{VoteRecord, VoteTarget, VOTE_NAMESPACE};
+pub use vote::{Ballot, Ballots, Line, Opinion, MAX_BALLOTS, MAX_LINES};

@@ -2,12 +2,12 @@
 //! changes nothing, so after a failure a client can simply start over.
 
 use crate::{
-    bans, deliver, gather, open, pack_file, quoted, Board, Id, List, Member, Month, Node,
-    ProfileBox, ThreadBox,
+    bans, deliver, moved::read_whole, open, pack_file, quoted, thread::over, Board, Id, List,
+    Month, Node, Pass, ProfileBox, ThreadBox,
 };
 use freechan_common::v2::*;
 use freechan_index::IndexState;
-use freechan_thread_shard::{ThreadShardState, MAX_POSTS, MAX_REPLIES_PER_AUTHOR};
+use freechan_thread_shard::{ThreadShardState, MAX_REPLIES_PER_AUTHOR};
 use freechan_user_shard::UserShardState;
 
 /// What a member writes.
@@ -22,15 +22,15 @@ pub struct Draft {
 }
 
 impl Draft {
-    /// Signs it as a reply in this thread, or as a new one. `known` holds the posts that `>>`
+    /// What to sign, as a reply in this thread or as a new one. `known` holds the posts that `>>`
     /// can mean. The errors are for the member to read.
-    pub fn sign(
+    pub fn body(
         &self,
-        by: &Member,
+        by: &Pass,
         thread_id: Option<Id>,
         known: &[PostRef],
         now: i64,
-    ) -> Result<PostV2, String> {
+    ) -> Result<SigningBodyV2, String> {
         let first = thread_id.is_none();
         let (nickname, title) = (self.nickname.trim(), self.title.trim());
         let post_refs = quoted(&self.text, known);
@@ -54,10 +54,10 @@ impl Draft {
         } else if post_refs.len() > MAX_POST_REFS {
             format!("A post can quote at most {MAX_POST_REFS} others.")
         } else {
-            return Ok(by.write(SigningBodyV2 {
+            return Ok(SigningBodyV2 {
                 thread_id,
                 issuer: by.issuer,
-                author: by.id(),
+                author: by.member,
                 nickname: (!nickname.is_empty()).then(|| nickname.into()),
                 timestamp: now,
                 content: self.text.clone(),
@@ -65,7 +65,7 @@ impl Draft {
                 tags: if first { self.tags.clone() } else { vec![] },
                 attachment: self.attachment.clone(),
                 post_refs,
-            }));
+            });
         };
         Err(problem)
     }
@@ -87,23 +87,10 @@ pub async fn send(
     code: impl AsyncFn(&'static str) -> Result<Vec<u8>, String>,
     post: &PostV2,
 ) -> Result<(), String> {
-    let front = open(node, board, &code, &List::Front).await?;
-    let front = front.ok_or("Freenet cannot find the front page of this board. Try again.")?;
-    if front
-        .moderation
-        .is_banned(&post.body.issuer, &post.body.author)
-    {
-        return Err(BANNED.into());
-    }
-    // No box knows of the others, so clients carry the bans to each that they write to.
-    let bans = Moderation {
-        bans: front.moderation.bans,
-        ..Default::default()
-    };
+    let (issuer, author) = (&post.body.issuer, &post.body.author);
+    let (bans, tags) = bans_and_tags(node, board, &code, issuer, author).await?;
     // Without them, the post would miss its tag pages.
-    let tags = front
-        .tags
-        .ok_or("The tags of the board have not arrived yet. Try again.")?;
+    let tags = tags.ok_or("The tags of the board have not arrived yet. Try again.")?;
     let mut to = Sender {
         node,
         code,
@@ -144,6 +131,27 @@ pub async fn send(
     })
 }
 
+/// Those of the front page. An error if this member is banned.
+pub(crate) async fn bans_and_tags(
+    node: &mut Node,
+    board: &Board,
+    code: &impl AsyncFn(&'static str) -> Result<Vec<u8>, String>,
+    issuer: &Id,
+    member: &Id,
+) -> Result<(Moderation, Option<TagList>), String> {
+    let front = open(node, board, code, &List::Front).await?;
+    let front = front.ok_or("Freenet cannot find the front page of this board. Try again.")?;
+    if front.moderation.is_banned(issuer, member) {
+        return Err(BANNED.into());
+    }
+    // No box knows of the others, so clients carry the bans to each that they write to.
+    let bans = Moderation {
+        bans: front.moderation.bans,
+        ..Default::default()
+    };
+    Ok((bans, front.tags))
+}
+
 struct Sender<'a, C> {
     node: &'a mut Node,
     code: C,
@@ -173,7 +181,6 @@ impl<C: AsyncFn(&'static str) -> Result<Vec<u8>, String>> Sender<'_, C> {
         let profile = UserShardState {
             notes: [(note.post_id(), note.clone())].into(),
             moderation: self.bans.clone(),
-            ..Default::default()
         };
         deliver(self.node, board, &self.code, &ProfileBox(author), &profile).await?;
 
@@ -227,12 +234,10 @@ pub fn left_out(thread: &ThreadShardState, post: &PostV2) -> Option<String> {
     }
     Some(if thread.moderation.is_banned(&post.body.issuer, author) {
         BANNED.into()
-    } else if thread.closed.is_some() {
-        "This thread is closed.".into()
     } else if thread.replies.values().filter(by_author).count() >= MAX_REPLIES_PER_AUTHOR {
         format!("You have {MAX_REPLIES_PER_AUTHOR} replies in this thread, which is the limit.")
-    } else if thread.replies.len() >= MAX_POSTS - 1 {
-        format!("This thread is full: it has {MAX_POSTS} posts.")
+    } else if let Some(over) = over(thread) {
+        over
     } else {
         "The thread did not take the post. Try again.".into()
     })
@@ -250,13 +255,7 @@ pub async fn nickname(
         true => Moderation::default(),
         false => bans(node, board).await?,
     };
-    let place = ProfileBox(member);
-    let boxes = gather(node, board, [place]).await?.remove(0);
-    let (profile, missing) = boxes.whole(board, &bans).unzip();
-    if let Some(missing) = missing.flatten() {
-        // If this fails, the next login does it.
-        let _ = deliver(node, board, &code, &place, &missing).await;
-    }
+    let profile = read_whole(node, board, &code, &ProfileBox(member), &bans).await?;
     let notes = profile.iter().flat_map(|p| p.notes.values());
     let last = notes.max_by_key(|n| n.head.timestamp);
     Ok(last.and_then(|n| n.head.nickname.clone()))

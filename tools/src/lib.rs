@@ -121,20 +121,6 @@ pub fn admit(
     }
 }
 
-pub fn vote(by: &Member, target: VoteTarget, approve: bool, ts: i64) -> VoteRecord {
-    let mut vote = VoteRecord {
-        issuer: by.issuer,
-        voter: by.id(),
-        target,
-        approve,
-        ts,
-        signature: UNSIGNED,
-        credential: by.credential.clone(),
-    };
-    vote.signature = by.sign(VOTE_NAMESPACE, &vote.signing_bytes());
-    vote
-}
-
 pub fn ban(admin: &impl Signs, key: Id, timestamp: i64, reason: &str) -> BanRecord {
     ban_issuer(admin, key, &[], timestamp, reason)
 }

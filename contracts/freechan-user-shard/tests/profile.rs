@@ -2,9 +2,9 @@
 
 use freechan_client::Member;
 use freechan_common::{v2::*, Id};
-use freechan_tools::{ban, ban_issuer, hide, testing::*, vote};
+use freechan_tools::{ban, ban_issuer, hide, testing::*};
 use freechan_user_shard::*;
-use DeltaPayload::{Ban, Tombstone, Vote};
+use DeltaPayload::{Ban, Tombstone};
 
 type Profile = UserShardState;
 
@@ -43,10 +43,6 @@ fn note(note: &Note) -> DeltaPayload {
     DeltaPayload::Note(note.clone())
 }
 
-fn vote_by(by: &Member, about: &Member, approve: bool, ts: i64) -> DeltaPayload {
-    Vote(vote(by, VoteTarget::Author(about.id()), approve, ts))
-}
-
 fn banned(member: &Member, timestamp: i64) -> DeltaPayload {
     Ban(ban(&admin(), member.id(), timestamp, "spam"))
 }
@@ -55,15 +51,14 @@ fn hidden(note: &Note, reason: &str) -> DeltaPayload {
     Tombstone(hide(&admin(), note.post_id(), 1, reason))
 }
 
-/// With a thread, a reply, and a vote by Bob.
+/// With a thread and a reply.
 fn filled() -> (Profile, [Note; 2]) {
     let notes = [
         thread_by(&alice(), "first", 1),
         reply_by(&alice(), "reply", 2),
     ];
     let s = profile().send_all(&Profile::default(), notes.each_ref().map(note));
-    let s = profile().send(&s, vote_by(&bob(), &alice(), true, 1));
-    assert_eq!((s.notes.len(), s.votes.len()), (2, 1));
+    assert_eq!(s.notes.len(), 2);
     (s, notes)
 }
 
@@ -72,8 +67,6 @@ fn honest_records_are_accepted() {
     let (p, (s, [thread, _])) = (profile(), filled());
     for payload in [
         note(&reply_by(&alice(), "another", 1)),
-        vote_by(&carol(), &alice(), false, 1),
-        vote_by(&alice(), &alice(), true, 1),
         hidden(&thread, "spam"),
         banned(&bob(), 1),
     ] {
@@ -95,14 +88,8 @@ fn forged_records_are_refused() {
     x.credential = bob().credential;
     p.refuses(&s, "borrowed credential", note(&x));
     for (why, by) in cheats() {
-        p.refuses(&s, why, vote_by(&by, &alice(), true, 1));
+        p.refuses(&s, why, note(&thread_by(&by, "never paid", 1)));
     }
-    p.refuses(&s, "about another", vote_by(&carol(), &bob(), true, 1));
-    let x = vote(&carol(), VoteTarget::Post(thread.post_id()), true, 1);
-    p.refuses(&s, "vote on a post", Vote(x));
-    let mut x = vote(&carol(), VoteTarget::Author(alice().id()), true, 1);
-    x.approve = false;
-    p.refuses(&s, "changed vote", Vote(x));
     let x = ban(&bob().key, carol().id(), 1, "spam");
     p.refuses(&s, "banned by a member", Ban(x));
     let x = hide(&bob().key, thread.post_id(), 1, "spam");
@@ -111,20 +98,13 @@ fn forged_records_are_refused() {
     let mut bad = s.clone();
     bad.notes.insert(id(9), thread);
     p.refuses_copy(&s, "note in the wrong place", &bad);
-    let mut bad = s.clone();
-    let v = bad.votes[&bob().id()].clone();
-    bad.votes.insert(carol().id(), v);
-    p.refuses_copy(&s, "vote in the wrong place", &bad);
 }
 
 #[test]
-fn a_ban_removes_votes_and_replies() {
+fn a_ban_removes_replies() {
     let (p, (s, [thread, reply])) = (profile(), filled());
-    let after = p.send(&s, banned(&bob(), 1));
-    assert!(after.votes.is_empty());
-    assert!(p.send(&after, vote_by(&bob(), &alice(), true, 9)) == after);
-    assert!(p.exchange(&after, &s) == after);
     let after = p.send(&s, banned(&alice(), 1));
+    assert!(p.exchange(&after, &s) == after);
     assert_eq!(
         after.notes.into_keys().collect::<Vec<_>>(),
         [thread.post_id()]
@@ -134,7 +114,7 @@ fn a_ban_removes_votes_and_replies() {
 }
 
 #[test]
-fn a_banned_issuer_takes_votes_and_replies_along() {
+fn a_banned_issuer_takes_replies_along() {
     let stolen = key(77);
     let ban_all = |keep: &[Id]| {
         let issuer = freechan_tools::public(&stolen);
@@ -144,40 +124,20 @@ fn a_banned_issuer_takes_votes_and_replies_along() {
     // Alice wrote once more, through the other issuer.
     let theirs = reply_by(&member_of(&stolen, 10), "by the thief", 3);
     let s = p.send(&s, note(&theirs));
-    let s = p.send(&s, vote_by(&member_of(&stolen, 12), &alice(), true, 1));
     let after = p.send(&s, ban_all(&[]));
     assert!(after
         .notes
         .keys()
         .all(|id| [thread.post_id(), reply.post_id()].contains(id)));
-    assert_eq!((after.notes.len(), after.votes.len()), (2, 1));
-    // A copy that still holds the vote is not settled.
-    let mut copy = after;
-    copy.votes = s.votes.clone();
-    assert!(!p.accepts(&copy));
-    let kept = p.send(&s, ban_all(&[alice().id(), carol().id()]));
-    assert_eq!((kept.notes.len(), kept.votes.len()), (3, 2));
-}
-
-#[test]
-fn a_vote_through_a_banned_issuer_never_replaces_another() {
-    let stolen = key(77);
-    let (p, (s, _)) = (profile(), filled());
-    let newer = slip_in(&s, vote_by(&member_of(&stolen, 11), &alice(), false, 2));
-    let ban = ban_issuer(&admin(), freechan_tools::public(&stolen), &[], 1, "stolen");
-    let banned = p.send(&s, Ban(ban));
-    assert_eq!(banned.votes.len(), 1);
-    assert!(p.exchange(&banned, &newer) == banned);
+    assert_eq!(after.notes.len(), 2);
+    let kept = p.send(&s, ban_all(&[alice().id()]));
+    assert_eq!(kept.notes.len(), 3);
 }
 
 #[test]
 fn copies_agree_on_two_records_for_the_same_thing() {
     let (p, (s, [thread, _])) = (profile(), filled());
     let with = |payload| p.send(&s, payload);
-    let votes = |up, ts| with(vote_by(&bob(), &alice(), up, ts));
-    let both = p.exchange(&votes(true, 5), &votes(false, 6));
-    assert!(!both.votes[&bob().id()].approve);
-    p.exchange(&votes(true, 5), &votes(false, 5));
     p.exchange(&with(hidden(&thread, "a")), &with(hidden(&thread, "b")));
     let again = admitted_again(&alice());
     let empty = Profile::default();
@@ -220,8 +180,6 @@ fn copies_agree_however_they_meet() {
         let thread = thread_by(&alice(), &format!("thread {i}"), i);
         events.push(note(&thread));
         events.push(note(&reply_by(&alice(), &format!("reply {i}"), i)));
-        events.push(vote_by(&bob(), &alice(), i % 2 == 0, i / 2));
-        events.push(vote_by(&carol(), &alice(), i % 3 == 0, i / 2));
         first.get_or_insert(thread);
     }
     let first = first.unwrap();

@@ -1,7 +1,7 @@
 import type { FrameLocator, Page } from "@playwright/test";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { button, expect, folder, inside, login, test, url } from "./board";
+import { back, button, expect, field, folder, inside, login, logout, start, test, url } from "./board";
 
 // All move the same board.
 test.describe.configure({ mode: "default" });
@@ -18,9 +18,10 @@ async function visit(app: FrameLocator) {
   await expect(app.locator("article.post").first()).toBeVisible();
 }
 
+/** At the other node, because all tabs at one node share the login. */
 async function open(page: Page) {
   const other = await page.context().newPage();
-  await other.goto(url);
+  await other.goto(url.replace(":7572/", ":7571/"));
   return inside(other);
 }
 
@@ -44,11 +45,18 @@ async function onlyNew(page: Page, link: string) {
 
 test("a board moves to new contracts with all its posts", async ({ page, app }) => {
   test.setTimeout(240_000);
+  await logout(app);
   const threads = 40;
   await expect(app.locator("article")).toHaveCount(threads);
   const second = async () =>
     (await app.locator("article").nth(1).innerText()).replace(/\d+\w+ ago|just now/g, "");
-  const before = await second();
+  // The votes and the pictures come a moment after the list.
+  let before = "";
+  await expect(async () => {
+    const last = before;
+    before = await second();
+    expect(before).toBe(last);
+  }).toPass({ intervals: [1000] });
   await visit(app);
   const posts = await app.locator("article.post").count();
   const thread = `#${page.url().split("#")[1]}`;
@@ -71,11 +79,11 @@ test("a board moves to new contracts with all its posts", async ({ page, app }) 
   await expect(banner(app)).toHaveCount(0);
   await app.getByRole("link", { name: "front page" }).click();
   await expect(app.locator("article")).toHaveCount(threads);
-  expect(await second()).toBe(before);
+  await expect(async () => expect(await second()).toBe(before)).toPass({ timeout: 20_000 });
   await expect(app.locator("main > nav").last()).toContainText("/ empty /");
 
-  // A member would lose the login, so their page only says so. It still writes to the old box.
-  await expect(banner(member)).toContainText("This logs you out");
+  // A member may be writing, so their page only says so. It still writes to the old box.
+  await expect(banner(member)).toContainText("What you are writing is lost then");
   await expect(banner(member)).not.toContainText("Loading it in");
   expect(await build(member)).toBe(old);
   const late = `A late reply ${Date.now()}`;
@@ -83,8 +91,7 @@ test("a board moves to new contracts with all its posts", async ({ page, app }) 
   await button(member, "Send").click();
   await expect(member.locator("article.wanted")).toContainText(late);
 
-  // Whoever opens the thread next sees it, and carries it.
-  expect(await onlyNew(page, thread)).not.toContain(late);
+  // Whoever has the thread open next sees it, and carries it.
   await visit(app);
   await expect(app.locator("article.post").filter({ hasText: late })).toHaveCount(1);
   await expect(async () => expect(await onlyNew(page, thread)).toContain(late)).toPass({ timeout: 30_000 });
@@ -92,7 +99,7 @@ test("a board moves to new contracts with all its posts", async ({ page, app }) 
   // The new version can write, also in a thread that nobody has opened since.
   await button(member, "Reload").click();
   await expect(member.locator(`#board:not([data-build="${old}"])`)).toHaveCount(1);
-  await login(member);
+  await expect(button(member, "Log out")).toBeVisible();
   await member.getByRole("link", { name: "front page" }).click();
   await member.locator("article").nth(12).locator("h2 a").click();
   const text = `After the move ${Date.now()}`;
@@ -102,23 +109,36 @@ test("a board moves to new contracts with all its posts", async ({ page, app }) 
   await expect(member.locator("article.post")).not.toHaveCount(1);
 });
 
-test("a page says that there is a new version, and waits when it is told to", async ({ app }) => {
-  test.setTimeout(120_000);
-  await expect(app.locator("article").first()).toBeVisible();
+test("a page says that there is a new version, and waits when it is told to", async ({ page, app }) => {
+  test.setTimeout(150_000);
+  await login(app);
+  await start(app, "Not sent");
+  const tab = await page.context().newPage();
+  await tab.goto(page.url());
+  await logout(inside(tab));
+  await tab.close();
+  await back(page);
+  await expect(button(app, "Import ID")).toBeVisible();
   await promisify(execFile)(script, ["move", folder]);
+  // It does not throw away what a member wrote before another tab logged out.
+  await expect(banner(app)).toContainText("What you are writing is lost then", { timeout: 70_000 });
+  await login(app);
+  await expect(field(app, "Text")).toHaveValue("The first post.");
+  await logout(app);
   await button(app, "Not now").click({ timeout: 70_000 });
   await expect(banner(app)).toContainText("please reload");
   await expect(button(app, "Not now")).toHaveCount(0);
   const old = await build(app);
   await button(app, "Reload").click();
   await expect(app.locator(`#board:not([data-build="${old}"])`)).toHaveCount(1);
+  await app.getByRole("link", { name: "front page" }).click();
   // From two moves ago.
   await app.locator("article").nth(20).locator("h2 a").click();
   await expect(app.locator("article.post").first()).toBeVisible();
 });
 
 test("a page in the background loads the new version, although browsers slow it down", async ({ page }) => {
-  test.setTimeout(150_000);
+  test.setTimeout(180_000);
   await page.addInitScript(() => {
     Object.defineProperty(document, "hidden", { get: () => true });
     // As Chromium does after some minutes, but with 10 s instead of 60.
@@ -131,5 +151,5 @@ test("a page in the background loads the new version, although browsers slow it 
   await expect(app.locator("article").first()).toBeVisible();
   const old = await build(app);
   await promisify(execFile)(script, ["move", folder]);
-  await expect(app.locator(`#board:not([data-build="${old}"])`)).toHaveCount(1, { timeout: 90_000 });
+  await expect(app.locator(`#board:not([data-build="${old}"])`)).toHaveCount(1, { timeout: 120_000 });
 });

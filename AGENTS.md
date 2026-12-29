@@ -32,8 +32,8 @@ Read these first:
 - Say how a fact is known: tested, read in the source, or assumed. Older documents here
   are claims to check, not the truth.
 - Prove a bug with a test that fails, then fix it.
-- In shell scripts, documents and answers, write variables in braces: `${name}` for one of the script's
-  own, `${NAME}` for one from the environment. Change older scripts when you edit them anyway.
+- In shell scripts, documents and answers, always write variables in braces: `${var_name}`, lowercase, for one of
+  the script's own, `${ENV_VAR_NAME}` for one from the environment, and also `${1}` and `${@}`.
 - Test the webUI in a real browser, as Freenet serves it, not on the development server.
 - When a session's work is finished, a fresh agent reviews it.
 - While the user is away, do only work that is already decided.
@@ -90,18 +90,18 @@ Our history before 25 December 2026 is private. Never bring its commits in here;
 ## The code
 
 - `contracts/`: the programs that run on Freenet, in Rust. One holds a thread, one the
-  front page, a tag page or a month of the archive, one a member's profile, and one the webUI. The one
-  for files is not ours, and is in `client/`.
+  front page, a tag page or a month of the archive, one a member's profile, one what members think of each
+  other's posts, and one the webUI. The one for files is not ours, and is in `client/`.
 - `common/`: what the contracts share.
+- `delegate/`: keeps a member logged in, as a program in their own Freenet node. Its built file is there too: another
+  one logs everyone out, so replace it only when that is meant, with `tools/build.sh delegate delegate`.
 - `client/`: what every client does in the same way: find the boxes of a board, read them,
   work out what to show, and send posts. It also has a small command line, to try it without a browser.
-- `webui/`: the new webUI, with Dioxus. It only shows things and takes input.
+- `webui/`: the webUI, with Dioxus. It only shows things and takes input. Where it cannot avoid JavaScript,
+  write TypeScript.
 - `tools/`: the programs that run a board, each written when a session needs it.
   `docs/launch.md` says how to use them. `tools/test-board.sh` sets up a test board on a
   private network on this computer.
-- `web/`: the old webUI, in TypeScript. It no longer runs from here, and stays only to be
-  read until `webui/` replaces it. Do not fix or extend it. Where
-  the new one cannot avoid JavaScript, write TypeScript.
 - `docs/design.md`: how the contracts work today, and why.
 - `docs/keys.md`: the keys, signatures and certificates, which are those of OpenSSH.
 

@@ -1,4 +1,4 @@
-//! Holds one member's profile: notes of their own posts, and votes about them.
+//! Holds one member's profile: notes of their own posts.
 
 use freechan_common::{contract_of, v2::*, Admin, Id};
 use freenet_stdlib::prelude::*;
@@ -20,8 +20,6 @@ pub struct UserShardParams {
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct UserShardState {
     pub notes: BTreeMap<Id, Note>,
-    /// By voter.
-    pub votes: BTreeMap<Id, VoteRecord>,
     pub moderation: Moderation,
 }
 
@@ -34,7 +32,6 @@ impl Contents for UserShardState {
         let mut s = Self::default();
         match change {
             DeltaPayload::Note(n) => drop(s.notes.insert(n.post_id(), n)),
-            DeltaPayload::Vote(v) => drop(s.votes.insert(v.voter, v)),
             DeltaPayload::Tombstone(t) => s.moderation = Moderation::from_hidden(t),
             DeltaPayload::Ban(b) => s.moderation = Moderation::from_ban(b),
             _ => return Err("this change is not for a profile".into()),
@@ -44,7 +41,6 @@ impl Contents for UserShardState {
 
     fn retain(&mut self, wanted: Wanted) {
         retain(&mut self.notes, wanted);
-        retain(&mut self.votes, wanted);
         self.moderation.retain(wanted);
     }
 
@@ -54,10 +50,6 @@ impl Contents for UserShardState {
             filed(note.post_id() == *id && note.head.author == settings.member)?;
             note.verify(&admin)?;
         }
-        for (voter, v) in &self.votes {
-            filed(v.voter == *voter && v.target == VoteTarget::Author(settings.member))?;
-            v.verify(&admin)?;
-        }
         self.moderation.check(&admin)
     }
 
@@ -66,7 +58,6 @@ impl Contents for UserShardState {
             keep(&mut self.notes, id, note, |_| ());
         }
         self.moderation.add(new.moderation);
-        self.moderation.add_votes(&mut self.votes, new.votes);
     }
 
     fn settle(&mut self, _: &Self::Settings) {
@@ -74,8 +65,6 @@ impl Contents for UserShardState {
         self.notes.retain(|id, n| {
             !known.is_hidden(id) && (n.is_op() || !known.is_banned(&n.head.issuer, &n.head.author))
         });
-        self.votes
-            .retain(|_, v| !known.is_banned(&v.issuer, &v.voter));
         let date = |n: &Note| Reverse(n.head.timestamp);
         keep_first(&mut self.notes, MAX_NOTES, Note::is_op, date);
     }

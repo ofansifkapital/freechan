@@ -1,11 +1,13 @@
 //! Keeps a whole board on one Freenet node, for as long as this runs.
 //!
 //! A node keeps, and keeps up to date, only what somebody follows through it. This follows every
-//! box of the board: the lists, and from them each thread, profile and attached file. It needs no
-//! keys, and changes nothing on the board. It prints the address of each box that it finds, so that
-//! another node can be compared with this one.
+//! box of the board: the reputation box, the lists, and from them each thread, profile and attached
+//! file. It needs no keys, and changes nothing on the board. It prints the address of each box that
+//! it finds, so that another node can be compared with this one.
 
-use freechan_client::{read, Board, List, Node, Place, ProfileBox, ThreadBox, MAX_FILE};
+use freechan_client::{
+    is_full, read, Board, List, Node, Place, ProfileBox, ReputationBox, Route, ThreadBox, MAX_FILE,
+};
 use freechan_common::v2::Note;
 use freechan_index::IndexState;
 use freechan_thread_shard::ThreadShardState;
@@ -13,8 +15,9 @@ use freechan_user_shard::UserShardState;
 use freenet_stdlib::prelude::ContractInstanceId;
 use futures::future::select_all;
 use std::{
-    collections::{HashMap, HashSet, VecDeque},
+    collections::{BTreeSet, HashMap, HashSet, VecDeque},
     convert::Infallible,
+    mem::replace,
     time::{Duration, Instant},
 };
 use tokio::time::{sleep, timeout};
@@ -40,6 +43,7 @@ const MAX_BOX: usize = MAX_FILE + 64 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Kind {
+    Reputation,
     List,
     Profile,
     Thread,
@@ -60,10 +64,12 @@ enum Line {
 struct Followed {
     kind: Kind,
     line: Line,
-    /// Its place in `Annals::boards`.
-    of: usize,
+    /// The places in `Annals::boards` of all that have this box. A move need not change every contract.
+    of: BTreeSet<usize>,
     connection: usize,
     found: bool,
+    /// A thread that the admin should close.
+    full: bool,
 }
 
 struct Annals {
@@ -88,32 +94,36 @@ impl Annals {
     }
 
     /// Adds a box of the present board, and the one from before a move if an older box led to it.
-    fn add(&mut self, kind: Kind, of: usize, place: &impl Place) {
-        for of in [of, 0] {
+    fn add(&mut self, kind: Kind, of: impl IntoIterator<Item = usize>, place: &impl Place) {
+        for of in of.into_iter().chain([0]) {
             let address = *place.address(&self.boards[of]).id();
             self.add_address(kind, of, address);
         }
     }
 
     fn add_address(&mut self, kind: Kind, of: usize, address: ContractInstanceId) {
-        let connection = match self.boxes.get(&address) {
+        let connection = match self.boxes.get_mut(&address) {
             // Anyone can attach the address of a thread as if it were a file.
             Some(b) if b.kind == Kind::File && kind != Kind::File => b.connection,
-            Some(_) => return,
+            Some(b) => {
+                b.of.insert(of);
+                return;
+            }
             None => self.boxes.len() / BOXES_PER_CONNECTION,
         };
         let line = match kind {
             Kind::File => Line::File,
-            Kind::List => Line::Likely,
+            Kind::List | Kind::Reputation => Line::Likely,
             _ if of + 1 < self.boards.len() => Line::Doubtful,
             _ => Line::Likely,
         };
         let new = Followed {
             kind,
             line,
-            of,
+            of: [of].into(),
             connection,
             found: false,
+            full: false,
         };
         self.boxes.insert(address, new);
         // Before those that were asked for already.
@@ -145,7 +155,12 @@ impl Annals {
                 _ => all || !b.found,
             };
             if again && !waiting.contains(address) {
-                self.lines[b.line as usize].1.push_back(*address);
+                let line = &mut self.lines[b.line as usize].1;
+                match b.kind {
+                    // They are few, and lead to all else.
+                    Kind::List | Kind::Reputation => line.push_front(*address),
+                    _ => line.push_back(*address),
+                }
             }
         }
         let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs() as i64;
@@ -153,7 +168,10 @@ impl Annals {
         let lists: Vec<List> = [List::Front].into_iter().chain(months).collect();
         for of in 0..self.boards.len() {
             for list in &lists {
-                self.add(Kind::List, of, list);
+                self.add(Kind::List, [of], list);
+            }
+            if ReputationBox.exists(&self.boards[of]) {
+                self.add(Kind::Reputation, [of], &ReputationBox);
             }
         }
     }
@@ -182,7 +200,7 @@ impl Annals {
         let Some(followed) = self.boxes.get(&address) else {
             return Ok(());
         };
-        let (new, of, kind) = (!followed.found, followed.of, followed.kind);
+        let (new, of, kind) = (!followed.found, followed.of.clone(), followed.kind);
         self.found(&address, contents.is_some());
         let Some(contents) = contents else {
             return Ok(());
@@ -194,36 +212,45 @@ impl Annals {
             Kind::List => {
                 let list: IndexState = read(contents)?;
                 for tag in list.tags.iter().flat_map(|list| &list.tags) {
-                    self.add(Kind::List, of, &List::Tag(tag.clone()));
+                    self.add(Kind::List, of.clone(), &List::Tag(tag.clone()));
                 }
-                self.add_notes(of, list.notes.values());
+                self.add_notes(&of, list.notes.values());
             }
             Kind::Profile => {
                 let profile: UserShardState = read(contents)?;
-                self.add_notes(of, profile.notes.values());
+                self.add_notes(&of, profile.notes.values());
             }
             Kind::Thread => {
                 let thread: ThreadShardState = read(contents)?;
+                let full = of.contains(&0) && is_full(&thread) && thread.closed.is_none();
+                let known = self
+                    .boxes
+                    .get_mut(&address)
+                    .map(|b| replace(&mut b.full, full));
+                if let Some(first) = thread.op.as_ref().filter(|_| full && known == Some(false)) {
+                    let (thread, post) = (first.post_id(), None);
+                    println!("full, to be closed: {}", Route::Thread { thread, post });
+                }
                 for post in thread.op.iter().chain(thread.replies.values()) {
-                    self.add(Kind::Profile, of, &ProfileBox(post.body.author));
+                    self.add(Kind::Profile, of.clone(), &ProfileBox(post.body.author));
                     let shown = !thread.moderation.is_hidden(&post.post_id());
                     for file in post.body.attachment.iter().filter(|_| shown) {
                         for file in [&file.file].into_iter().chain(&file.preview) {
                             let address = ContractInstanceId::new(file.address.into_array());
-                            self.add_address(Kind::File, of, address);
+                            self.add_address(Kind::File, 0, address);
                         }
                     }
                 }
             }
-            Kind::File => {}
+            Kind::File | Kind::Reputation => {}
         }
         Ok(())
     }
 
-    fn add_notes<'n>(&mut self, of: usize, notes: impl Iterator<Item = &'n Note>) {
+    fn add_notes<'n>(&mut self, of: &BTreeSet<usize>, notes: impl Iterator<Item = &'n Note>) {
         for note in notes {
-            self.add(Kind::Thread, of, &ThreadBox(note.thread_id()));
-            self.add(Kind::Profile, of, &ProfileBox(note.head.author));
+            self.add(Kind::Thread, of.clone(), &ThreadBox(note.thread_id()));
+            self.add(Kind::Profile, of.clone(), &ProfileBox(note.head.author));
         }
     }
 
@@ -343,7 +370,7 @@ mod tests {
     use super::*;
     use freechan_client::Id;
     use freechan_common::v2::{pack, Attachment, File};
-    use freechan_tools::{hide, tag_list, testing::*};
+    use freechan_tools::{close, hide, tag_list, testing::*};
 
     #[test]
     fn it_finds_every_box_but_the_files_of_hidden_posts() {
@@ -452,6 +479,82 @@ mod tests {
         assert_eq!([known(&old, 1), known(&new, 1)], [false, true]);
     }
 
+    /// A move need not change every contract, so an old list can have the address of the new one.
+    #[test]
+    fn it_finds_old_threads_when_only_their_contract_changed() {
+        let board = |thread: char, earlier| Board {
+            contracts: freechan_client::Contracts {
+                thread: format!("1111111111111111111111111111111{thread}"),
+                ..board().contracts
+            },
+            earlier,
+            ..board()
+        };
+        let [first, second] = ['2', '3'].map(|thread| board(thread, vec![]));
+        let earlier = vec![second.contracts.clone(), first.contracts.clone()];
+        let new = board('4', earlier);
+        let mut annals = Annals::new(&new);
+        annals.ask_again(true);
+        let note = first_post(&member(1), "text", 1, &["books"]).note();
+        let front = IndexState {
+            notes: [(note.post_id(), note.clone())].into(),
+            ..Default::default()
+        };
+        let address = *new.list(&List::Front).id();
+        annals.learn(address, Some(&pack(&front))).unwrap();
+        for board in [&new, &second, &first] {
+            let thread = board.thread(note.post_id());
+            assert!(annals.boxes.contains_key(thread.id()));
+        }
+    }
+
+    #[test]
+    fn it_reports_a_full_thread_until_it_is_closed() {
+        let board = board();
+        let first = first_post(&member(1), "first", 1, &["books"]);
+        let id = first.post_id();
+        let replies = (0..499).map(|n| reply(&member(2), id, "text", n));
+        let mut thread = ThreadShardState {
+            op: Some(first),
+            replies: replies.map(|r| (r.post_id(), r)).collect(),
+            ..Default::default()
+        };
+        let mut annals = Annals::new(&board);
+        annals.add(Kind::Thread, [0], &ThreadBox(id));
+        let address = *board.thread(id).id();
+        let mut full = |thread: &ThreadShardState| {
+            annals.learn(address, Some(&pack(thread))).unwrap();
+            annals.boxes[&address].full
+        };
+        assert!(full(&thread));
+        thread.closed = Some(close(&admin(), &id, 1, &[]));
+        assert!(!full(&thread));
+        thread.closed = None;
+        thread.replies.pop_first();
+        assert!(!full(&thread));
+    }
+
+    /// Right after a move, the new front page is not there yet, and it leads to all new threads.
+    #[test]
+    fn a_list_that_was_missing_is_asked_for_before_threads_that_were() {
+        let new = Board {
+            began: freechan_tools::now(),
+            ..board()
+        };
+        let mut annals = Annals::new(&new);
+        annals.ask_again(true);
+        for n in 0..100 {
+            annals.add(Kind::Thread, [0], &ThreadBox(Id::new([n; 32])));
+        }
+        while let Some(address) = annals.next() {
+            annals.learn(address, None).unwrap();
+        }
+        annals.ask_again(false);
+        let front = *new.list(&List::Front).id();
+        let first = annals.line(Line::Doubtful).iter().take(PLACES);
+        assert!(first.copied().any(|address| address == front));
+    }
+
     #[test]
     fn a_post_cannot_pass_off_a_thread_as_a_file() {
         let board = board();
@@ -460,7 +563,7 @@ mod tests {
         let thread = *board.thread(place.0).id();
         annals.add_address(Kind::File, 0, thread);
         annals.learn(thread, Some(&[])).unwrap();
-        annals.add(Kind::Thread, 0, &place);
+        annals.add(Kind::Thread, [0], &place);
         assert!(annals.boxes[&thread].kind == Kind::Thread);
         assert_eq!(*annals.line(Line::Likely), [thread]);
 
@@ -485,13 +588,13 @@ mod tests {
         for n in 0..100 {
             annals.add_address(Kind::File, 0, file(n));
             // Nobody has opened these since the move, so only the old box is there.
-            annals.add(Kind::Thread, 1, &ThreadBox(Id::new([n; 32])));
+            annals.add(Kind::Thread, [1], &ThreadBox(Id::new([n; 32])));
         }
         let (mut there, mut missing) = (HashSet::new(), HashSet::new());
         for round in 0..14 {
             // Nothing that is missing was answered yet.
             while let Some(address) = annals.next() {
-                if annals.boxes[&address].of == 1 {
+                if annals.boxes[&address].of.contains(&1) {
                     annals.found(&address, true);
                     annals.open.remove(&address);
                     there.insert(address);
@@ -519,7 +622,7 @@ mod tests {
             ThreadBox(Id::new([7; 32])),
         );
         annals.add_address(Kind::File, 0, file);
-        annals.add(Kind::Thread, 0, &place);
+        annals.add(Kind::Thread, [0], &place);
         let large = vec![0; MAX_BOX + 1];
         assert!(annals.is_too_large(&file, Some(&large)));
         assert!(!annals.is_too_large(&file, Some(&large[1..])));

@@ -4,9 +4,9 @@ use ed25519_dalek::Signer;
 use freechan_client::Member;
 use freechan_common::{v2::*, Id};
 use freechan_thread_shard::*;
-use freechan_tools::{approve, ban, ban_issuer, certify, close, hide, testing::*, vote};
+use freechan_tools::{approve, ban, ban_issuer, certify, close, hide, testing::*};
 use freenet_stdlib::prelude::*;
-use DeltaPayload::{Ban, CloseThread, Post, Tombstone, Vote};
+use DeltaPayload::{Ban, CloseThread, Post, Tombstone};
 
 type Shard = ThreadShardState;
 type Thread = TestBox<ThreadShardParams>;
@@ -36,8 +36,14 @@ fn post(by: &Member, text: &str, timestamp: i64) -> PostV2 {
     reply(by, op().post_id(), text, timestamp)
 }
 
-fn vote_on(by: &Member, post: &PostV2, approve: bool, ts: i64) -> DeltaPayload {
-    Vote(vote(by, VoteTarget::Post(post.post_id()), approve, ts))
+/// All votes of a member in the thread that `thread()` makes.
+fn votes(by: &Member, votes: &[(&PostV2, bool)], ts: i64) -> Ballot<bool> {
+    let lines = votes.iter().map(|(post, vote)| (post.post_id(), *vote));
+    by.ballot(Some(&op().post_id()), lines.collect(), ts)
+}
+
+fn vote_on(by: &Member, post: &PostV2, vote: bool, ts: i64) -> DeltaPayload {
+    DeltaPayload::Ballot(votes(by, &[(post, vote)], ts))
 }
 
 /// A reply in another thread that quotes these posts.
@@ -108,11 +114,29 @@ fn honest_records_are_accepted() {
     }
 }
 
+/// Threads had single votes once, and no ballots.
+#[test]
+fn a_thread_from_before_the_ballots_can_still_be_read() {
+    use ciborium::Value;
+    let (_, now, _) = thread();
+    let Value::Map(mut fields) = freechan_client::read(&pack(&now)).unwrap() else {
+        panic!()
+    };
+    let count = fields.len();
+    fields.retain(|(name, _)| name.as_text() != Some("ballots"));
+    assert_eq!(fields.len(), count - 1);
+    fields.push(("votes".into(), Value::Map(vec![(1.into(), true.into())])));
+    let before: Shard = freechan_client::read(&pack(&Value::Map(fields))).unwrap();
+    let ballots = Default::default();
+    assert_eq!(before, Shard { ballots, ..now });
+}
+
 #[test]
 fn forged_records_are_refused() {
     let (p, s, reply) = thread();
     let (thread, bob) = (p.0.thread_id, bob());
-    let vote = |by: &Member| vote(by, VoteTarget::Post(reply.post_id()), true, 1);
+    let vote = |by: &Member| votes(by, &[(&reply, true), (&op(), true)], 1);
+    let cast = DeltaPayload::Ballot;
 
     // Changed after signing.
     let mut x = post(&bob, "honest", 1);
@@ -122,8 +146,14 @@ fn forged_records_are_refused() {
     x.body.content.push('y');
     p.refuses(&s, "end of a long post", Post(x));
     let mut x = vote(&bob);
-    x.approve = false;
-    p.refuses(&s, "vote", Vote(x));
+    x.lines.insert(reply.post_id(), false);
+    p.refuses(&s, "changed vote", cast(x));
+    let mut x = vote(&bob);
+    x.lines.remove(&reply.post_id());
+    p.refuses(&s, "vote taken out", cast(x));
+    let mut x = vote(&bob);
+    x.ts = 2;
+    p.refuses(&s, "newer ballot", cast(x));
     let mut x = quote_all(&bob, "honest", &[&reply], 1);
     x.head.start = "changed".into();
     p.refuses(&s, "quote", DeltaPayload::Note(x));
@@ -131,7 +161,7 @@ fn forged_records_are_refused() {
     // Without a genuine credential.
     for (why, by) in cheats() {
         p.refuses(&s, why, Post(post(&by, "never paid", 1)));
-        p.refuses(&s, why, Vote(vote(&by)));
+        p.refuses(&s, why, cast(vote(&by)));
         p.refuses(&s, why, quote(&by, "never paid", &reply, 1));
         let op = first_post(&by, "never paid", 1, &["tag"]);
         settings(&op).refuses(&Shard::default(), why, Post(op));
@@ -153,6 +183,10 @@ fn forged_records_are_refused() {
     // From another thread, where it is honest.
     let x = freechan_tools::testing::reply(&bob, id(7), "text", 1);
     p.refuses(&s, "reply from elsewhere", Post(x));
+    let x = bob.ballot(Some(&id(7)), vote(&bob).lines, 1);
+    p.refuses(&s, "ballot from elsewhere", cast(x));
+    let x = bob.ballot(None, vote(&bob).lines, 1);
+    p.refuses(&s, "ballot without a thread", cast(x));
     let x = SigningBodyV2 {
         thread_id: Some(thread),
         title: Some("title".into()),
@@ -162,8 +196,8 @@ fn forged_records_are_refused() {
 
     // Signed for another purpose.
     let mut x = post(&bob, "honest", 1);
-    x.signature = bob.sign(VOTE_NAMESPACE, &x.body.signing_bytes());
-    p.refuses(&s, "a post signed as a vote", Post(x));
+    x.signature = bob.sign(<bool as Line>::NAMESPACE, &x.body.signing_bytes());
+    p.refuses(&s, "a post signed as a ballot", Post(x));
     let mut x = post(&bob, "honest", 1);
     x.signature = bob.key.sign(&x.body.signing_bytes()).to_bytes().into();
     p.refuses(&s, "bare bytes", Post(x));
@@ -186,10 +220,9 @@ fn forged_records_are_refused() {
     p.refuses(&s, "long reason", Tombstone(x));
     let x = ban(&admin(), bob.id(), 1, &long);
     p.refuses(&s, "long reason", Ban(x));
-    let mut x = vote(&bob);
-    x.target = VoteTarget::Author(reply.post_id());
-    x.signature = bob.sign(VOTE_NAMESPACE, &x.signing_bytes());
-    p.refuses(&s, "vote on a member", Vote(x));
+    let x = bob.ballot(Some(&thread), [(alice().id(), (1, 0))].into(), 1);
+    let x = DeltaPayload::Opinions(x);
+    assert!(p.try_send(&s, x).is_err());
 }
 
 #[test]
@@ -211,18 +244,17 @@ fn a_box_takes_only_its_own_first_post() {
 #[test]
 fn records_filed_in_the_wrong_place_are_refused() {
     let (p, s, reply) = thread();
-    let (r, b, c) = (reply.post_id(), bob().id(), carol().id());
+    let (r, c) = (reply.post_id(), carol().id());
     let here = p.0.thread_id;
-    let v = vote(&bob(), VoteTarget::Post(r), true, 1);
+    let v = votes(&bob(), &[(&reply, true)], 1);
     type Cheat<'a> = (&'a str, &'a dyn Fn(&mut Shard));
-    let cheats: [Cheat; 10] = [
+    let cheats: [Cheat; 9] = [
         ("reply", &|s| drop(s.replies.insert(id(9), reply.clone()))),
         ("first post as a reply", &|s| {
             s.replies.insert(here, s.op.clone().unwrap());
         }),
         ("reply as the first post", &|s| s.op = Some(reply.clone())),
-        ("voter", &|s| s.votes.extend([((c, r), v.clone())])),
-        ("vote", &|s| s.votes.extend([((b, here), v.clone())])),
+        ("ballot", &|s| s.ballots.extend([(c, v.clone())])),
         ("quoting post", &|s| {
             let note = quote_all(&bob(), "yes", &[&reply], 1);
             s.quotes.insert(id(1), note);
@@ -257,7 +289,7 @@ fn a_new_box_with_anything_that_is_not_allowed_is_refused() {
     let (p, s, reply) = thread();
     assert!(!p.accepts(&slip_in(&s, banned(&bob(), 1))));
     assert!(!p.accepts(&slip_in(&s, closed(&p, 1, &[]))));
-    let mut stray = slip_in(&s, vote_on(&bob(), &reply, true, 1));
+    let mut stray = slip_in(&s, quote(&bob(), "yes", &reply, 1));
     assert!(p.accepts(&stray));
     stray.replies.clear();
     assert!(!p.accepts(&stray));
@@ -272,19 +304,18 @@ fn a_ban_removes_all_that_the_member_did_and_nothing_else() {
     let before = [
         Post(kept.clone()),
         vote_on(&bob(), &kept, true, 1),
-        vote_on(&carol(), &reply, true, 1),
-        vote_on(&carol(), &op(), true, 1),
+        DeltaPayload::Ballot(votes(&carol(), &[(&reply, true), (&op(), true)], 1)),
         quote(&bob(), "one", &kept, 1),
         quote(&carol(), "two", &kept, 1),
     ];
     let s = p.send_all(&s, before);
-    assert_eq!((s.votes.len(), s.quotes.len()), (3, 2));
+    assert_eq!((s.ballots.len(), s.quotes.len()), (2, 2));
 
-    let s = p.send(&s, banned(&bob(), 9));
+    let after = p.send(&s, banned(&bob(), 9));
+    let s = after.clone();
     assert_eq!(s.op, Some(op()));
     assert_eq!(s.replies.values().collect::<Vec<_>>(), [&kept]);
-    let votes: Vec<_> = s.votes.keys().copied().collect();
-    assert_eq!(votes, [(carol().id(), op().post_id())]);
+    assert_eq!(s.ballots.into_keys().collect::<Vec<_>>(), [carol().id()]);
     let quoting: Vec<_> = s.quotes.values().map(|q| q.head.author).collect();
     assert_eq!(quoting, [carol().id()]);
 
@@ -294,7 +325,7 @@ fn a_ban_removes_all_that_the_member_did_and_nothing_else() {
         vote_on(&bob(), &kept, true, 1),
         quote(&bob(), "three", &kept, 1),
     ] {
-        assert!(p.send(&s, late) == s);
+        assert!(p.send(&after, late) == after);
     }
 }
 
@@ -348,7 +379,7 @@ fn a_closed_thread_keeps_what_the_admin_kept() {
 
     // Votes go on.
     let v = vote_on(&carol(), &reply, true, 1);
-    assert_eq!(p.send(&both, v).votes.len(), 1);
+    assert_eq!(p.send(&both, v).ballots.len(), 1);
 
     // The admin may correct the list, and an old copy does not undo it.
     let mut last = both;
@@ -405,26 +436,37 @@ fn copies_agree_when_a_member_has_two_credentials() {
 }
 
 #[test]
-fn the_newest_vote_of_each_member_counts() {
+fn the_newest_ballot_of_each_member_counts() {
     let (p, s, reply) = thread();
-    let cast = |by: &Member, up, ts| p.send(&s, vote_on(by, &reply, up, ts));
-    let result = |a: &Shard, b: &Shard| {
-        let votes = p.exchange(a, b).votes.into_values();
-        votes.map(|v| (v.ts, v.approve)).collect::<Vec<_>>()
+    let cast = |by: &Member, all: &[(&PostV2, bool)], ts| {
+        p.send(&s, DeltaPayload::Ballot(votes(by, all, ts)))
     };
-    let (b, c) = (bob(), carol());
-    assert_eq!(
-        result(&cast(&b, true, 1), &cast(&b, false, 2)),
-        [(2, false)]
-    );
-    assert_eq!(result(&cast(&b, false, 1), &cast(&b, true, 2)), [(2, true)]);
-    assert_eq!(result(&cast(&b, true, 1), &cast(&b, false, 1)), [(1, true)]);
-    assert_eq!(result(&cast(&b, true, 1), &cast(&c, false, 1)).len(), 2);
+    let first = op();
+    let (yes, no) = ([(&reply, true)], [(&reply, false), (&first, true)]);
+    for (old, new) in [(&yes[..], &no[..]), (&no, &yes), (&yes, &[])] {
+        let both = p.exchange(&cast(&bob(), old, 1), &cast(&bob(), new, 2));
+        assert_eq!(both.ballots[&bob().id()], votes(&bob(), new, 2));
+    }
+    p.exchange(&cast(&bob(), &yes, 1), &cast(&bob(), &no, 1));
+    let both = p.exchange(&cast(&bob(), &yes, 1), &cast(&carol(), &no, 1));
+    assert_eq!(both.ballots.len(), 2);
+}
+
+/// Otherwise a full box, where the date decides who stays, would depend on what came first.
+#[test]
+fn a_ballot_with_the_older_certificate_counts() {
+    let (p, s, reply) = thread();
+    let cast = |by: &Member, ts| p.send(&s, vote_on(by, &reply, true, ts));
+    let again = admitted_again(&bob());
+    let both = p.exchange(&cast(&bob(), 1), &cast(&again, 2));
+    assert_eq!(both.ballots[&bob().id()].ts, 1);
+    // Votes with the newer one alone count too.
+    assert_eq!(cast(&again, 2).ballots.len(), 1);
 }
 
 /// The member has two issuers, and one of them is banned later.
 #[test]
-fn a_vote_through_a_banned_issuer_never_replaces_another() {
+fn a_ballot_through_a_banned_issuer_never_replaces_another() {
     let (p, s, reply) = thread();
     let stolen = key(77);
     let vote = |by: &Member, ts| vote_on(by, &reply, true, ts);
@@ -433,7 +475,7 @@ fn a_vote_through_a_banned_issuer_never_replaces_another() {
     let ban = ban_issuer(&admin(), freechan_tools::public(&stolen), &[], 1, "stolen");
     let banned = p.send(&s, Ban(ban));
     let both = p.exchange(&honest, &banned);
-    assert_eq!(both.votes.len(), 1);
+    assert_eq!(both.ballots.len(), 1);
     assert!(p.exchange(&both, &newer) == both);
     p.settled(both, &[honest, newer, banned]);
 }
@@ -498,7 +540,7 @@ fn a_certificate_of_one_issuer_is_not_remembered_for_another() {
 }
 
 #[test]
-fn a_banned_issuer_takes_replies_quotes_and_votes_along() {
+fn a_banned_issuer_takes_replies_quotes_and_ballots_along() {
     let (p, mut s, reply) = thread();
     let stolen = key(77);
     let [kept, thief] = [12, 13].map(|seed| member_of(&stolen, seed));
@@ -509,7 +551,7 @@ fn a_banned_issuer_takes_replies_quotes_and_votes_along() {
             [Post(post(by, "x", 1)), quote, vote_on(by, &reply, true, 1)],
         );
     }
-    let count = |s: &Shard| [s.replies.len(), s.quotes.len(), s.votes.len()];
+    let count = |s: &Shard| [s.replies.len(), s.quotes.len(), s.ballots.len()];
     assert_eq!(count(&s), [3, 2, 2]);
     let ban_all = ban_issuer(
         &admin(),
@@ -524,7 +566,7 @@ fn a_banned_issuer_takes_replies_quotes_and_votes_along() {
     let mut copies = [after.clone(), after.clone(), after.clone()];
     copies[0].replies = s.replies.clone();
     copies[1].quotes = s.quotes.clone();
-    copies[2].votes = s.votes.clone();
+    copies[2].ballots = s.ballots.clone();
     for copy in copies {
         assert!(!p.accepts(&copy));
     }
@@ -542,16 +584,14 @@ fn a_quote_needs_a_post_that_it_quotes() {
     assert_eq!(p.send(&s, DeltaPayload::Note(two)).quotes.len(), 1);
 }
 
+/// The ballot is one whole, so its other votes would go too.
 #[test]
-fn a_vote_needs_its_post() {
-    let (p, s, _) = thread();
+fn a_ballot_stays_without_its_post() {
+    let (p, s, reply) = thread();
     let unknown = post(&carol(), "not here", 5);
-    let v = vote_on(&bob(), &unknown, true, 1);
-    assert!(p.send(&s, v.clone()) == s);
-    // Both may come together, in any order.
-    let both = [v, Post(unknown)].map(|payload| DeltaEnvelope { payload }.encode());
-    let both = p.receive(&s, &[&both[0], &both[1]]).unwrap();
-    assert_eq!((both.replies.len(), both.votes.len()), (2, 1));
+    let ballot = votes(&bob(), &[(&unknown, true), (&reply, true)], 1);
+    let after = p.send(&s, DeltaPayload::Ballot(ballot));
+    assert_eq!(after.ballots[&bob().id()].lines.len(), 2);
 }
 
 // ─── Limits ──────────────────────────────────────────────────────────
@@ -582,7 +622,7 @@ fn a_full_thread_keeps_its_oldest_replies() {
     // Votes still fit.
     let reply = early.replies.values().next().unwrap();
     let v = vote_on(&carol(), reply, true, 1);
-    assert_eq!(p.send(&early, v).votes.len(), 1);
+    assert_eq!(p.send(&early, v).ballots.len(), 1);
     // A new box may not hold more.
     let mut over = early.clone();
     over.replies.extend(late.replies);
@@ -632,25 +672,62 @@ fn a_member_adds_only_so_many_quotes() {
     assert_eq!(both.quotes.len(), MAX_QUOTES_PER_AUTHOR + 1);
 }
 
+/// The members 100 and up each quote as often as they may.
+#[test]
+fn a_thread_takes_only_so_many_quotes() {
+    let (p, mut s, reply) = thread();
+    for i in 0..MAX_QUOTES - 1 {
+        let by = member(100 + (i / MAX_QUOTES_PER_AUTHOR) as u8);
+        let note = quote_all(&by, &format!("quote {i}"), &[&reply], 200);
+        s.quotes.insert(note.post_id(), note);
+    }
+    let last = |by: &Member, ts| p.send(&s, quote(by, "last", &reply, ts));
+    let (early, late) = (last(&bob(), 300), last(&carol(), 301));
+    assert_eq!(early.quotes.len(), MAX_QUOTES);
+    assert!(p.exchange(&early, &late) == early);
+    let mut over = early.clone();
+    over.quotes.extend(late.quotes);
+    assert!(!p.accepts(&over));
+}
+
+#[test]
+fn a_ballot_has_only_so_many_votes() {
+    let (p, s, _) = thread();
+    let ballot = |count: usize| {
+        let post = |i: usize| Id::new(std::array::from_fn(|at| (i >> (8 * at.min(3))) as u8));
+        let lines = (0..count).map(|i| (post(i), true)).collect();
+        DeltaPayload::Ballot(bob().ballot(Some(&op().post_id()), lines, 1))
+    };
+    assert_eq!(p.send(&s, ballot(MAX_LINES)).ballots.len(), 1);
+    p.refuses(&s, "too many votes", ballot(MAX_LINES + 1));
+}
+
 // ─── Everything at once ──────────────────────────────────────────────
 
 fn copies_agree_however_they_meet(seed: u64) {
     let (p, base, reply) = thread();
     let stolen = key(77);
     let members = [alice(), bob(), carol(), member_of(&stolen, 11)];
+    let again = admitted_again(&alice());
     let posts: Vec<_> = (0..6)
         .map(|i| post(&members[i % 4], &format!("post {i}"), 200 + i as i64))
         .collect();
     let mut events: Vec<_> = posts.iter().cloned().map(Post).collect();
     for (i, by) in members.iter().enumerate() {
         for (j, target) in posts.iter().enumerate().skip(i) {
-            events.push(vote_on(by, target, j % 2 == 0, (i + j) as i64 % 3));
+            let all = votes(
+                by,
+                &[(target, j % 2 == 0), (&reply, true)],
+                (i + j) as i64 % 3,
+            );
+            events.push(DeltaPayload::Ballot(all));
             let both = quote_all(by, &format!("quote {j}"), &[target, &posts[0]], 1);
             events.push(DeltaPayload::Note(both));
         }
         events.push(vote_on(by, &reply, i == 0, 1));
         events.push(vote_on(by, &reply, i != 0, 1));
     }
+    events.push(vote_on(&again, &reply, true, 9));
     for ts in [1, 2] {
         events.push(banned(&members[2], ts));
         let keep = [bob().id()];
@@ -724,7 +801,7 @@ fn a_change_in_another_format_is_refused() {
     let (p, s, reply) = thread();
     let payload = vote_on(&carol(), &reply, true, 1);
     let good = DeltaEnvelope { payload }.encode();
-    assert_eq!(good[..2], [ENVELOPE_VERSION, 6]);
+    assert_eq!(good[..2], [ENVELOPE_VERSION, 8]);
     assert!(p.receive(&s, &[&good]).is_ok());
     for (at, value) in [(0, ENVELOPE_VERSION + 1), (1, 1)] {
         let mut bad = good.clone();

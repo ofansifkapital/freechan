@@ -1,6 +1,6 @@
 # How freechan works
 
-What the contracts do today, and why. Read in the source on 27 December 2026, unless it
+What the contracts do today, and why. Read in the source on 28 December 2026, unless it
 says otherwise. Whoever changes the code changes this document in the same branch. What
 we plan to change is in `HANDOFF.md`.
 
@@ -13,9 +13,10 @@ either gives a new box.
 
 | Box | One for each | Contents |
 | --- | --- | --- |
-| `freechan-thread-shard` | thread | first post, replies, votes on them, notes of posts elsewhere that quote them, bans, hidden posts, whether it is closed |
+| `freechan-thread-shard` | thread | first post, replies, a ballot of each member who voted on them, notes of posts elsewhere that quote them, bans, hidden posts, whether it is closed |
 | `freechan-index` | board, tag, and month of the archive | a note of each post, in the archive of each first post and a few replies; bans, and hidden posts; on the front page also the tags of the board |
-| `freechan-user-shard` | member | notes of their own posts, votes about them, bans, and hidden posts |
+| `freechan-user-shard` | member | notes of their own posts, bans, and hidden posts |
+| `freechan-reputation` | board | a ballot of each member about the other members, and bans |
 | `freechan-page` | board | the webUI, with a version; the highest wins |
 | `client/file-contract.wasm`, not ours | file, and preview | the file |
 
@@ -32,7 +33,7 @@ In the code:
 - `common/src/ssh.rs` rebuilds what OpenSSH signs, and checks it. `common/src/lib.rs` checks the whole
   chain: the admin approved the issuer, the issuer admitted the member, the member signed the post.
 - The settings of every box name the **admin key**, and those of the webUI's box the **page key**. The
-  files need no key. Each post and vote carries the approval of its **issuer** and the certificate of its
+  files need no key. Each post and ballot carries the approval of its **issuer** and the certificate of its
   author, so a box can check it by itself, every time.
 - A signature is made for one purpose (its namespace) and for one board. Used for another, it is false.
 - `freechan-admin` never sees the keys of the board. It asks one agent for each (`tools/src/agent.rs`), and
@@ -44,8 +45,11 @@ Freenet's format for websites, so a node serves it in the same way. **It must ne
 launch**, or everyone needs a new address.
 
 A **SkeletonKey** is the member key with its certificate, as a text that `ssh-keygen` reads too.
-"Export ID" gives it, and "Import ID" takes it. The webUI keeps it in the memory of the tab and nowhere
-else.
+"Import ID" takes it and "Export ID" gives it back. In between, `freechan-delegate` (`delegate/`) keeps it in the member's
+own node and signs. `docs/keys.md`, "Staying logged in", says what that protects from and what not. The page itself knows only the certificate. It asks the
+delegate who is logged in when it opens, and again whenever the member comes back to the tab, because another tab may have
+logged in or out. `client/src/delegate.rs` does the talking. A client that has the key itself, or an agent for it, signs with the
+same code: both are a `Signer` (`client/src/member.rs`).
 
 ## Names
 
@@ -90,9 +94,8 @@ rules:
 
 1. **Check** each record by itself: its signature, its certificate and approval, and that it is filed in
    its own place. One forged record refuses the whole delivery.
-2. **Add** the records. Where two are about the same thing, the newer one wins. Between two
-   equally new votes the approving one wins, and between other records the one with the
-   smaller bytes.
+2. **Add** the records. Where two are about the same thing, the newer one wins, and between two
+   equally new ones the one with the smaller bytes. Ballots have one more rule, see "Voting".
 3. **Settle**: leave out what the bans, the closing and the limits do not allow. This
    refuses nothing, so an unwanted record never keeps the others out.
 
@@ -109,9 +112,8 @@ post was written before or after a ban or a closing:
 - A ban is permanent, and removes everything that the member did, except the first posts of their
   threads, because the threads hang on them. The front page and the tag pages list such a thread
   only while others have replies in it. A ban names no box, so the same record is valid in all of
-  them. `freechan-admin` delivers it to the lists, to every thread that it knows of, and to the profile of
-  the member; in a thread that starts later, the member can still write. Their votes in the profiles of
-  others stay until a client brings the ban there.
+  them. `freechan-admin` delivers it to the lists, to every thread that it knows of, to the profile of
+  the member and to the reputation box; in a thread that starts later, the member can still write.
 - An issuer can be banned like a member, after its key was stolen. The ban names the members to keep, and
   everyone else whom that issuer admitted is out. The newest such ban counts, so the list can be corrected.
   `freechan-admin` always sends the newest that it knows, because what an older one deletes does not come
@@ -119,21 +121,79 @@ post was written before or after a ban or a closing:
   A client brings the bans of the front page to every box that it writes to, because a new box knows of none.
 - Closing a thread names the replies that stay. Votes go on.
 - A full thread keeps the replies with the oldest dates. With false dates, someone can push
-  out newer replies for good. The limit for each member keeps that to 100 a key.
+  out newer replies for good. The limit for each member keeps that to 100 a key. A box cannot close itself: two copies can
+  each get another last reply, and nobody can prove which came first. So the admin closes full threads, and
+  `freechan-annals` reports them.
 - A full front page keeps the notes with the newest dates, and the first posts of their
   threads. No contract can tell a date in the future, because it may not read the clock. A
   client counts such a date as the oldest. But ten keys with such dates can fill the page and
   push out everything else, until they are banned. The threads themselves are not harmed.
 - Hiding a post adds a signed record. In its thread the post stays, and clients do not show
   it. Everywhere else its note goes.
-- For votes, the newest from each member about each target counts.
-- Votes and quotes stay only while the post that they are about is there, and the note of a
-  reply only while the note of its thread is.
+- Quotes stay only while the post that they are about is there, and the note of a reply only while
+  the note of its thread is.
 - The admin signs all tags of the board as one list, and the newest list counts. Anyone can
   write another tag in a post. Clients do not show it.
 
 A sender is not told when a record is left out. A client must read the thread again to see
 whether its post is there.
+
+## Voting
+
+A member votes for a post ("good post") or against it ("junk"). `client/src/vote.rs` does all of this,
+for every client:
+
+- **A ballot for each thread.** It holds all votes of one member in that thread, under one signature, which
+  also names the thread. A new vote replaces the whole ballot. So a check costs one signature for each member,
+  however many votes they give. If a member votes in two programs at the same moment, only the newer ballot counts.
+- **A ballot in the reputation box**, one for each member of the board. Each line names another member, with how
+  many votes for and against their posts the voter has given. When a ballot is full, the line with the fewest
+  votes makes way. Nobody can have a line about themselves.
+- **What a vote weighs.** From each line only the side with more votes counts, as one member for or against,
+  so a false count gains nothing. A vote weighs 1. When at least 5 more members like than dislike the voter's
+  posts it weighs 2, and from 20 it weighs 3. This also changes votes that were given before. No contract knows
+  about weights, so a new webUI can change them.
+- **What the numbers do.** A post starts folded when its votes against weigh at least 5 more than those for it,
+  and always for a member who voted against it. One click opens it. A list shows the best reply of a thread and
+  the newest. If no reply has more for it than against it, or the best is also the newest, it shows the two newest.
+
+Rules that hold in both boxes:
+
+- Of two ballots of one member, the one with the older certificate counts, and then the newer one. Otherwise a
+  full box would depend on the order of arrival. Of too many ballots, those of the members who joined first stay,
+  because the issuer signs that day and nobody can lie about it.
+- A ballot from which all votes were taken back stays, empty. Without it, an old copy would bring them back.
+- Votes about a post that is not in the thread, and about the voter's own, stay on the ballot, because its
+  signature covers all of it. Clients skip them.
+
+**Sending a vote.** First the thread: read the ballot there, change one line, send it. Then the reputation box, with what
+that changed. If the second step fails, the webUI tries again, and then once more with the next vote. A connection can break
+when a ballot has arrived and its answer has not, so `Tally` remembers what went out last. In three cases a count
+stays wrong by one, because an answer was lost and then
+- the page closes or loads again, or the member logs out;
+- the member votes in another tab before this one tries again;
+- the thread has the vote, and the member never clicks on that post again.
+
+The votes in the threads are right all the same. Only the weight of a member comes from these counts, and there each voter
+counts once, however often they voted.
+
+A member can replace their own ballot as often as they like. Nothing grows, but every copy has to take each one. A contract has
+no clock, so it cannot limit this. The remedy is a ban.
+
+The webUI follows no box for this. It reads the reputation box when it opens, and again after 10 minutes at the
+earliest. Until it has it, every vote weighs 1. For a list it reads the threads on the page once.
+
+Measured on this computer with Freenet 1.0.0. A completely full thread has 500 posts, 1,000 ballots with 100 votes
+each, and 1,000 quotes:
+
+| | size | one check by a node | one more vote |
+| --- | --- | --- | --- |
+| full thread, posts of 400 bytes | 6.1 MB | 1.3 to 1.5 s | 0.7 to 0.8 s, the first 2 s |
+| full thread, posts of 16 KiB | 14.1 MB | 1.4 to 1.5 s | 1 to 1.1 s, the first 2.6 s |
+| full reputation box | 4.5 MB | 0.9 s, with a throwaway contract | not measured |
+
+To store the full thread took 5 s in all, because the contents also go to the other node. With the full reputation box,
+the first page kept the browser busy about 1 s longer (one run each, and they vary). Not measured: a Raspberry Pi and the real network.
 
 ## Magic numbers
 
@@ -156,8 +216,10 @@ seemed sensible and nobody has tested another.
 | Reason for a ban or for hiding | 256 bytes | `MAX_REASON` | |
 | Posts in a thread | 500, the first included | `MAX_POSTS` | decided by the user |
 | Replies by one member in a thread | 100 | `MAX_REPLIES_PER_AUTHOR` | decided by the user; limits what one key can push out |
-| Quotes by one member in a thread | 32 | `MAX_QUOTES_PER_AUTHOR` | no limit for all members together: about 15,000 would reach the 5 s (calculated), so 480 keys. Open, as for votes |
-| Votes in a thread | no limit | | open, see session 11 in `HANDOFF.md` |
+| Quotes by one member in a thread | 32 | `MAX_QUOTES_PER_AUTHOR` | limits what one key can add |
+| Quotes in a thread | the 1,000 oldest | `MAX_QUOTES` | with false dates, 32 keys can fill it |
+| Ballots in a box | 1,000, of the members who joined first | `MAX_BALLOTS` | decided by the user |
+| Votes on a ballot, or members on one in the reputation box | 100 | `MAX_LINES` | decided by the user |
 | Notes on the front page, and on each tag page | the 2,000 newest, and the first posts of their threads | `MAX_NOTES` | up to 4,000 in all, which take 1.3 s to check, and 3.0 s when every author is another (measured on this computer). Freenet stops a contract after 5 s, so a slow computer may refuse such a page |
 | Of these by one member | 200 | `MAX_NOTES_PER_MEMBER` | ten keys can fill the page |
 | Threads in a month of the archive | the 1,000 newest | `THREADS_IN_ARCHIVE` | with their replies, 4,000 notes again |
@@ -186,7 +248,13 @@ seemed sensible and nobody has tested another.
 | Wait before connecting again | 2 s | | |
 | Dates ahead of our clock | 1 hour | | a later date counts as the oldest |
 | Threads on a page | 40 | `THREADS_ON_A_PAGE` | |
-| Newest replies under a thread | 2 | `NEWEST` | decided by the user, until voting works |
+| Replies under a thread | 2 | `NEWEST` | decided by the user |
+| More members who like than dislike the voter's posts, for a vote that weighs 2, and 3 | 5, and 20 | `STEPS` | decided by the user |
+| Weight against a post, more than for it, that folds it | 5 | `FOLD` | decided by the user; no member can do it alone |
+| Reading the reputation box again | after 10 minutes | `WEIGHTS_STAY` | a full one has 4.5 MB |
+| Trying the reputation box again after a vote | 5 times, 5 s apart | `TRIES` | |
+| Asking again who is logged in, when no answer came | after 3 s | in `Session::look` | |
+| First letters of a folded post | 20 | | as sofiechan |
 | Countdown before a page loads a new version | 15 s | `COUNTDOWN` | as River |
 | The same for a page in the background | 30 to 120 s | `HIDDEN`, `SPREAD` | as River; not all at once |
 | Lines before a post is folded | 40 | `LINES` | |
@@ -213,7 +281,7 @@ merely switched on does not help: of 14 nodes on a private network with few conn
 none of ten new threads (tested).
 
 `tools/src/bin/freechan-annals.rs` runs beside an always-on node and follows every box of the board:
-the lists, and from them each thread, profile and attached file. In the same test, its node had all
+the reputation box, the lists, and from them each thread, profile and attached file. In the same test, its node had all
 ten, with their replies and files. It needs no keys and only the settings of the board, so it is no
 central server: anyone can run one, and the board goes on without it.
 `tools/freechan-annals.service` starts it on Linux.
@@ -290,12 +358,14 @@ River. `client/src/moved.rs` does it for every client:
   A profile moves when its member logs in.
 - A program that needs one box, such as when a post is sent, looks at the older ones only when the new one
   is not there. Before a ban, `freechan-admin` reads them all, to show what the ban deletes.
+- A board from before voting has no older reputation box, so that one starts empty. `board.json` does not name one for
+  its earlier contracts.
 - Links stay the same: they name the thread and the post, not a box.
 
 A page that was opened before the move still writes to the old boxes. `webui/src/version.rs` follows the box of the
 webUI itself. When that changes, it waits until the node serves another build, and offers to load it. As in River,
 a page that is seen counts down first, and one in the background loads by itself. A member's page only says so,
-because loading it again logs them out.
+because loading it again would lose what they are writing.
 
 Each build of the webUI is in a folder that is named after its contents. Freenet tells browsers nothing about how
 long they may keep a file, and they could mix an old program with a new page for days (read in the source, and seen
@@ -304,7 +374,8 @@ in the headers that a node sends).
 Tested on a private network with contracts that differ but have the same rules: up to seven moves of a board
 of 90 threads. The first visitor's browser needs a quarter of a second for each older front page. Also one move of 30 threads
 to rules that really differ: a new field, and 2 replies for each member in a thread. What was too much was left out,
-all else came along, and later visits sent nothing.
+all else came along, and later visits sent nothing. And one move from the contracts without ballots to those of today:
+the threads that were opened came along, votes on them reached the other node, and a ban removed the member's votes from both boxes.
 
 ## Attachments
 

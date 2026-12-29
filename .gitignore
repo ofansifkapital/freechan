@@ -4,8 +4,6 @@
 *.swo
 *~
 .DS_Store
-web/node_modules/
-web/dist/
 
 # Keys. They must never be committed.
 *.pem
@@ -15,11 +13,9 @@ web/dist/
 *privkey*
 genesis_sub_issuer_cert.txt
 
-# Written by the old webUI's scripts.
-web/board_params.json
-web/model_code_hash*.txt
 logs/
 webui/tests/node_modules/
 webui/tests/test-results/
 !client/file-contract.wasm
+!delegate/freechan-delegate.wasm
 !contracts/built/*.wasm

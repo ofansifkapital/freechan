@@ -4,15 +4,16 @@ use serde::{Deserialize, Serialize};
 
 pub const ENVELOPE_VERSION: u8 = 1;
 
-/// Never reuse a number once a board is published.
+/// Never reuse a number once a board is published. 6 was a single vote.
 pub mod tag {
     pub const POST: u8 = 1;
     pub const NOTE: u8 = 2;
     pub const TOMBSTONE: u8 = 3;
     pub const BAN: u8 = 4;
     pub const CLOSE_THREAD: u8 = 5;
-    pub const VOTE: u8 = 6;
     pub const TAGS: u8 = 7;
+    pub const BALLOT: u8 = 8;
+    pub const OPINIONS: u8 = 9;
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -22,8 +23,11 @@ pub enum DeltaPayload {
     Tombstone(crate::v2::TombstoneRecordV2),
     Ban(crate::v2::BanRecord),
     CloseThread(crate::v2::CloseRecord),
-    Vote(crate::v2::VoteRecord),
     Tags(crate::v2::TagList),
+    /// For a thread.
+    Ballot(crate::v2::Ballot<bool>),
+    /// For the reputation box.
+    Opinions(crate::v2::Ballot<crate::v2::Opinion>),
 }
 
 impl DeltaPayload {
@@ -34,8 +38,9 @@ impl DeltaPayload {
             DeltaPayload::Tombstone(_) => tag::TOMBSTONE,
             DeltaPayload::Ban(_) => tag::BAN,
             DeltaPayload::CloseThread(_) => tag::CLOSE_THREAD,
-            DeltaPayload::Vote(_) => tag::VOTE,
             DeltaPayload::Tags(_) => tag::TAGS,
+            DeltaPayload::Ballot(_) => tag::BALLOT,
+            DeltaPayload::Opinions(_) => tag::OPINIONS,
         }
     }
 }

@@ -4,7 +4,9 @@ members = [
     "contracts/freechan-thread-shard",
     "contracts/freechan-index",
     "contracts/freechan-user-shard",
+    "contracts/freechan-reputation",
     "contracts/freechan-page",
+    "delegate",
     "client",
     "tools",
     "webui",
@@ -12,7 +14,7 @@ members = [
 # 3 is 2, and also picks packages that work with our compiler.
 resolver = "3"
 # The webUI only runs in a browser.
-default-members = ["common", "contracts/freechan-*", "client", "tools"]
+default-members = ["common", "contracts/freechan-*", "delegate", "client", "tools"]
 
 [workspace.dependencies]
 # Serialization

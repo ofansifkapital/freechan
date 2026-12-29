@@ -154,6 +154,10 @@ ssh-ed25519-cert-v01@openssh.com AAAA... zhoosughzuul.c6de3d
 -----END SKELETONKEY CERTIFICATE-----
 ```
 
+A key is certified only once: with a second certificate, a member could not change the votes they gave under the first. So
+`certify` refuses a key that this issuer has admitted already. Whoever lost the certificate still has it in each of their posts, but no
+command takes it from there yet. Without posts, they make a new key and lose nothing.
+
 The secret key must have no passphrase, or the webUI cannot read it. With `members`, delete each file once
 you have handed it out: whoever has it can post as that member.
 
@@ -176,6 +180,23 @@ Someone else, such as a bot on another computer, can admit members with an issue
 4. There, `freechan-admin certify <folder> "ssh-ed25519 AAAA..."` now works, without a Freenet node. (Tested, but
    `tools/build.sh` does not build `freechan-admin` for a Raspberry Pi yet.)
 5. Copy its `issued` often, and keep the older copies too. After a theft, that list says who stays.
+
+## The admin's duties
+
+The boxes limit what one key can do, but no program can tell a flood from a lively evening. That is the admin's
+work, and a board needs an admin who looks in often:
+
+- **Watch for floods, and for posts with false dates.** Only the author sets the date of a post. With dates in the future, a few
+  keys together can fill the front page. With old dates, they can push honest replies out of a thread.
+- **Ban those keys, soon.** A ban removes what they wrote. It does not bring back the replies that they pushed out: those are
+  gone, unless some copy still has them.
+- **When a thread must go from sight**, such as one with a forbidden picture: copy its link, ban the author, then `hide` its first post.
+  A ban alone takes the thread off the lists only if nobody else replied, and whoever has the link still sees it. `hide` takes one post at a time.
+- **If it goes on, raise the price of a SkeletonKey, or stop issuing them.** This is the real defence, because each attack
+  needs new keys.
+- **Close full threads.** With 500 posts, a thread takes no more replies with honest dates, and people start a new one. Until you
+  close it, old dates can still push replies out. `freechan-annals` writes "full, to be closed:" with the link in
+  its log, once a day until you do. After `freechan-admin close`, nothing can change the replies any more, except a ban.
 
 ## Running it
 
@@ -201,8 +222,8 @@ A `<link>` is what the webUI shows in the address bar for a post or a thread. Pu
 - **"not found"** is no failure. Anyone can put a thread in the lists that does not exist. But if it
   should exist, send the file again later. `freechan-admin` remembers every thread that it has heard
   of.
-- **A ban reaches the lists, the threads and the member's own profile, as they are today.** Votes that the
-  member gave in the profiles of others stay for now. Members' webUIs bring it to newer ones when they post
+- **A ban reaches the lists, the threads, the member's own profile and the reputation box, as they are today.**
+  It also removes the member's votes there. Members' webUIs bring it to newer ones when they post
   there. To be sure, and after bringing back a tag that you had removed, send all bans and hidden posts
   again now and then: `freechan-admin send ${board} ${board}/sent/ban-*`, and the same with `hide-*`.
 - **"done"** means that your own node has the change. It passes it on to the others by itself. To be
@@ -220,9 +241,11 @@ so try a real change on a copy of a board that was made before it.
 After a move, a command of `freechan-admin` may carry the front page or a thread before it asks you. That
 sends only what was public already.
 
-1. Build the new contracts and commit them: `tools/build.sh contracts contracts/built`
+1. Build the new contracts and commit them: `tools/build.sh contracts contracts/built`. Build the programs from the same
+   source: `tools/build.sh tools ~/freechan-admin/programs`. Older ones may not be able to read the new boxes.
 2. Take them for the board. This changes only `${board}`: `freechan-admin move ${board} contracts/built`
-3. Give the new `${board}/board.json` to every `freechan-annals`, and start it again. Then it also keeps the old boxes.
+3. Copy the new `freechan-annals` and the new `${board}/board.json` to every computer that runs it, and start it again. Then
+   it also keeps the old boxes.
 4. Build and send the webUI, as in steps 5 and 7 above: `tools/build.sh page ${board}`, then
    `freechan-admin page ${board}`
 5. Open the front page and a few threads, and leave the tab open for two minutes. That carries them. Freenet

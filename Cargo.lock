@@ -1318,7 +1318,9 @@ dependencies = [
  "ciborium",
  "ed25519-dalek",
  "freechan-common",
+ "freechan-delegate",
  "freechan-index",
+ "freechan-reputation",
  "freechan-thread-shard",
  "freechan-tools",
  "freechan-user-shard",
@@ -1350,6 +1352,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "freechan-delegate"
+version = "0.1.0"
+dependencies = [
+ "ciborium",
+ "ed25519-dalek",
+ "freechan-common",
+ "freenet-stdlib",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "freechan-index"
 version = "0.1.0"
 dependencies = [
@@ -1373,9 +1387,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "freechan-reputation"
+version = "0.1.0"
+dependencies = [
+ "ed25519-dalek",
+ "freechan-client",
+ "freechan-common",
+ "freechan-tools",
+ "freenet-stdlib",
+ "serde",
+]
+
+[[package]]
 name = "freechan-thread-shard"
 version = "0.1.0"
 dependencies = [
+ "ciborium",
  "ed25519-dalek",
  "freechan-client",
  "freechan-common",
@@ -1395,6 +1422,7 @@ dependencies = [
  "freechan-common",
  "freechan-index",
  "freechan-page",
+ "freechan-reputation",
  "freechan-thread-shard",
  "freechan-user-shard",
  "freenet-stdlib",

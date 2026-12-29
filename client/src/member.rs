@@ -3,17 +3,136 @@
 
 use crate::{name, Board, Id};
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
-use ed25519_dalek::{Signer, SigningKey};
-use freechan_common::v2::{PostV2, SigningBodyV2, POST_NAMESPACE};
+use ed25519_dalek::{Signer as _, SigningKey};
+use freechan_common::v2::{Ballot, Line, PostV2, SigningBodyV2, POST_NAMESPACE};
 use freechan_common::{on_board, ssh::envelope, Admin, Certificate, Credential, Sig};
+use futures::FutureExt;
 use ssh_key::private::{Ed25519Keypair, Ed25519PrivateKey, KeypairData, PrivateKey};
 use ssh_key::{public::Ed25519PublicKey, LineEnding};
+use std::{collections::BTreeMap, future::Future};
 
 const START: &str = "-----BEGIN OPENSSH PRIVATE KEY-----";
 const END: &str = "-----END OPENSSH PRIVATE KEY-----";
 const CERTIFICATE: &str = "ssh-ed25519-cert-v01@openssh.com";
 /// Characters of a certificate. All of ours have the same length.
 const LENGTH: usize = 424;
+const DAMAGED: &str = "The certificate of this SkeletonKey is damaged, or not made for freechan.";
+
+/// A member without the secret: what a client needs to know while something else keeps the key.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pass {
+    pub member: Id,
+    /// The public key of the admin.
+    pub board: Id,
+    pub issuer: Id,
+    pub credential: Credential,
+}
+
+impl Pass {
+    /// Checks that this board admits the member of this certificate, as OpenSSH writes it. The errors
+    /// are for the member to read.
+    pub fn read(certificate: &[u8], board: &Board) -> Result<Self, String> {
+        let (certificate, issuer, member) = Certificate::read(certificate).ok_or(DAMAGED)?;
+        let approved = board.issuers.iter().find(|known| known.key == issuer);
+        let approved = approved.ok_or("This SkeletonKey is for another board.")?;
+        Admin::new(&board.admin).check_issuer(approved)?;
+        let genuine = certificate.check(&issuer, &member);
+        genuine.map_err(|_| "The certificate of this SkeletonKey is damaged.")?;
+        Ok(Self {
+            member,
+            board: board.admin,
+            issuer,
+            credential: Credential {
+                approval: approved.approval.clone(),
+                certificate,
+            },
+        })
+    }
+
+    /// The certificate as `read` takes it.
+    pub fn certificate(&self) -> Vec<u8> {
+        let certificate = &self.credential.certificate;
+        certificate.to_bytes(&self.issuer, &self.member)
+    }
+}
+
+/// Writes in the name of a member: with the key itself, or by asking what keeps it.
+#[allow(async_fn_in_trait)]
+pub trait Signer {
+    fn pass(&self) -> Pass;
+
+    /// As `ssh-keygen -Y sign -n <namespace>`.
+    async fn sign_bytes(&self, namespace: &str, message: Vec<u8>) -> Result<Sig, String>;
+
+    /// Signs a post or a ballot, whose bytes these are.
+    async fn sign_body(&self, namespace: &str, body: &[u8]) -> Result<Sig, String> {
+        let pass = self.pass();
+        let message = on_board(&pass.board, &pass.credential, body);
+        self.sign_bytes(namespace, message).await
+    }
+
+    async fn sign_post(&self, body: SigningBodyV2) -> Result<PostV2, String> {
+        let pass = self.pass();
+        let body = SigningBodyV2 {
+            issuer: pass.issuer,
+            author: pass.member,
+            ..body
+        };
+        Ok(PostV2 {
+            signature: self
+                .sign_body(POST_NAMESPACE, &body.signing_bytes())
+                .await?,
+            credential: pass.credential,
+            body,
+        })
+    }
+
+    /// Signs a ballot for a thread, or for the reputation box if that is `None`.
+    async fn sign_ballot<L: Line>(
+        &self,
+        thread: Option<&Id>,
+        lines: BTreeMap<Id, L>,
+        ts: i64,
+    ) -> Result<Ballot<L>, String> {
+        let pass = self.pass();
+        let mut ballot = Ballot {
+            issuer: pass.issuer,
+            voter: pass.member,
+            lines,
+            ts,
+            signature: Sig::new([0; 64]),
+            credential: pass.credential,
+        };
+        let body = ballot.signing_bytes(thread);
+        ballot.signature = self.sign_body(L::NAMESPACE, &body).await?;
+        Ok(ballot)
+    }
+}
+
+impl Signer for Member {
+    fn pass(&self) -> Pass {
+        Pass {
+            member: self.id(),
+            board: self.board,
+            issuer: self.issuer,
+            credential: self.credential.clone(),
+        }
+    }
+
+    async fn sign_bytes(&self, namespace: &str, message: Vec<u8>) -> Result<Sig, String> {
+        Ok(self
+            .key
+            .sign(&envelope(namespace, &message))
+            .to_bytes()
+            .into())
+    }
+}
+
+/// With the key at hand, nothing has to wait.
+fn at_once<T>(signed: impl Future<Output = Result<T, String>>) -> T {
+    let signed = signed.now_or_never().and_then(Result::ok);
+    signed.expect("a key at hand signs at once")
+}
 
 /// Has no `Debug` or `Display`, so that the secret cannot end up in a message by accident.
 #[derive(Clone, PartialEq)]
@@ -30,24 +149,21 @@ impl Member {
         self.key.verifying_key().to_bytes().into()
     }
 
-    /// Signs a post or a vote, whose bytes these are.
     pub fn sign(&self, namespace: &str, body: &[u8]) -> Sig {
-        let signed = envelope(namespace, &on_board(&self.board, &self.credential, body));
-        self.key.sign(&signed).to_bytes().into()
+        at_once(self.sign_body(namespace, body))
     }
 
-    /// Signs a post in the name of this member.
     pub fn write(&self, body: SigningBodyV2) -> PostV2 {
-        let body = SigningBodyV2 {
-            issuer: self.issuer,
-            author: self.id(),
-            ..body
-        };
-        PostV2 {
-            signature: self.sign(POST_NAMESPACE, &body.signing_bytes()),
-            credential: self.credential.clone(),
-            body,
-        }
+        at_once(self.sign_post(body))
+    }
+
+    pub fn ballot<L: Line>(
+        &self,
+        thread: Option<&Id>,
+        lines: BTreeMap<Id, L>,
+        ts: i64,
+    ) -> Ballot<L> {
+        at_once(self.sign_ballot(thread, lines, ts))
     }
 
     /// Reads a SkeletonKey, and checks that this board admits it. The errors are for the
@@ -60,24 +176,22 @@ impl Member {
             ));
         };
         let key = read_secret(secret)?;
-        let id: Id = key.verifying_key().to_bytes().into();
-        let (certificate, issuer, member) = read_certificate(below)?;
-        if member != id {
+        Self::new(
+            &key.to_bytes().into(),
+            Pass::read(&read_certificate(below)?, board)?,
+        )
+    }
+
+    pub(crate) fn new(secret: &Id, pass: Pass) -> Result<Self, String> {
+        let key = SigningKey::from_bytes(secret);
+        if key.verifying_key().to_bytes() != pass.member[..] {
             return Err("The certificate below this key belongs to another key.".into());
         }
-        let approved = board.issuers.iter().find(|known| known.key == issuer);
-        let approved = approved.ok_or("This SkeletonKey is for another board.")?;
-        Admin::new(&board.admin).check_issuer(approved)?;
-        let genuine = certificate.check(&issuer, &id);
-        genuine.map_err(|_| "The certificate of this SkeletonKey is damaged.")?;
         Ok(Self {
             key,
-            board: board.admin,
-            issuer,
-            credential: Credential {
-                approval: approved.approval.clone(),
-                certificate,
-            },
+            board: pass.board,
+            issuer: pass.issuer,
+            credential: pass.credential,
         })
     }
 
@@ -126,14 +240,12 @@ pub fn certificate_text(certificate: &Certificate, issuer: &Id, member: &Id) -> 
     format!("-----BEGIN {TITLE}\n{CERTIFICATE} {bytes} {name}\n-----END {TITLE}\n")
 }
 
-/// Finds a certificate in a text, with its issuer and its member. It checks no signature.
-fn read_certificate(text: &str) -> Result<(Certificate, Id, Id), String> {
+/// Finds the bytes of a certificate in a text.
+fn read_certificate(text: &str) -> Result<Vec<u8>, String> {
     let (_, after) = text.split_once(CERTIFICATE).ok_or(format!(
         "The certificate is missing. It belongs below the key, and starts with {CERTIFICATE}."
     ))?;
     // A comment can follow.
     let certificate: String = unfold(after).chars().take(LENGTH).collect();
-    let bytes = B64.decode(certificate);
-    let read = bytes.ok().and_then(|bytes| Certificate::read(&bytes));
-    read.ok_or("The certificate of this SkeletonKey is damaged, or not made for freechan.".into())
+    B64.decode(certificate).map_err(|_| DAMAGED.into())
 }

@@ -11,6 +11,7 @@ freechan-common = { path = "../../common" }
 serde.workspace = true
 
 [dev-dependencies]
+ciborium.workspace = true
 ed25519-dalek.workspace = true
 freechan-client = { path = "../../client" }
 freechan-tools = { path = "../../tools" }

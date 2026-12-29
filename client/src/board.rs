@@ -3,6 +3,7 @@
 use crate::List;
 use freechan_common::{v2::pack, Issuer};
 use freechan_index::{IndexParams, Page};
+use freechan_reputation::ReputationParams;
 use freechan_thread_shard::ThreadShardParams;
 use freechan_user_shard::UserShardParams;
 use freenet_stdlib::prelude::{ContractKey, Parameters};
@@ -36,6 +37,9 @@ pub struct Contracts {
     pub index: String,
     pub thread: String,
     pub profile: String,
+    /// `None` before boards had this box.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reputation: Option<String>,
 }
 
 impl Board {
@@ -77,6 +81,13 @@ impl Board {
         }
     }
 
+    pub fn reputation_params(&self) -> ReputationParams {
+        ReputationParams {
+            admin_pubkey: self.admin,
+            board_tag: self.tag.clone(),
+        }
+    }
+
     pub fn list(&self, list: &List) -> ContractKey {
         address(&self.contracts.index, &self.index_params(list.page()))
     }
@@ -90,7 +101,7 @@ impl Board {
     }
 }
 
-fn address(code: &str, params: &impl Serialize) -> ContractKey {
+pub fn address(code: &str, params: &impl Serialize) -> ContractKey {
     ContractKey::from_params(code, Parameters::from(pack(params)))
         .expect("the hash of a program is base58")
 }

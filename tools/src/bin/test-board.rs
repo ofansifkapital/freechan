@@ -3,26 +3,32 @@
 //! Every third thread has a picture, and a thread has 0 to 24 replies. The first member has a
 //! nickname. Some threads are special, for the browser tests:
 //!
-//! - 1: each third reply quotes the one before it. The first reply is hidden, and the second
-//!   quotes it.
+//! - 1: each third reply quotes the one before it. The first reply, with a nickname and a
+//!   picture, is hidden, and the second quotes it.
 //! - 2: it is closed.
 //! - 3: its picture is not the one that the post promises.
 //! - 4: its first reply quotes thread 6, which has a picture, and a post that never was; its
 //!   second is long, and its third quotes the second.
+//! - 7: its first reply has three votes for it, which weigh 4, and its second five against it. The
+//!   vote of the second member weighs 2.
 //! - 8: every reply is 16,000 empty lines.
 //! - 9: it has a video. 12: its picture moves.
 //! - 15: it has only a link to a file that a board does not show. 18: the same file, but its
 //!   post has a preview. 21: its preview is not the one that the post promises.
 //! - 24: it claims to have the picture of thread 6, but links to something else. 27: its preview
 //!   has 3 MB.
+//! - 39: it is full.
+//!
+//! The file `links` in the folder of the board has a line for each thread, from 0 on.
 
-use freechan_client::{contract, send_file, short, Board, List, Member, Month, Node};
+use freechan_client::{contract, send_file, short, Board, List, Member, Month, Node, Route};
 use freechan_common::{ssh::midnight, v2::*, Id};
 use freechan_index::{IndexContract, Page};
-use freechan_thread_shard::{ThreadShard, ThreadShardState};
+use freechan_reputation::ReputationContract;
+use freechan_thread_shard::{ThreadShard, ThreadShardState, MAX_POSTS};
 use freechan_tools::{agent::Agent, *};
 use freechan_user_shard::UserShardContract;
-use std::path::Path;
+use std::{collections::BTreeMap, path::Path};
 
 const FILES: [(&str, &[u8]); 7] = [
     ("image.avif", include_bytes!("../../pictures/1.avif")),
@@ -84,19 +90,28 @@ fn thread(
     let mut notes = vec![DeltaPayload::Note(note.clone())];
     let mut posts = vec![DeltaPayload::Post(first)];
     let mut replies = vec![];
-    (body.thread_id, body.title, body.attachment) = (Some(id), None, None);
+    (body.thread_id, body.title) = (Some(id), None);
     body.tags.clear();
-    for r in 0..t * 7 % 25 {
+    let replies_wanted = match t {
+        39 => MAX_POSTS - 1,
+        _ => t * 7 % 25,
+    };
+    for r in 0..replies_wanted {
         let author = &members[(t + r + 1) % members.len()];
         body.nickname = nickname(author, members);
         body.timestamp = started + 120 * (r as i64 + 1);
         body.content = TEXTS[(t + r + 3) % TEXTS.len()].into();
         body.post_refs.clear();
+        body.attachment = None;
         let here = |post_id| PostRef {
             post_id,
             thread_id: id,
         };
         match (t, r) {
+            (1, 0) => {
+                body.nickname = Some("rude".into());
+                body.attachment = attachment(6, files);
+            }
             (1, 1) | (4, 2) => {
                 body.post_refs = vec![here(replies[r - 1])];
                 body.content = format!(">>{}", short(&replies[r - 1]));
@@ -124,6 +139,22 @@ fn thread(
         let hidden = DeltaPayload::Tombstone(hide(admin, replies[0], 0, "a test"));
         posts.push(hidden.clone());
         notes.push(hidden);
+    }
+    if t == 7 {
+        for (i, by) in members.iter().enumerate() {
+            let mut votes = BTreeMap::new();
+            if (1..4).contains(&i) {
+                votes.insert(replies[0], true);
+            }
+            if (2..7).contains(&i) {
+                votes.insert(replies[1], false);
+            }
+            posts.push(DeltaPayload::Ballot(by.ballot(
+                Some(&id),
+                votes,
+                now * 1000,
+            )));
+        }
     }
     if t == 2 {
         posts.push(DeltaPayload::CloseThread(close(admin, &id, now, &replies)));
@@ -245,6 +276,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .map(|p| p.join().expect("a thread could not be made"));
         done.flat_map(|part: Vec<Made>| part).collect()
     });
+    let link = |t| {
+        let thread = first_post(t, now, &members, &files).post_id();
+        format!("{}\n", Route::Thread { thread, post: None })
+    };
+    let links: String = (0..threads).map(link).collect();
+    std::fs::write(folder.join("links"), links)?;
     let mut profile = vec![];
     for thread in made {
         let first = &thread.first.head;
@@ -276,10 +313,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         node.put(contract(&index_code, pack(&params)), state)
             .await?;
     }
+    let likes = members[3..9].iter().map(|by| {
+        let lines = [(members[1].id(), (1, 0))].into();
+        DeltaPayload::Opinions(by.ballot(None, lines, now * 1000))
+    });
+    let params = board.reputation_params();
+    let state = apply::<ReputationContract>(&params, likes.collect())?;
+    let reputation_code = code("reputation.wasm")?;
+    node.put(contract(&reputation_code, pack(&params)), state)
+        .await?;
     let params = board.profile_params(members[0].id());
     let state = apply::<UserShardContract>(&params, profile)?;
     node.put(contract(&profile_code, pack(&params)), state)
         .await?;
     std::fs::write(folder.join("member.key"), members[0].export())?;
+    std::fs::write(folder.join("second.key"), members[1].export())?;
     Ok(())
 }
