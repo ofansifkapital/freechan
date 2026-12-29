@@ -163,13 +163,8 @@ impl Annals {
                 }
             }
         }
-        let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs() as i64;
-        let months = self.boards[0].months(now).into_iter().map(List::Archive);
-        let lists: Vec<List> = [List::Front].into_iter().chain(months).collect();
         for of in 0..self.boards.len() {
-            for list in &lists {
-                self.add(Kind::List, [of], list);
-            }
+            self.add(Kind::List, [of], &List::Front);
             if ReputationBox.exists(&self.boards[of]) {
                 self.add(Kind::Reputation, [of], &ReputationBox);
             }
@@ -537,10 +532,7 @@ mod tests {
     /// Right after a move, the new front page is not there yet, and it leads to all new threads.
     #[test]
     fn a_list_that_was_missing_is_asked_for_before_threads_that_were() {
-        let new = Board {
-            began: freechan_tools::now(),
-            ..board()
-        };
+        let new = board();
         let mut annals = Annals::new(&new);
         annals.ask_again(true);
         for n in 0..100 {

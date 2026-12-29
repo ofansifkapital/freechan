@@ -2,8 +2,8 @@
 //! changes nothing, so after a failure a client can simply start over.
 
 use crate::{
-    bans, deliver, moved::read_whole, open, pack_file, quoted, thread::over, Board, Id, List,
-    Month, Node, Pass, ProfileBox, ThreadBox,
+    bans, deliver, moved::read_whole, open, pack_file, quoted, thread::over, Board, Id, List, Node,
+    Pass, ProfileBox, ThreadBox,
 };
 use freechan_common::v2::*;
 use freechan_index::IndexState;
@@ -214,8 +214,6 @@ pub fn lists_with(first: &Note, tags: &[String]) -> Vec<List> {
     let mut lists = vec![List::Front];
     let known = first.head.tags.iter().filter(|tag| tags.contains(tag));
     lists.extend(known.cloned().map(List::Tag));
-    // Replies too: they can keep the thread there when its author is banned.
-    lists.extend(Month::of(first.head.timestamp).map(List::Archive));
     lists
 }
 

@@ -34,7 +34,6 @@ pub fn board() -> Board {
         motto: String::new(),
         tag: "test".into(),
         admin: public(&admin()),
-        began: 0,
         issuers: vec![approved(&issuer())],
         contracts: Contracts {
             index: code.clone(),

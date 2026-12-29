@@ -17,7 +17,7 @@ use freechan_tools::{
 use freechan_user_shard::UserShardState;
 use freenet_stdlib::prelude::{ContractCode, ContractInstanceId, WrappedContract};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{ErrorKind, Write};
 use std::{fs, os::unix::fs::OpenOptionsExt, path::Path, path::PathBuf, process::ExitCode};
 
@@ -365,9 +365,7 @@ impl Folder {
         let front = self.front(node).await?;
         let front = front.ok_or("Freenet cannot find the front page")?;
         let tags = front.tags.iter().flat_map(|list| &list.tags);
-        let tags = tags.cloned().map(List::Tag);
-        let months = self.board.months(now()).into_iter().map(List::Archive);
-        let others: Vec<List> = tags.chain(months).collect();
+        let others: Vec<List> = tags.cloned().map(List::Tag).collect();
         let found = self.whole(node, others.iter().cloned(), &front.moderation);
         let found = found.await?.into_iter();
         let found = found.map(|(held, _)| held.unwrap_or_default());
@@ -416,7 +414,7 @@ impl Folder {
 
     /// Every list, and every thread that they, the profile of this member or an earlier ban name.
     async fn everything(&self, node: &mut Node, member: Option<Id>) -> Result<Everything, String> {
-        let mut lists = self.lists(node).await?;
+        let lists = self.lists(node).await?;
         let bans = lists[0].1.moderation.clone();
         let profile: Option<UserShardState> = match member {
             Some(member) => {
@@ -430,8 +428,7 @@ impl Folder {
         }
         let notes = lists.iter().flat_map(|(_, held)| held.notes.values());
         let notes = notes.chain(profile.iter().flat_map(|p| p.notes.values()));
-        let notes: Vec<Note> = notes.cloned().collect();
-        let mut ids: BTreeSet<Id> = notes.iter().map(Note::thread_id).collect();
+        let mut ids: BTreeSet<Id> = notes.map(Note::thread_id).collect();
         // A ban removes notes, and with them the only trace of a thread that it did not reach.
         let file = self.path.join("threads");
         if file.exists() {
@@ -457,17 +454,6 @@ impl Folder {
                     }
                 }
                 None => println!("not found: {}", Route::Thread { thread, post: None }),
-            }
-        }
-
-        let first = threads.iter().filter_map(|(_, held)| held.op.as_ref());
-        let first = first.map(PostV2::note).chain(notes);
-        let others = other_months(&lists, first);
-        let found = self.whole(node, others.iter().cloned(), &bans).await?;
-        for (list, (held, _)) in others.into_iter().zip(found) {
-            match held {
-                Some(held) => lists.push((list, held)),
-                None => println!("not found: {}", link(&list)),
             }
         }
         Ok(Everything {
@@ -735,15 +721,6 @@ fn link(list: &List) -> Route {
     Route::List { list, page: 1 }
 }
 
-/// The months of these threads that are not in the lists. Authors choose their dates, so a thread
-/// can be in a month that has not come yet.
-fn other_months(lists: &[(List, IndexState)], first: impl Iterator<Item = Note>) -> HashSet<List> {
-    let months = first.filter(Note::is_op).flat_map(|n| lists_with(&n, &[]));
-    months
-        .filter(|month| lists.iter().all(|(list, _)| list != month))
-        .collect()
-}
-
 /// The contents of a box after a change.
 fn settled<C: Contents>(held: &C, change: &DeltaPayload, settings: &C::Settings) -> C {
     let mut after = held.clone();
@@ -820,7 +797,6 @@ fn start(args: [&str; 7]) -> Result<(), String> {
             motto: motto.into(),
             tag: tag.into(),
             admin: public[0],
-            began: now(),
             issuers: vec![],
             contracts,
             earlier: vec![],
@@ -1078,20 +1054,7 @@ fn members(list: &str) -> Result<BTreeSet<Id>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use freechan_client::Month;
     use freechan_tools::{ban, ban_issuer, tag_list, testing::*};
-
-    #[test]
-    fn a_ban_reaches_months_that_have_not_come_yet() {
-        let one = member(1);
-        let month = |month| List::Archive(Month::read(month).unwrap());
-        let now = first_post(&one, "now", 1_798_000_000, &["books"]).note();
-        let later = first_post(&one, "later", 1_860_000_000, &["books"]).note();
-        let answer = reply(&one, now.post_id(), "answer", 1_900_000_000).note();
-        let lists = [List::Front, month("2026-12")].map(|list| (list, IndexState::default()));
-        let others = other_months(&lists, [now, later, answer].into_iter());
-        assert_eq!(others, [month("2028-12")].into());
-    }
 
     /// Nothing here connects, and there is no agent.
     fn folder() -> Folder {

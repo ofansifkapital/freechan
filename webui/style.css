@@ -82,8 +82,7 @@ article.wanted { background: var(--wanted); }
 .large { margin: 8px 0; }
 .large img, .large video { display: block; max-width: 100%; max-height: 100vh; }
 .loading { filter: blur(2px); }
-.old { margin-bottom: 12px; }
-.new, .months { margin-bottom: 20px; }
+.new { margin-bottom: 20px; }
 
 .compose { margin: 20px 0; }
 .compose > * { margin-bottom: 8px; }

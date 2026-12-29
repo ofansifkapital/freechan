@@ -245,29 +245,6 @@ test("a tag leads to the page of its threads", async ({ app }) => {
   await expect(app.getByText("No threads yet.")).toBeVisible({ timeout: 50_000 });
 });
 
-test("the archive has every thread, by month", async ({ app }) => {
-  await app.getByRole("link", { name: "archive" }).click();
-  await expect(app.locator("h1")).toHaveText(/^archive \d{4}-\d\d$/);
-  await expect(app.locator(".months a").first()).toBeVisible();
-  const months = await app.locator(".months a").allTextContents();
-  expect(months).toEqual([...months].sort().reverse());
-  const seen = new Set<string>();
-  for (const month of months) {
-    await app.locator(".months").getByRole("link", { name: month }).click();
-    await expect(app.locator("h1")).toHaveText(`archive ${month}`);
-    await expect(app.locator("article.old").first()).toBeVisible();
-    const pages = Math.max(1, await app.locator(".pages [title]").count());
-    for (let page = 1; page <= pages; page++) {
-      if (page > 1) await app.locator(".pages").getByTitle(`page ${page}`).click();
-      if (pages > 1) await expect(app.locator('.pages [aria-current="page"]')).toHaveAttribute("title", `page ${page}`);
-      for (const link of await app.locator("article.old h2 a").all()) seen.add((await link.getAttribute("href"))!);
-      const dates = await app.locator("article.old time").evaluateAll((all) => all.map((t) => (t as HTMLElement).title));
-      for (const date of dates) expect(date.startsWith(month)).toBe(true);
-    }
-  }
-  expect(seen.size).toBe(90);
-});
-
 const name = /^[a-z]+\.[0-9a-f]{6}$/;
 
 test("every post has the name of its author", async ({ app }) => {

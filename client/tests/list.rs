@@ -2,7 +2,7 @@
 
 use freechan_client::*;
 use freechan_common::v2::{Contents, DeltaPayload, Note};
-use freechan_index::{IndexState, Page};
+use freechan_index::IndexState;
 use freechan_tools::{tag_list, testing::*};
 
 fn thread(name: &str, timestamp: i64, tags: &[&str]) -> Note {
@@ -20,7 +20,7 @@ fn page(notes: &[&Note], tags: &[&str], now: i64) -> Listing {
     for change in notes.chain([DeltaPayload::Tags(tag_list(&admin(), 1, tags))]) {
         index.add(IndexState::from_change(change).unwrap());
     }
-    listing(&List::Front, &index, now)
+    listing(&index, now)
 }
 
 fn order(page: &Listing) -> Vec<&str> {
@@ -102,45 +102,11 @@ fn ages_and_counts_are_short() {
 }
 
 #[test]
-fn each_thread_is_in_the_archive_of_its_month_in_utc() {
-    let month = |time| Month::of(time).unwrap();
+fn a_day_is_in_utc() {
     // 1 January 2027, 00:00.
     let new_year = 1_798_761_600;
-    assert_eq!(month(new_year - 1).to_string(), "2026-12");
-    assert_eq!(month(new_year).to_string(), "2027-01");
-    assert_eq!(
-        List::Archive(month(new_year - 1)).page(),
-        Page::Archive(new_year - 31 * 86400, new_year)
-    );
     assert_eq!(day(new_year - 1).as_deref(), Some("2026-12-31"));
-    assert_eq!(day(i64::MAX), None);
-    // A leap year.
-    let february = List::Archive(Month::read("2028-02").unwrap()).page();
-    let Page::Archive(from, until) = february else {
-        panic!("not the archive");
-    };
-    assert_eq!(until - from, 29 * 86400);
-    for wrong in [
-        "", "2026", "2026-13", "2026-00", "2026-1", "+2026-01", "99999-01", "1969-12",
-    ] {
-        assert_eq!(Month::read(wrong), None, "{wrong}");
-    }
+    assert_eq!(day(new_year).as_deref(), Some("2027-01-01"));
     // Dates come from the authors, who can lie.
-    assert_eq!(
-        [Month::of(i64::MIN), Month::of(i64::MAX), Month::of(-1)],
-        [None; 3]
-    );
-}
-
-#[test]
-fn the_archive_starts_with_the_board() {
-    let board = |began| Board { began, ..board() };
-    let months = |start, now| -> Vec<String> {
-        let months = board(start).months(now);
-        months.iter().map(ToString::to_string).collect()
-    };
-    let new_year = 1_798_761_600;
-    let expected = ["2027-01", "2026-12", "2026-11"];
-    assert_eq!(months(new_year - 32 * 86400, new_year), expected);
-    assert_eq!(months(new_year, new_year), ["2027-01"]);
+    assert_eq!(day(i64::MAX), None);
 }

@@ -63,7 +63,7 @@ pub fn tags(found: Option<&TagList>, known: bool, new: &BTreeSet<String>) -> Str
     }
     words += &line("all:", new.iter().collect());
     if removes {
-        words += "  Its threads stay on the front page and in the archive, but no longer show this tag.\n  \
+        words += "  Its threads stay on the front page, but no longer show this tag.\n  \
             Its page gets no new posts. If you add the tag again later, those posts are missing there.\n";
     }
     if !known {

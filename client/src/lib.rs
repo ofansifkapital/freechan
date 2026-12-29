@@ -22,7 +22,7 @@ pub use file::{
     MAX_PREVIEW, MAX_PREVIEW_SIDE,
 };
 pub use list::{
-    ago, best_and_newest, day, known, listing, posts, Author, Line, List, Listing, Month, Row,
+    ago, best_and_newest, day, known, listing, posts, Author, Line, List, Listing, Row,
 };
 pub use member::{certificate_text, Member, Pass, Signer};
 pub use moved::{

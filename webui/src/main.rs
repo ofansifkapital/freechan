@@ -126,9 +126,6 @@ fn Page(board: Board) -> Element {
                 p { role: "status", "No connection to Freenet. Trying again ..." }
             }
             nav { class: "top",
-                if let Some(month) = board.months(now()).first() {
-                    Go { to: Route::List { list: List::Archive(*month), page: 1 }, "Archive" }
-                }
                 Live { shown }
                 login::Login { board }
             }

@@ -21,7 +21,7 @@
 //!
 //! The file `links` in the folder of the board has a line for each thread, from 0 on.
 
-use freechan_client::{contract, send_file, short, Board, List, Member, Month, Node, Route};
+use freechan_client::{contract, send_file, short, Board, List, Member, Node, Route};
 use freechan_common::{ssh::midnight, v2::*, Id};
 use freechan_index::{IndexContract, Page};
 use freechan_reputation::ReputationContract;
@@ -225,10 +225,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (index_code, thread_code) = (code("index.wasm")?, code("thread.wasm")?);
     let profile_code = code("profile.wasm")?;
     let settings = folder.join("board.json");
-    let mut board = Board::from_json(&std::fs::read_to_string(&settings)?)?;
-    // The board is as old as its oldest thread.
-    board.began = now - 3600 * 7 * threads as i64;
-    std::fs::write(&settings, serde_json::to_string(&board)?)?;
+    let board = Board::from_json(&std::fs::read_to_string(&settings)?)?;
     let (admin, issuer) = (
         Agent::open(folder, "admin")?,
         Agent::open(folder, "issuer")?,
@@ -260,12 +257,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         vec![DeltaPayload::Tags(tag_list(&admin, now, &TAGS))],
     )];
     lists.extend(TAGS.map(|tag| (List::Tag(tag.into()), vec![])));
-    lists.extend(
-        board
-            .months(now)
-            .into_iter()
-            .map(|month| (List::Archive(month), vec![])),
-    );
     let make = |t| thread(t, now, &admin, &members, &files, &board);
     let workers = std::thread::available_parallelism()?.get();
     let made: Vec<_> = std::thread::scope(|scope| {
@@ -288,7 +279,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         for (list, notes) in &mut lists {
             match list {
                 List::Tag(tag) if !first.tags.contains(tag) => {}
-                List::Archive(month) if Month::of(first.timestamp) != Some(*month) => {}
                 _ => notes.extend(thread.notes.clone()),
             }
         }

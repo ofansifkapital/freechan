@@ -14,13 +14,13 @@ either gives a new box.
 | Box | One for each | Contents |
 | --- | --- | --- |
 | `freechan-thread-shard` | thread | first post, replies, a ballot of each member who voted on them, notes of posts elsewhere that quote them, bans, hidden posts, whether it is closed |
-| `freechan-index` | board, tag, and month of the archive | a note of each post, in the archive of each first post and a few replies; bans, and hidden posts; on the front page also the tags of the board |
+| `freechan-index` | board, and tag | a note of each post, bans, and hidden posts; on the front page also the tags of the board |
 | `freechan-user-shard` | member | notes of their own posts, bans, and hidden posts |
 | `freechan-reputation` | board | a ballot of each member about the other members, and bans |
 | `freechan-page` | board | the webUI, with a version; the highest wins |
 | `client/file-contract.wasm`, not ours | file, and preview | the file |
 
-The front page, the tag pages and the archive share one program. A setting tells them apart.
+The front page and the tag pages share one program. A setting tells them apart.
 
 Any computer on Freenet may hold a copy of a box. The rules run on each of them and refuse
 what is not allowed. A client can lie, so a check that only a client makes protects nobody.
@@ -72,7 +72,7 @@ members may choose the same one. So a client must always show the other name wit
 A **note** is a signed post without its text. The author does not sign the text itself, but a hash
 of it, together with its first 200 bytes and everything else: the chosen name, thread, date, title,
 tags, attachment, and the posts that it quotes. So the signature also proves the note, and nobody
-can make a false one. The front page, tag pages, archive and profiles hold notes. A thread holds the
+can make a false one. The front page, tag pages and profiles hold notes. A thread holds the
 notes of posts elsewhere that quote its own.
 
 A post's ID is the BLAKE3 hash of the bytes its author signed, without the key of the board and the certificate. In a
@@ -222,9 +222,6 @@ seemed sensible and nobody has tested another.
 | Votes on a ballot, or members on one in the reputation box | 100 | `MAX_LINES` | decided by the user |
 | Notes on the front page, and on each tag page | the 2,000 newest, and the first posts of their threads | `MAX_NOTES` | up to 4,000 in all, which take 1.3 s to check, and 3.0 s when every author is another (measured on this computer). Freenet stops a contract after 5 s, so a slow computer may refuse such a page |
 | Of these by one member | 200 | `MAX_NOTES_PER_MEMBER` | ten keys can fill the page |
-| Threads in a month of the archive | the 1,000 newest | `THREADS_IN_ARCHIVE` | with their replies, 4,000 notes again |
-| Of these by one member | 100 | `THREADS_IN_ARCHIVE_PER_MEMBER` | ten keys can fill the month |
-| Replies to each thread in the archive | 3 | `REPLIES_IN_ARCHIVE` | one would do, but its author can be banned too |
 | Notes in a profile | 500 threads and 500 replies | `MAX_NOTES` | |
 | Summary of a box | 256 groups of 16 bytes | `MAX_GROUPS`, `GROUP` | a new note on a full page sends only a few KB |
 
@@ -297,18 +294,13 @@ central server: anyone can run one, and the board goes on without it.
 - Freenet gives all boxes together 5 GB at most, and at most half of the disk. A node for a large
   board needs `--max-hosting-disk`.
 
-## The archive
+## Old threads
 
-The front page and the tag pages hold only the newest notes, so an old thread falls off them,
-though it still exists. The archive keeps it findable: each month, in UTC, has a box with the
-first posts that carry a date in that month. A client knows the months from the
-day when the board began, which is in `board.json`.
+The front page and the tag pages hold only the newest notes, so an old thread falls off them. It
+still exists as long as some node keeps it, and its link still works, but no page leads to it.
 
-A thread of a banned member stays only if somebody else, who is not banned, has replied in it. So
-good threads survive their author, and unanswered spam does not. The box cannot see the thread, so
-it also holds up to three replies of each, by three other members, the oldest first. A thread
-without replies from others could not stay either way: nobody can tell whether a banned member
-wrote it before or after the ban.
+A thread of a banned member stays on these pages only as long as somebody else, who is not banned,
+has a reply there.
 
 ## Sending a post
 
@@ -321,11 +313,10 @@ wrote it before or after the ban.
 4. **Read the thread again.** A box does not say that it left a post out, and a refused post
    must not leave notes that lead nowhere. What is in the thread shows why: the member is banned
    or has too many replies, or the thread is closed or full.
-5. Then its note to the front page, to the page of each tag that the admin made, to the month of
-   the archive in which the thread began, to the author's profile, and to each other thread that it
-   quotes. In lists, **send a reply together with the note of its thread, in one delivery**: a
-   small copy of the box that holds both. Sent one after the other, both are lost if the thread is
-   too old to be listed.
+5. Then its note to the front page, to the page of each tag that the admin made, to the author's
+   profile, and to each other thread that it quotes. In lists, **send a reply together with the
+   note of its thread, in one delivery**: a small copy of the box that holds both. Sent one
+   after the other, both are lost if the thread is too old to be listed.
 
 A box is changed first, and only made if that fails, because then nobody has it yet. Send one
 change at a time: an error does not say which change it is about.

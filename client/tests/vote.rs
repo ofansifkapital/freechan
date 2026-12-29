@@ -111,7 +111,7 @@ fn the_best_reply_stands_before_the_newest() {
     index.notes = notes.map(|n| (n.post_id(), n)).collect();
     let newest = reply(&member(4), first, "newest", 40).note();
     index.notes.insert(newest.post_id(), newest.clone());
-    let row = listing(&List::Front, &index, 100).threads.remove(0);
+    let row = listing(&index, 100).threads.remove(0);
     let shown = |thread: &ThreadShardState| {
         let page = thread_page(first, thread, &Weights::default()).unwrap();
         let lines = best_and_newest(&row, Some(&page));

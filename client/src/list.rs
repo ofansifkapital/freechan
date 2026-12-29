@@ -1,10 +1,10 @@
-//! The lists of threads: the front page, the page of a tag, and a month of the archive.
+//! The lists of threads: the front page, and the page of a tag.
 
-use crate::{Board, Id, ThreadPage};
+use crate::{Id, ThreadPage};
 use freechan_common::v2::{Attachment, Note};
 use freechan_index::{IndexState, Page};
-use std::{cmp::Reverse, collections::BTreeMap, fmt};
-use time::{Date, OffsetDateTime};
+use std::{cmp::Reverse, collections::BTreeMap};
+use time::OffsetDateTime;
 
 /// Replies shown under each thread.
 const NEWEST: usize = 2;
@@ -13,8 +13,6 @@ const NEWEST: usize = 2;
 pub enum List {
     Front,
     Tag(String),
-    /// The threads started in this month.
-    Archive(Month),
 }
 
 impl List {
@@ -23,78 +21,13 @@ impl List {
         match self {
             Self::Front => Page::Front,
             Self::Tag(tag) => Page::Tag(tag.clone()),
-            Self::Archive(month) => Page::Archive(month.start(), month.next().start()),
         }
-    }
-}
-
-/// A month in UTC, shown as `2026-12`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Month {
-    year: i32,
-    month: u8,
-}
-
-impl Month {
-    /// The month of a time in seconds. `None` far outside of our age.
-    pub fn of(time: i64) -> Option<Self> {
-        let date = OffsetDateTime::from_unix_timestamp(time).ok()?;
-        Self::new(date.year(), date.month().into())
-    }
-
-    fn new(year: i32, month: u8) -> Option<Self> {
-        let allowed = (1970..=9998).contains(&year) && (1..=12).contains(&month);
-        allowed.then_some(Self { year, month })
-    }
-
-    pub fn read(text: &str) -> Option<Self> {
-        let (year, month) = text.split_once('-')?;
-        let read = Self::new(year.parse().ok()?, month.parse().ok()?)?;
-        (read.to_string() == text).then_some(read)
-    }
-
-    /// When it starts, in seconds.
-    fn start(self) -> i64 {
-        let month = self.month.try_into().expect("1 to 12");
-        let date = Date::from_calendar_date(self.year, month, 1).expect("a year of four digits");
-        date.midnight().assume_utc().unix_timestamp()
-    }
-
-    fn next(self) -> Self {
-        match self.month {
-            12 => Self {
-                year: self.year + 1,
-                month: 1,
-            },
-            month => Self {
-                month: month + 1,
-                ..self
-            },
-        }
-    }
-}
-
-impl fmt::Display for Month {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "{}-{:02}", self.year, self.month)
-    }
-}
-
-impl Board {
-    /// Every month since the board began, the newest first.
-    pub fn months(&self, now: i64) -> Vec<Month> {
-        let (first, last) = (Month::of(self.began), Month::of(now));
-        let mut months: Vec<Month> = std::iter::successors(first, |month| Some(month.next()))
-            .take_while(|month| last.is_some_and(|last| *month <= last))
-            .collect();
-        months.reverse();
-        months
     }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Listing {
-    /// The thread with the newest post comes first, and in the archive the newest thread.
+    /// The thread with the newest post comes first.
     pub threads: Vec<Row>,
     /// Only on the front page: every tag, with its number of threads, the largest first.
     pub tags: Vec<(String, usize)>,
@@ -110,7 +43,7 @@ pub struct Row {
     pub tags: Vec<String>,
     pub attachment: Option<Attachment>,
     pub posted: i64,
-    /// The first post counts too. Not in the archive, which has only a few replies.
+    /// The first post counts too.
     pub posts: usize,
     /// The newest replies, the oldest of them first.
     pub newest: Vec<Line>,
@@ -133,7 +66,7 @@ pub struct Line {
 }
 
 /// `now` is in seconds.
-pub fn listing(list: &List, index: &IndexState, now: i64) -> Listing {
+pub fn listing(index: &IndexState, now: i64) -> Listing {
     // Dates come from the authors. One in the future must not hold a thread at the top.
     let date = |n: &Note| match n.head.timestamp {
         future if future > now + 3600 => 0,
@@ -141,8 +74,7 @@ pub fn listing(list: &List, index: &IndexState, now: i64) -> Listing {
     };
     let shown = |n: &Note| n.head.timestamp.min(now);
     let mut replies: BTreeMap<Id, Vec<(Id, &Note)>> = BTreeMap::new();
-    let whole = !matches!(list, List::Archive(_));
-    for (id, note) in index.notes.iter().filter(|_| whole) {
+    for (id, note) in &index.notes {
         if let Some(thread) = note.head.thread_id {
             replies.entry(thread).or_default().push((*id, note));
         }

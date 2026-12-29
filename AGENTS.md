@@ -90,8 +90,8 @@ Our history before 25 December 2026 is private. Never bring its commits in here;
 ## The code
 
 - `contracts/`: the programs that run on Freenet, in Rust. One holds a thread, one the
-  front page, a tag page or a month of the archive, one a member's profile, one what members think of each
-  other's posts, and one the webUI. The one for files is not ours, and is in `client/`.
+  front page or a tag page, one a member's profile, one what members think of each other's posts, and
+  one the webUI. The one for files is not ours, and is in `client/`.
 - `common/`: what the contracts share.
 - `delegate/`: keeps a member logged in, as a program in their own Freenet node. Its built file is there too: another
   one logs everyone out, so replace it only when that is meant, with `tools/build.sh delegate delegate`.
