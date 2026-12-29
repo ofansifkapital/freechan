@@ -125,7 +125,7 @@ pub async fn vote(
     let last = held.ballots.get(&pass.member);
     let mut lines = last.map(|last| last.lines.clone()).unwrap_or_default();
     let before = change_vote(&mut lines, &held, at.post_id, vote)?;
-    let ts = after(last.map(|b| b.ts), now);
+    let ts = after(last.map(|b| b.ts), 0, now);
     let ballot = by.sign_ballot(Some(&at.thread_id), lines, ts).await?;
     let before = *tally.unsure.entry(at.post_id).or_insert(before);
     let new = ThreadShardState {
@@ -183,9 +183,10 @@ fn change_vote(
 }
 
 /// The date of a new ballot, in milliseconds. A second one in the same moment still counts. If the
-/// last one was not found, the date is 0: if Freenet has one after all, that one stays.
-fn after(last: Option<i64>, now: i64) -> i64 {
-    last.map_or(0, |last| (now * 1000).max(last.saturating_add(1)))
+/// last one was not found, the date is the number of `slow` ones that may still arrive: this one counts
+/// before those, but if Freenet has an older one after all, that one stays.
+fn after(last: Option<i64>, slow: usize, now: i64) -> i64 {
+    last.map_or(slow as i64, |last| (now * 1000).max(last.saturating_add(1)))
 }
 
 /// Writes down in the reputation box what votes have changed. If this fails, the votes in the threads
@@ -219,7 +220,7 @@ pub async fn judge(
     if tally.judged.is_empty() {
         return Ok(());
     }
-    let ts = after(last.as_ref().map(|last| last.ts), now);
+    let ts = after(last.as_ref().map(|last| last.ts), tally.sent.len(), now);
     let mut lines = last.map(|last| last.lines).unwrap_or_default();
     change_opinions(&mut lines, &tally.judged);
     let ballot = by.sign_ballot(None, lines, ts).await?;
@@ -334,8 +335,9 @@ mod tests {
 
     #[test]
     fn a_new_ballot_is_later_than_the_last_whatever_the_clock_says() {
-        assert_eq!(after(Some(5), 1), 1000);
-        assert_eq!(after(Some(5000), 1), 5001);
-        assert_eq!(after(None, 1), 0);
+        assert_eq!(after(Some(5), 2, 1), 1000);
+        assert_eq!(after(Some(5000), 2, 1), 5001);
+        assert_eq!(after(None, 0, 1), 0);
+        assert_eq!(after(None, 2, 1), 2);
     }
 }

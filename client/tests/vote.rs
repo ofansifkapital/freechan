@@ -449,6 +449,37 @@ async fn a_vote_counts_once_when_three_ballots_were_slow() {
 }
 
 #[tokio::test]
+async fn a_slow_first_ballot_does_not_take_the_place_of_the_next() {
+    let (m1, m2) = (member(1).id(), member(2).id());
+    // Of two with the same date, one of these orders would lose the second.
+    for first_author in [m1, m2] {
+        let (server, _store) = node().await;
+        let [one, _, answer] = posts(&server, &new_board(), "2").await;
+        let (first, second) = match first_author == m1 {
+            true => (one, answer),
+            false => (answer, one),
+        };
+        let mut by = Voter::new(&server, member(3)).await;
+        let good = replace(&mut by.node, bad_line(&server, true, 1, LeftOut).await);
+        by.vote(&first, Some(true)).await.unwrap_err();
+        by.node = good;
+        by.vote(&second, Some(true)).await.unwrap();
+        let slow = member(3).ballot(None, [(first_author, (1, 0))].into(), 0);
+        let slow = ReputationState {
+            ballots: [(slow.voter, slow)].into(),
+            ..Default::default()
+        };
+        let (node, board) = (&mut by.node, &by.board);
+        deliver(node, board, &code2, &ReputationBox, &slow)
+            .await
+            .unwrap();
+        let mut both = [(m1, (1, 0)), (m2, (1, 0))];
+        both.sort();
+        assert_eq!(by.opinions().await, both);
+    }
+}
+
+#[tokio::test]
 async fn a_vote_that_the_thread_took_without_an_answer_counts_after_the_next_click() {
     let (server, _store) = node().await;
     let [one, ..] = posts(&server, &new_board(), "2").await;
