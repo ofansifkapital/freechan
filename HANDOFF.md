@@ -1,6 +1,6 @@
 # Handoff
 
-Written on commit: 46a10dee74968470510698b14a701baafcdfe171
+Written on commit: 78dfd96ef2c30e45b5be9fbab0e4a65e210c71ce
 Date: 29 December 2026
 Branch: claude/delegate. It stands on `claude/voting`, which is not merged either.
 
@@ -46,10 +46,11 @@ are: 100 replies in a thread, 200 notes on the front page.
 `delegate/freechan-delegate.wasm` logs everyone out**, and carrying a key from an old delegate to a new one is not built. After the
 first release, change it only together with that.
 
-Three fresh reviews found no way to get the key out without the member's yes. The first two found that "Import ID" and "Log out" could
-throw away the key of another member who had logged in in another tab. The delegate now refuses both, so its file is another one than
-at first. The third found nothing serious. What was repaired has tests that notice when the repair is gone. Only the last two repairs,
-after the third review, have not been read by anyone else: `c05e04d` and `46a10de`.
+Four fresh reviews found no way to get the key out without the member's yes. The first two found that "Import ID" and "Log out" could
+throw away the key of another member who had logged in in another tab. The delegate now refuses both, and the fourth review found
+nothing that should change in it before the first release. What was repaired has tests that notice when the repair is gone. Two small
+repairs came after the last review, and nobody else has read them: `5098639`, a hidden post shows no nickname, and the commit "a slow
+first ballot does not replace the next one".
 
 **A rehearsal of the trial**, on three private nodes, with the words of `docs/launch.md`: publishing from `master`, certifying, writing at two
 nodes, banning, closing, `freechan-annals` on the third node, and then the first move to `claude/delegate`. All of it worked, and the
@@ -65,8 +66,8 @@ counts, so that all copies agree; the user agreed to keep that. testchan's progr
 In a real Firefox (153, without a screen) importing, exporting, signing and logging out work. There we also found that after a move, a
 reply to one's own thread could fail for good. This is repaired in `05c77fa`.
 
-Tested, on private networks with Freenet 1.0.0 only: 182 Rust tests and 67 browser tests on new boards (66 of them in one run, and the last alone after
-its test was corrected; after the third review only those of login and voting ran again); `fdev verify-merge` on
+Tested, on private networks with Freenet 1.0.0 only: 183 Rust tests and all 67 browser tests, in one run on a new board;
+`fdev verify-merge` on
 327 sets of copies; a board made with exactly `contracts/built` moved to the contracts with voting, and its threads, votes and bans
 came along. Not tested: the real network, a Raspberry Pi and Safari.
 
@@ -86,6 +87,8 @@ Left alone:
 - An import that fails after Escape has closed its window does not say why. The page goes on saying that nobody is logged in.
 - A page can go on showing a vote that is not the member's last one: on the front page, when they changed it at once on a slow connection and
   left the thread; and when they took it back in another tab. The ballot is right. Comparing the dates of ballots would repair both.
+- A member's first two ballots in one thread can have the same date, 0, if the first is slow. Then the older vote can win there (read, not
+  tested). The page shows it, and a click corrects it. In the reputation box this is repaired.
 - When a member clicks twice on a vote within a second, "received" can disappear early. The vote is right.
 - No test notices if `freechan-annals` prints a full thread more than once, or if the page follows a login elsewhere while a post is on
   its way.
@@ -130,13 +133,13 @@ A stress test of the real network gets a board of its own, `stresschan`.
   are gone after a restart: put them into `rc.local` then.
 - `~/freechan-webui-work`: tools for tests. `. env.sh` sets the paths, `bin1` has Freenet 1.0.0 and `fdev`, `par.sh <packages>` runs
   Rust tests side by side, and `commit.sh` commits what is staged in the way that `AGENTS.md` wants.
-- `~/freechan-voting`: from this session. `ff.py` tries the login in a real Firefox. `all.sh` runs every browser test on a fresh board (about 5 minutes; only once at a time),
+- `~/freechan-voting`: from this session. Start the scripts with `sh`. The voting tests need a fresh board, or old votes make them fail. `ff.py` tries the login in a real Firefox. `all.sh` runs every browser test on a fresh board (about 5 minutes; only once at a time),
   `moves.sh` only the moves, and `break.py` takes checks out of the voting code to see whether tests notice.
 - `~/freechan-rehearsal`: the rehearsal. `net.sh` starts three private nodes, `use.cjs` plays the members. Can go after the trial.
 - `~/freechan-node-work`: the source of Freenet 1.0.0, and networks of 5 and 14 nodes. Keep it until after the trial.
 - `~/freechan-survey.md` and `~/freechan-survey-work`: keep them until the launch. The cards (`t_...`) are the notes of an earlier
   agent, in `watch/freenet-watch/kanban.db` there.
-- Can go when the user agrees: `~/freechan-review-voting`, `~/freechan-review-delegate`, `~/freechan-review-repairs`, `~/freechan-review-last`, `~/freechan-review-third`. After the trial
+- Can go when the user agrees: `~/freechan-review-voting`, `~/freechan-review-delegate`, `~/freechan-review-repairs`, `~/freechan-review-last`, `~/freechan-review-third`, `~/freechan-review-fourth`. After the trial
   `~/freechan-night`, after the launch `~/freechan-ssh-work` and `~/freechan-audit-work`. The disk has 200 GB since 28 December.
 
 Freenet runs here as a user service that updates itself, connected to the real network on port 7509. **Never test on that node.** Use
