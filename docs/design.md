@@ -43,7 +43,7 @@ whole webUI, and an agent takes at most 256 KB (tested). Ours has the signature 
 Freenet's format for websites, so a node serves it in the same way. **It must never change after the
 launch**, or everyone needs a new address.
 
-A **SkeletonKey** is the member key with its certificate, as a text that `ssh-keygen` reads too.
+A **SkeletonKey** is the member key with its certificate, as a text that `ssh-keygen` reads too. "New ID" makes the key.
 "Import ID" takes it and "Export ID" gives it back. In between, `skeletonkey-delegate` (`delegates/`) keeps it in the member's
 own node and signs. `docs/keys.md`, "Staying logged in", says what that protects from and what not. The page itself knows only the certificate. It asks the
 delegate who is logged in when it opens, and again whenever the member comes back to the tab, because another tab may have

@@ -132,16 +132,22 @@ freechan-admin certify ${board} "ssh-ed25519 AAAA..."   for a key that they made
 freechan-admin members ${board} 10                      whole SkeletonKeys, in ${board}/skeletonkeys
 ```
 
-Qubes asks once for each member. `certify` is better, because then you never have their secret. A member makes
-the key like this, on Linux or macOS. Without `-C ""` it would name their account and their computer:
+Qubes asks once for each member. `certify` is better, because then you never have their secret:
+
+1. In the webUI, the member clicks "New ID", takes a name, saves the secret key, and sends you one line:
+   `ssh-ed25519 AAAA... zhoosughzuul.c6de3d`
+2. Put that line in quotes after `certify`. It prints a certificate in a frame, with the member's name. Compare
+   the name with the one in the line, which anyone could have changed.
+3. Send them the whole certificate. They click "Import ID", and bring the secret key and the certificate.
+
+On Linux or macOS, a member can also make the key without the webUI. Without `-C ""` it would name their account and
+their computer. `freechan` is the secret key, and the line for you is in `freechan.pub`:
 
 ```
 ssh-keygen -t ed25519 -N "" -C "" -f freechan
 ```
 
-This makes two files. `freechan` is their secret key, and stays with them. They send you `freechan.pub`: put its
-one line in quotes after `certify`, which prints a certificate in a frame, with the member's name. The
-member puts all of it below their secret key, and that text is their SkeletonKey:
+The secret key with the certificate below it is their SkeletonKey:
 
 ```
 -----BEGIN OPENSSH PRIVATE KEY-----

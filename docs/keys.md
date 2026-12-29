@@ -136,9 +136,13 @@ it, they would refuse the file. A `-cert.pub` file for OpenSSH has only the line
 
 A new member needs the issuer once:
 
-1. The member's browser, or `ssh-keygen`, makes the key. The secret half stays there.
+1. The member's browser, with "New ID", or `ssh-keygen`, makes the key. The secret half stays with the member.
 2. The public half goes to the admin, who signs it.
 3. The certificate comes back.
+
+"New ID" takes its random numbers from the browser. Members may make another key until they like the name. The page
+shows the public half only after they saved the secret one, and keeps nothing: "Import ID" takes the key and the certificate, together or
+apart, and then offers the whole SkeletonKey to save. Without a certificate it shows the public half again.
 
 The admin can also make the whole SkeletonKey and hand it out. That is simpler, but then the admin has
 seen the secret.
