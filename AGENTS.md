@@ -32,8 +32,8 @@ Read these first:
 - Say how a fact is known: tested, read in the source, or assumed. Older documents here
   are claims to check, not the truth.
 - Prove a bug with a test that fails, then fix it.
-- In shell scripts, documents and answers, write variables in braces: `${name}` for one of the script's
-  own, `${NAME}` for one from the environment. Change older scripts when you edit them anyway.
+- In shell scripts, documents and answers, always write variables in braces: `${var_name}`, lowercase, for one of
+  the script's own, `${ENV_VAR_NAME}` for one from the environment, and also `${1}` and `${@}`.
 - Test the webUI in a real browser, as Freenet serves it, not on the development server.
 - When a session's work is finished, a fresh agent reviews it.
 - While the user is away, do only work that is already decided.
