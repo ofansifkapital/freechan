@@ -188,7 +188,7 @@ async fn bans(node: &mut Node, board: &Board) -> Result<Moderation, String> {
 }
 
 /// Where a box is, and then where it was before each move. A move need not change every contract.
-fn addresses(board: &Board, place: &impl Place) -> Vec<ContractInstanceId> {
+pub(crate) fn addresses(board: &Board, place: &impl Place) -> Vec<ContractInstanceId> {
     let mut all = vec![*place.address(board).id()];
     for older in board.before().filter(|older| place.exists(older)) {
         let address = *place.address(&older).id();

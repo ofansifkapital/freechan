@@ -5,14 +5,15 @@
 
 use freechan_client::*;
 use freechan_common::v2::{is_valid, updated};
+use freechan_delegate::{hear, Act, DONE, FAILED, NOTE, NO_NOTE};
 use freechan_index::IndexState;
 use freechan_reputation::ReputationState;
 use freechan_thread_shard::ThreadShardState;
 use freechan_tools::testing::board;
-use freenet_stdlib::client_api::*;
+use freenet_stdlib::client_api::{DelegateError, *};
 use freenet_stdlib::prelude::*;
 use futures::{SinkExt, StreamExt};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use tokio_tungstenite::tungstenite::Message;
 
@@ -24,13 +25,106 @@ pub struct Held {
 }
 pub type Store = Arc<Mutex<HashMap<ContractInstanceId, Held>>>;
 
+/// The delegates of a node, which all run the rules of `freechan-delegate`.
+#[derive(Default)]
+pub struct Delegates {
+    /// With the boxes that they subscribe to.
+    pub registered: HashMap<DelegateKey, Option<ContractInstanceId>>,
+    /// Freenet leaves these behind when a delegate is removed.
+    pub notes: HashMap<DelegateKey, Vec<u8>>,
+    /// Breaks each connection from this request on.
+    pub breaks_at: Option<usize>,
+    pub requests: usize,
+}
+
+fn delegate(
+    all: &mut Delegates,
+    // On this connection. Freenet refuses the next question to one that was missing, until it is there.
+    missing: &mut HashSet<DelegateKey>,
+    boxes: &HashMap<ContractInstanceId, Held>,
+    request: DelegateRequest,
+) -> Result<HostResponse, ClientError> {
+    let said = |key, said: Option<Vec<u8>>| {
+        let message = |said| ApplicationMessage::new(said).into();
+        let values = said.into_iter().map(message).collect();
+        Ok(HostResponse::DelegateResponse { key, values })
+    };
+    match request {
+        DelegateRequest::RegisterDelegate { delegate, .. } => {
+            let key = delegate.key().clone();
+            all.registered.entry(key.clone()).or_default();
+            missing.remove(&key);
+            said(key, None)
+        }
+        DelegateRequest::UnregisterDelegate(key) => {
+            all.registered.remove(&key);
+            said(key, None)
+        }
+        DelegateRequest::ApplicationMessages {
+            key,
+            params,
+            mut inbound,
+        } => {
+            if missing.contains(&key) {
+                return Err("rate limited".to_string().into());
+            }
+            if !all.registered.contains_key(&key) {
+                missing.insert(key.clone());
+                return Err(ErrorKind::RequestError(RequestError::DelegateError(
+                    DelegateError::Missing(key),
+                ))
+                .into());
+            }
+            let answer = match hear(params.as_ref(), None, inbound.remove(0)) {
+                Act::Keep { address, note } => {
+                    all.notes.insert(key.clone(), note);
+                    let address = ContractInstanceId::new(address);
+                    if boxes.contains_key(&address) {
+                        all.registered.insert(key.clone(), Some(address));
+                        vec![DONE]
+                    } else {
+                        [&[FAILED], &b"not found"[..]].concat()
+                    }
+                }
+                Act::Read => match all.notes.get(&key) {
+                    Some(note) => [&[NOTE], &note[..]].concat(),
+                    None => vec![NO_NOTE],
+                },
+                Act::Forget => {
+                    all.notes.remove(&key);
+                    vec![DONE]
+                }
+                Act::Say(say) => say,
+                Act::Nothing => panic!("a client cannot cause this"),
+            };
+            said(key, Some(answer))
+        }
+        _ => panic!("not expected"),
+    }
+}
+
+/// Makes a box without a request. This stand-in does not take large ones.
+pub fn insert(store: &Store, new: WrappedContract, state: Vec<u8>) {
+    let (key, program) = (*new.key(), new.code().data().to_vec());
+    let settings = new.params().as_ref().to_vec();
+    let held = Held {
+        key,
+        program,
+        settings,
+        state,
+    };
+    store.lock().unwrap().insert(*key.id(), held);
+}
+
 pub fn code_of(program: &str, version: &str) -> Vec<u8> {
     format!("{program}{version}").into_bytes()
 }
 
 fn update(program: &[u8], settings: &[u8], state: &[u8], new: &[u8]) -> Result<Vec<u8>, String> {
     let it = [new].into_iter();
-    if program.starts_with(b"index") {
+    if is_file(program) {
+        Ok(state.to_vec())
+    } else if program.starts_with(b"index") {
         updated::<IndexState>(settings, state, it)
     } else if program.starts_with(b"thread") {
         updated::<ThreadShardState>(settings, state, it)
@@ -39,9 +133,17 @@ fn update(program: &[u8], settings: &[u8], state: &[u8], new: &[u8]) -> Result<V
     }
 }
 
+/// A box of a file, or of something that is not ours at all.
+fn is_file(program: &[u8]) -> bool {
+    let ours = [&b"index"[..], b"thread", b"reputation"];
+    !ours.iter().any(|name| program.starts_with(name))
+}
+
 /// Freenet checks a new box as it is, and does not leave out what does not belong there.
 fn check(program: &[u8], settings: &[u8], new: &[u8]) -> Result<(), String> {
-    if program.starts_with(b"index") {
+    if is_file(program) {
+        Ok(())
+    } else if program.starts_with(b"index") {
         is_valid::<IndexState>(settings, new)
     } else if program.starts_with(b"thread") {
         is_valid::<ThreadShardState>(settings, new)
@@ -51,6 +153,13 @@ fn check(program: &[u8], settings: &[u8], new: &[u8]) -> Result<(), String> {
 }
 
 pub async fn node() -> (String, Store) {
+    let (address, store, _) = node_with_delegates().await;
+    (address, store)
+}
+
+pub async fn node_with_delegates() -> (String, Store, Arc<Mutex<Delegates>>) {
+    let delegates: Arc<Mutex<Delegates>> = Default::default();
+    let known = delegates.clone();
     let store: Store = Default::default();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = format!("http://{}", listener.local_addr().unwrap());
@@ -58,8 +167,10 @@ pub async fn node() -> (String, Store) {
     tokio::spawn(async move {
         while let Ok((socket, _)) = listener.accept().await {
             let store = all.clone();
+            let known = known.clone();
             tokio::spawn(async move {
                 let mut ws = tokio_tungstenite::accept_async(socket).await.unwrap();
+                let mut missing = HashSet::new();
                 while let Some(Ok(message)) = ws.next().await {
                     let Message::Binary(bytes) = message else {
                         continue;
@@ -67,69 +178,90 @@ pub async fn node() -> (String, Store) {
                     let Ok(request) = bincode::deserialize::<ClientRequest>(&bytes) else {
                         continue;
                     };
-                    let ClientRequest::ContractOp(request) = request else {
-                        break;
-                    };
+                    {
+                        let mut known = known.lock().unwrap();
+                        known.requests += usize::from(!matches!(request, ClientRequest::Close));
+                        if known.breaks_at.is_some_and(|n| known.requests > n) {
+                            break;
+                        }
+                    }
                     let answer: Result<HostResponse, ClientError> = {
                         let mut store = store.lock().unwrap();
+                        let request = match request {
+                            ClientRequest::ContractOp(request) => Ok(request),
+                            ClientRequest::DelegateOp(request) => Err(request),
+                            _ => break,
+                        };
                         match request {
-                            ContractRequest::Get { key, .. } => {
-                                Ok(HostResponse::ContractResponse(match store.get(&key) {
-                                    Some(h) => ContractResponse::GetResponse {
-                                        key: h.key,
-                                        contract: None,
-                                        state: WrappedState::new(h.state.clone()),
-                                    },
-                                    None => ContractResponse::NotFound { instance_id: key },
-                                }))
+                            Err(request) => {
+                                let known = &mut known.lock().unwrap();
+                                delegate(known, &mut missing, &store, request)
                             }
-                            ContractRequest::Put {
-                                contract, state, ..
-                            } => {
-                                let key = contract.key();
-                                let ContractContainer::Wasm(ContractWasmAPIVersion::V1(c)) =
-                                    &contract
-                                else {
-                                    panic!()
-                                };
-                                let (program, settings) =
-                                    (c.code().data().to_vec(), c.params().as_ref().to_vec());
-                                let old = store.get(key.id()).map(|h| h.state.clone());
-                                let new = match old {
-                                    Some(old) => update(&program, &settings, &old, state.as_ref()),
-                                    None => check(&program, &settings, state.as_ref())
-                                        .map(|()| state.as_ref().to_vec()),
-                                };
-                                new.map_err(|why| why.into()).map(|new| {
-                                    let held = Held {
-                                        key,
-                                        program,
-                                        settings,
-                                        state: new,
-                                    };
-                                    store.insert(*key.id(), held);
-                                    let yes = ContractResponse::PutResponse { key };
-                                    HostResponse::ContractResponse(yes)
-                                })
-                            }
-                            ContractRequest::Update {
-                                key,
-                                data: UpdateData::Delta(data),
-                            } => match store.get_mut(key.id()) {
-                                Some(h) => {
-                                    h.state =
-                                        update(&h.program, &h.settings, &h.state, data.as_ref())
-                                            .unwrap();
-                                    Ok(HostResponse::ContractResponse(
-                                        ContractResponse::UpdateResponse {
-                                            key,
-                                            summary: StateSummary::from(vec![]),
+                            Ok(request) => match request {
+                                ContractRequest::Get { key, .. } => {
+                                    Ok(HostResponse::ContractResponse(match store.get(&key) {
+                                        Some(h) => ContractResponse::GetResponse {
+                                            key: h.key,
+                                            contract: None,
+                                            state: WrappedState::new(h.state.clone()),
                                         },
-                                    ))
+                                        None => ContractResponse::NotFound { instance_id: key },
+                                    }))
                                 }
-                                None => Err("missing contract".to_string().into()),
+                                ContractRequest::Put {
+                                    contract, state, ..
+                                } => {
+                                    let key = contract.key();
+                                    let ContractContainer::Wasm(ContractWasmAPIVersion::V1(c)) =
+                                        &contract
+                                    else {
+                                        panic!()
+                                    };
+                                    let (program, settings) =
+                                        (c.code().data().to_vec(), c.params().as_ref().to_vec());
+                                    let old = store.get(key.id()).map(|h| h.state.clone());
+                                    let new = match old {
+                                        Some(old) => {
+                                            update(&program, &settings, &old, state.as_ref())
+                                        }
+                                        None => check(&program, &settings, state.as_ref())
+                                            .map(|()| state.as_ref().to_vec()),
+                                    };
+                                    new.map_err(|why| why.into()).map(|new| {
+                                        let held = Held {
+                                            key,
+                                            program,
+                                            settings,
+                                            state: new,
+                                        };
+                                        store.insert(*key.id(), held);
+                                        let yes = ContractResponse::PutResponse { key };
+                                        HostResponse::ContractResponse(yes)
+                                    })
+                                }
+                                ContractRequest::Update {
+                                    key,
+                                    data: UpdateData::Delta(data),
+                                } => match store.get_mut(key.id()) {
+                                    Some(h) => {
+                                        h.state = update(
+                                            &h.program,
+                                            &h.settings,
+                                            &h.state,
+                                            data.as_ref(),
+                                        )
+                                        .unwrap();
+                                        Ok(HostResponse::ContractResponse(
+                                            ContractResponse::UpdateResponse {
+                                                key,
+                                                summary: StateSummary::from(vec![]),
+                                            },
+                                        ))
+                                    }
+                                    None => Err("missing contract".to_string().into()),
+                                },
+                                _ => panic!("not expected"),
                             },
-                            _ => panic!("not expected"),
                         }
                     };
                     ws.send(Message::Binary(bincode::serialize(&answer).unwrap().into()))
@@ -139,7 +271,7 @@ pub async fn node() -> (String, Store) {
             });
         }
     });
-    (address, store)
+    (address, store, delegates)
 }
 
 pub fn contracts(version: &str) -> Contracts {

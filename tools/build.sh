@@ -28,7 +28,7 @@ contracts)
         cp "${built}/${wasm}/release/freechan_${name%:*}.wasm" "${folder}/${name#*:}.wasm"
     done ;;
 delegates)
-    for name in skeletonkey; do
+    for name in freechan skeletonkey; do
         cargo build -q --release --target ${wasm} -p "${name}-delegate"
         cp "${built}/${wasm}/release/${name}_delegate.wasm" "${folder}/${name}-delegate.wasm"
     done ;;

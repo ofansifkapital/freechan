@@ -5,7 +5,7 @@
 //! it finds, so that another node can be compared with this one.
 
 use freechan_client::{
-    is_full, read, Board, List, Node, Place, ReputationBox, Route, ThreadBox, MAX_FILE,
+    is_full, read, Board, List, Node, Place, ReputationBox, Route, ThreadBox, MAX_BOX,
 };
 use freechan_common::v2::Note;
 use freechan_index::IndexState;
@@ -36,8 +36,6 @@ const RETRIES_IN_A_ROUND: u32 = 12;
 /// Then start from nothing, to forget the files of members who were banned and of posts that were
 /// hidden.
 const LIFE: Duration = Duration::from_secs(24 * 3600);
-/// A box of a file holds a little more than the file.
-const MAX_BOX: usize = MAX_FILE + 64 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Kind {

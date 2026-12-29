@@ -2,8 +2,8 @@
 
 use crate::{Board, Member, Node, Pass, Signer};
 use freechan_common::{v2::pack, Id, Sig};
-use skeletonkey_delegate::{Ask, Say, SkeletonKey};
 use freenet_stdlib::prelude::*;
+use skeletonkey_delegate::{Ask, Say, SkeletonKey};
 
 const ODD: &str = "Your Freenet node gave an answer that makes no sense here.";
 

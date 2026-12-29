@@ -8,6 +8,8 @@ use std::sync::Arc;
 
 /// In bytes. The contract allows more, so every client must check it.
 pub const MAX_FILE: usize = 4 * 1024 * 1024;
+/// The largest box that a file needs, with what packing adds.
+pub const MAX_BOX: usize = MAX_FILE + 64 * 1024;
 /// In bytes. Previews load without a click.
 pub const MAX_PREVIEW: usize = 100 * 1024;
 /// In dots.
@@ -196,6 +198,20 @@ pub fn pack_file(file: &[u8], name: &str) -> Result<(WrappedContract, Vec<u8>, F
         hash: Id::new(blake3::hash(file).into()),
     };
     Ok((new, contents, file))
+}
+
+/// Whether a box is one for files, and no larger than those need. Anyone can attach the address of any box.
+pub(crate) fn is_ours(program: &CodeHash, contents: &[u8]) -> bool {
+    *program == *ContractCode::from(CONTRACT).hash() && contents.len() <= MAX_BOX
+}
+
+/// Whether a board shows these bytes as this file.
+pub(crate) fn is_shown(bytes: &[u8], file: &File, preview: bool) -> bool {
+    let good = match preview {
+        true => is_preview(bytes),
+        false => kind(bytes).is_ok(),
+    };
+    good && *blake3::hash(bytes).as_bytes() == *file.hash
 }
 
 /// A box, ready to make.

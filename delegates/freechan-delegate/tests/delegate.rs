@@ -1,0 +1,91 @@
+//! What the delegate does for whom. A browser test shows that Freenet runs it.
+
+use freechan_delegate::*;
+use freenet_stdlib::prelude::*;
+
+const BOX: [u8; 32] = [1; 32];
+const PAGE: [u8; 32] = [2; 32];
+
+fn page(address: [u8; 32]) -> Option<MessageOrigin> {
+    Some(MessageOrigin::WebApp(ContractInstanceId::new(address)))
+}
+
+fn ask(owner: [u8; 32], origin: Option<MessageOrigin>, message: &[u8]) -> Act {
+    let message = ApplicationMessage::new(message.to_vec()).into();
+    hear(&settings(BOX, owner, b"more"), origin.as_ref(), message)
+}
+
+fn is_refused(act: Act) -> bool {
+    matches!(act, Act::Say(say) if say[0] == FAILED)
+}
+
+#[test]
+fn it_does_what_its_owner_asks() {
+    for (owner, origin) in [(PAGE, page(PAGE)), ([0; 32], None)] {
+        let ask = |message| ask(owner, origin.clone(), message);
+        let (address, note) = (BOX, b"note".to_vec());
+        assert_eq!(ask(b"knote"), Act::Keep { address, note });
+        let note = vec![];
+        assert_eq!(ask(b"k"), Act::Keep { address, note });
+        assert_eq!(ask(b"r"), Act::Read);
+        assert_eq!(ask(b"f"), Act::Forget);
+        assert!(is_refused(ask(b"x")));
+        assert!(is_refused(ask(b"")));
+    }
+}
+
+#[test]
+fn it_tells_nobody_else_what_is_kept() {
+    let delegate = DelegateKey::new([2; 32], CodeHash::new([0; 32]));
+    let others = [
+        page([3; 32]),
+        page([0; 32]),
+        Some(MessageOrigin::Delegate(delegate)),
+    ];
+    for message in [&b"knote"[..], b"r", b"f"] {
+        for origin in others.clone() {
+            assert!(is_refused(ask(PAGE, origin, message)));
+        }
+        assert!(is_refused(ask(PAGE, None, message)));
+        assert!(is_refused(ask([0; 32], page(PAGE), message)));
+    }
+}
+
+#[test]
+fn it_refuses_settings_that_are_too_short() {
+    let whole = settings(BOX, PAGE, b"");
+    let hear = |length| {
+        let message = ApplicationMessage::new(vec![READ]).into();
+        hear(&whole[..length], page(PAGE).as_ref(), message)
+    };
+    assert_eq!(hear(64), Act::Read);
+    for length in [0, 31, 32, 63] {
+        assert!(is_refused(hear(length)));
+    }
+}
+
+#[test]
+fn it_passes_on_whether_the_node_keeps_the_box() {
+    let hear = |result| {
+        let answer = SubscribeContractResponse {
+            contract_id: ContractInstanceId::new(BOX),
+            result,
+            context: DelegateContext::default(),
+        };
+        let message = InboundDelegateMsg::SubscribeContractResponse(answer);
+        hear(&settings(BOX, PAGE, b""), None, message)
+    };
+    assert_eq!(hear(Ok(())), Act::Say(vec![DONE]));
+    assert_eq!(hear(Err("no".into())), Act::Say(b"eno".to_vec()));
+}
+
+#[test]
+fn it_says_nothing_when_the_box_changes() {
+    let change = ContractNotification {
+        contract_id: ContractInstanceId::new(BOX),
+        new_state: WrappedState::new(vec![1]),
+        context: DelegateContext::default(),
+    };
+    let message = InboundDelegateMsg::ContractNotification(change);
+    assert_eq!(hear(&settings(BOX, PAGE, b""), None, message), Act::Nothing);
+}

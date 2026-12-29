@@ -16,7 +16,11 @@ use wasm_bindgen::JsCast;
 /// Keeps the member's key, in their own node.
 pub async fn key_holder() -> Result<KeyHolder, String> {
     let page = own_box().ok_or("This page does not come from a Freenet node.")?;
-    Ok(KeyHolder::new(server(), code("skeletonkey-delegate").await?, &page))
+    Ok(KeyHolder::new(
+        server(),
+        code("skeletonkey-delegate").await?,
+        &page,
+    ))
 }
 
 /// The member that is logged in, and what they are writing.

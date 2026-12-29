@@ -1318,6 +1318,7 @@ dependencies = [
  "ciborium",
  "ed25519-dalek",
  "freechan-common",
+ "freechan-delegate",
  "freechan-index",
  "freechan-reputation",
  "freechan-thread-shard",
@@ -1348,6 +1349,13 @@ dependencies = [
  "serde",
  "serde_bytes",
  "sha2",
+]
+
+[[package]]
+name = "freechan-delegate"
+version = "0.1.0"
+dependencies = [
+ "freenet-stdlib",
 ]
 
 [[package]]

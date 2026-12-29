@@ -1,0 +1,19 @@
+[package]
+name = "freechan-delegate"
+version = "0.1.0"
+edition = "2021"
+description = "Freechan: keeps one box in the reader's own Freenet node"
+license = "GPL-3.0-only"
+
+[dependencies]
+freenet-stdlib = { version = "0.12.4", features = ["contract"], default-features = false }
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = ["freenet-main-delegate"]
+# Without this feature the delegate builds, but Freenet cannot start it.
+freenet-main-delegate = []
+# Freenet's macro asks for it.
+trace = ["freenet-stdlib/trace"]
