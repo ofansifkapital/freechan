@@ -10,7 +10,8 @@ magazine, not like a cheap forum.
 
 No company or central server holds a board. Its posts are kept on the computers of people
 who run Freenet, so nobody can switch it off by closing one server. A board lasts while
-some of those computers keep a copy. It does not live on by itself.
+some of those computers keep a copy. It does not live on by itself: a thread lives as long as somebody keeps it, with
+the button "Keep". A thread that nobody keeps may disappear, and that is right.
 
 We build freechan for one board, our own. The source is open, so anyone can start
 another, but we do no extra work for that.

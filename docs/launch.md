@@ -120,9 +120,7 @@ Nothing before step 6 reaches Freenet, so until then every mistake can be undone
 7. **Send the webUI**: `freechan-admin page ${board}`. It prints the address, which is
    also in `${board}/address`.
 8. **Look at it** through another node, on another computer.
-9. **Start `freechan-annals`** on the server that is always on. `tools/freechan-annals.service` says
-   how. It needs `~/freechan-admin/programs/freechan-annals` and `${board}/board.json`.
-10. **Let members in**, as below, and tell them the address.
+9. **Let members in**, as below, and tell them the address.
 
 Keep a copy of `~/freechan-admin`. It has no secrets except in `skeletonkeys`, but nothing else knows whom you
 admitted (`issued`), which webUI was the last (`page.version`), and what you signed (`sent`).
@@ -195,8 +193,7 @@ work, and a board needs an admin who looks in often:
 - **If it goes on, raise the price of a SkeletonKey, or stop issuing them.** This is the real defence, because each attack
   needs new keys.
 - **Close full threads.** With 500 posts, a thread takes no more replies with honest dates, and people start a new one. Until you
-  close it, old dates can still push replies out. `freechan-annals` writes "full, to be closed:" with the link in
-  its log, once a day until you do. After `freechan-admin close`, nothing can change the replies any more, except a ban.
+  close it, old dates can still push replies out. Nobody tells you: the webUI says so in the thread. After `freechan-admin close`, nothing can change the replies any more, except a ban.
 
 ## Running it
 
@@ -244,11 +241,9 @@ sends only what was public already.
 1. Build the new contracts and commit them: `tools/build.sh contracts contracts/built`. Build the programs from the same
    source: `tools/build.sh tools ~/freechan-admin/programs`. Older ones may not be able to read the new boxes.
 2. Take them for the board. This changes only `${board}`: `freechan-admin move ${board} contracts/built`
-3. Copy the new `freechan-annals` and the new `${board}/board.json` to every computer that runs it, and start it again. Then
-   it also keeps the old boxes.
-4. Build and send the webUI, as in steps 5 and 7 above: `tools/build.sh page ${board}`, then
+3. Build and send the webUI, as in steps 5 and 7 above: `tools/build.sh page ${board}`, then
    `freechan-admin page ${board}`
-5. Open the front page and a few threads, and leave the tab open for two minutes. That carries them. Freenet
+4. Open the front page and a few threads, and leave the tab open for two minutes. That carries them. Freenet
    needs a minute to be sure that a new box is not there yet.
 
 The contract of the webUI itself never changes, or everyone would need a new address.

@@ -121,8 +121,8 @@ post was written before or after a ban or a closing:
 - Closing a thread names the replies that stay. Votes go on.
 - A full thread keeps the replies with the oldest dates. With false dates, someone can push
   out newer replies for good. The limit for each member keeps that to 100 a key. A box cannot close itself: two copies can
-  each get another last reply, and nobody can prove which came first. So the admin closes full threads, and
-  `freechan-annals` reports them.
+  each get another last reply, and nobody can prove which came first. So the admin, who sees in the webUI that a
+  thread is full, closes it.
 - A full front page keeps the notes with the newest dates, and the first posts of their
   threads. No contract can tell a date in the future, because it may not read the clock. A
   client counts such a date as the oldest. But ten keys with such dates can fill the page and
@@ -253,6 +253,11 @@ seemed sensible and nobody has tested another.
 | Countdown before a page loads a new version | 15 s | `COUNTDOWN` | as River |
 | The same for a page in the background | 30 to 120 s | `HIDDEN`, `SPREAD` | as River; not all at once |
 | Lines before a post is folded | 40 | `LINES` | |
+| Files to load at the same time, to keep them | 8 | `AT_ONCE` | |
+| Wait for these at first | 10 s | `FIRST` | a post can name files that do not exist, and Freenet looks a minute for each; they come last |
+| Largest box of a file that is kept | 4 MiB and 64 KiB | `MAX_BOX` | more than any allowed file takes |
+| Trying again to keep a thread | 3 times, 10 s apart | `TRIES` | after that, the next visit does it |
+| Before a page says that Freenet is still looking for a thread | 5 s | in `Searching` | |
 | Characters of a post's ID | 8 shown, 16 in links and in `>>` of the reply button | | a post whose ID starts with the same 8 can be made in under an hour |
 
 **In `freechan-annals`.** These can change at any time.
@@ -264,10 +269,47 @@ seemed sensible and nobody has tested another.
 | Asking again for lists and threads that were not there | every 5 minutes | `RETRY` | the node may have had no connection yet |
 | Asking again for everything | each hour | `RETRIES_IN_A_ROUND` | a busy node drops news |
 | Starting from nothing | each day | `LIFE` | forgets the files of banned members and of hidden posts |
-| Largest box of a file | 4 MiB and 64 KiB | `MAX_BOX` | more than any allowed file takes |
 | Wait for one answer | 120 s | `PATIENCE` | |
 
 ## Keeping the board
+
+**A thread lives as long as somebody keeps it.** No server has to: the button "Keep" in a thread makes the reader's
+own node keep it, with its pictures, videos and previews, also when the browser is closed. It needs no
+SkeletonKey. Nobody keeps a thread without a click, not even one that they started. Everyone keeps the front page, the tag
+pages, the reputation box and the webUI by themselves.
+
+- **`freechan-delegate` does one thing.** It subscribes to the box in its settings, and holds a note for the page that
+  set it up. No other page can read or change that. A note is replaced only by whoever knows the one that is there, so
+  two tabs do not undo each other's work. Each box has a delegate of its own, and all share one program. **It must never
+  change after its release**: another built file is another delegate, which knows nothing of what the old one keeps.
+- **`client/src/keep.rs` does the rest**, for every client. Opening a kept thread brings its keeping up to date: it adds new files,
+  lets go of those of hidden posts and banned members, asks again for whatever the node has lost, and after a move keeps the
+  new box, and lets go of the old one when the new one has everything. What was interrupted, or is not found, follows at the next visit.
+- **A file is kept only if the webUI would show it.** A post can name any box, so the client checks that this one belongs to
+  our file contract, is not larger than our largest file needs, and holds what the post says. The note remembers the claims that
+  were false, so those files load only once. A file that is missing is looked for at each visit, after all others.
+- **Letting go works only in part today.** Freenet 1.0.0 lets no web page remove a delegate, and refuses the request of a delegate
+  to unsubscribe (<https://github.com/freenet/freenet-core/issues/5600>). So after "Kept" is clicked again, the node
+  adds nothing new and forgets that it was meant to keep the thread, but it holds what it has until it has no room, and
+  then treats it like what is still kept. The same goes for the pictures of hidden posts, and for the old boxes after a move. The
+  delegate asks to unsubscribe all the same, so this works as soon as Freenet allows it, for whatever is let go of from then
+  on. What was let go of before stays, unless the thread is kept and let go of once more. A program outside the browser can
+  let go of what it keeps itself.
+- **Others can find out what somebody keeps**, and that can weaken a mask. The button says so. Other nodes may see which boxes a node
+  subscribes to. And any other Freenet app that the same person opens can ask the node whether there is a delegate for a
+  thread that the app already knows of, because the node answers differently when there is none (read in the source).
+- **A node remembers at most 4,096 subscriptions of delegates**, for all apps together (read in the source). That is about four full threads
+  with a picture in each post. More than that work too, but only until the node restarts, and then the next visit to the thread
+  repairs it. At the limit, a new one takes the place of one of the delegate that has the most, which can belong to another app.
+- The user can give Freenet more room than 5 GB: `max-hosting-disk` in its `config.toml`, in bytes.
+
+Measured on a private network with Freenet 1.0.0, by a program outside the browser: a thread with 500 pictures of 100 KB and
+their previews, in 1,001 boxes, was kept in 61 s. A second visit took 0.1 s. After a restart the node had all boxes, and
+came back to 663 of the 1,001 subscriptions within two minutes. Letting go of all took 8 s.
+
+### `freechan-annals`
+
+It is not installed anywhere, and goes away when no board needs it any more.
 
 A Freenet node keeps a box up to date only while somebody follows it through that node. It keeps
 one that nobody follows only while it has room to spare, and gives up followed ones last. So a
@@ -331,8 +373,8 @@ sent again to all of them. That is safe, because sending the same record twice c
 
 ## New posts appear by themselves
 
-The webUI follows the box of the page that is open, and stops when the reader leaves it, so the node keeps no more up
-to date than somebody looks at. Each change brings the whole box again. "Live: on" in the header turns this off and
+The webUI follows the box of the page that is open, and stops when the reader leaves it. So apart from what it keeps, the node
+keeps no more up to date than somebody looks at. Each change brings the whole box again. "Live: on" in the header turns this off and
 on. The tab forgets the choice when it closes, because Freenet lets a page keep nothing.
 
 ## Moving to new contracts
@@ -350,8 +392,7 @@ River. `client/src/moved.rs` does it for every client:
 - A new field in a box needs `#[serde(default)]`, or the new contract cannot read the old boxes.
 - The bans of the front page go along. Nothing is sent before the new front page is there and has them, or the posts of somebody who was
   banned after the move would come back.
-- A thread that nobody opens stays in its old box. `freechan-annals` follows the old boxes too, of the
-  threads that are still on the lists.
+- A thread that nobody opens stays in its old box, as long as somebody keeps it there.
 - A program that needs one box, such as when a post is sent, looks at the older ones only when the new one
   is not there. Before a ban, `freechan-admin` reads them all, to show what the ban deletes.
 - A board from before voting has no older reputation box, so that one starts empty. `board.json` does not name one for
