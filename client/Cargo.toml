@@ -7,7 +7,7 @@ license = "GPL-3.0-only"
 
 [dependencies]
 freechan-common = { path = "../common" }
-freechan-delegate = { path = "../delegate", default-features = false }
+skeletonkey-delegate = { path = "../delegates/skeletonkey-delegate", default-features = false }
 freechan-index = { path = "../contracts/freechan-index", default-features = false }
 freechan-thread-shard = { path = "../contracts/freechan-thread-shard", default-features = false }
 freechan-reputation = { path = "../contracts/freechan-reputation", default-features = false }

@@ -44,7 +44,7 @@ Freenet's format for websites, so a node serves it in the same way. **It must ne
 launch**, or everyone needs a new address.
 
 A **SkeletonKey** is the member key with its certificate, as a text that `ssh-keygen` reads too.
-"Import ID" takes it and "Export ID" gives it back. In between, `freechan-delegate` (`delegate/`) keeps it in the member's
+"Import ID" takes it and "Export ID" gives it back. In between, `skeletonkey-delegate` (`delegates/`) keeps it in the member's
 own node and signs. `docs/keys.md`, "Staying logged in", says what that protects from and what not. The page itself knows only the certificate. It asks the
 delegate who is logged in when it opens, and again whenever the member comes back to the tab, because another tab may have
 logged in or out. `client/src/delegate.rs` does the talking. A client that has the key itself, or an agent for it, signs with the

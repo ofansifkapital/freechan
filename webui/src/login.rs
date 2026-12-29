@@ -1,7 +1,7 @@
 //! Logging in with a SkeletonKey, which then stays in the member's own node.
 
 use crate::{
-    compose::{keeper, Session},
+    compose::{key_holder, Session},
     thread::By,
     window,
 };
@@ -94,7 +94,7 @@ fn LogOut(done: EventHandler<()>) -> Element {
     let member = use_member();
     let log_out = move |_| {
         finish(waits, wrong, done, async move {
-            keeper().await?.forget(member?).await?;
+            key_holder().await?.forget(member?).await?;
             session.forget();
             Ok(())
         })
@@ -122,7 +122,7 @@ fn Import(board: Board, done: EventHandler<()>) -> Element {
         let (board, text) = (board.clone(), text.peek().clone());
         finish(waits, wrong, done, async move {
             let member = Member::read(&text, &board)?;
-            keeper().await?.keep(&member).await?;
+            key_holder().await?.keep(&member).await?;
             session.log_in(member.pass(), board);
             Ok(())
         })
@@ -170,7 +170,7 @@ fn Export(board: Board, done: EventHandler<()>) -> Element {
     let member = use_member();
     let key = use_resource(move || {
         let board = board.clone();
-        async move { Ok::<_, String>(keeper().await?.export(member?, &board).await?.export()) }
+        async move { Ok::<_, String>(key_holder().await?.export(member?, &board).await?.export()) }
     });
     rsx! {
         h2 { "Export ID" }

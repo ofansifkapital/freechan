@@ -14,9 +14,9 @@ use std::{cell::Cell, collections::HashMap, future::Future, rc::Rc};
 use wasm_bindgen::JsCast;
 
 /// Keeps the member's key, in their own node.
-pub async fn keeper() -> Result<Keeper, String> {
+pub async fn key_holder() -> Result<KeyHolder, String> {
     let page = own_box().ok_or("This page does not come from a Freenet node.")?;
-    Ok(Keeper::new(server(), code("delegate").await?, &page))
+    Ok(KeyHolder::new(server(), code("skeletonkey-delegate").await?, &page))
 }
 
 /// The member that is logged in, and what they are writing.
@@ -99,7 +99,7 @@ impl Session {
     async fn look(mut self, board: Board) {
         let before = self.member.peek().clone();
         let there = loop {
-            match async { keeper().await?.who(&board).await }.await {
+            match async { key_holder().await?.who(&board).await }.await {
                 Ok(there) => break there,
                 // Without an answer, all stays as it is.
                 Err(_) if *self.known.peek() => return,
@@ -121,7 +121,7 @@ impl Session {
         let pass = self.member.peek().clone();
         Ok(LoggedIn {
             pass: pass.ok_or("You are logged out.")?,
-            keeper: keeper().await?,
+            holder: key_holder().await?,
         })
     }
 

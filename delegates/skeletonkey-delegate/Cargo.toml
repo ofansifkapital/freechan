@@ -1,5 +1,5 @@
 [package]
-name = "freechan-delegate"
+name = "skeletonkey-delegate"
 version = "0.1.0"
 edition = "2021"
 description = "Freechan: keeps a member's key in their own Freenet node, and signs with it"
@@ -7,7 +7,7 @@ license = "GPL-3.0-only"
 
 [dependencies]
 freenet-stdlib = { version = "0.12.4", features = ["contract"], default-features = false }
-freechan-common = { path = "../common" }
+freechan-common = { path = "../../common" }
 ed25519-dalek.workspace = true
 serde.workspace = true
 ciborium.workspace = true

@@ -2,7 +2,7 @@
 
 use ed25519_dalek::SigningKey;
 use freechan_common::{ssh, v2::pack, Id};
-use freechan_delegate::*;
+use skeletonkey_delegate::*;
 use freenet_stdlib::prelude::*;
 
 const NAMESPACE: &str = "freechan-post";

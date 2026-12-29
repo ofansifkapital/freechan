@@ -145,7 +145,7 @@ seen the secret.
 
 ## Staying logged in
 
-"Import ID" gives the SkeletonKey to `freechan-delegate`, a small program of ours in the member's own Freenet node.
+"Import ID" gives the SkeletonKey to `skeletonkey-delegate`, a small program of ours in the member's own Freenet node.
 Freenet calls such a program a delegate. It keeps the key, and signs for the webUI, until "Log out" removes it. It
 does nothing else: it keeps no settings and no unsent posts. No contract and no post is different because of it.
 
@@ -168,7 +168,7 @@ member's own computer, which can pretend to be our page. The key is encrypted on
 beside it, so a copy of Freenet's data is enough to write as the member. Whoever uses somebody else's node hands
 their key to its owner (read in the source, not tested).
 
-**The built file must hardly ever change**: `delegate/freechan-delegate.wasm` is in the repository, because another one is another delegate,
+**The built file must hardly ever change**: `delegates/built/skeletonkey-delegate.wasm` is in the repository, because another one is another delegate,
 which starts without the key. If it must change, the new page has to ask the old delegate for the key as "Export ID" does,
 give it to the new one after a yes, and then remove it from the old one. The question already fits that case.
 This is not built, because there is no older delegate yet.
