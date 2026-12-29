@@ -35,12 +35,17 @@ pub struct Delegates {
     /// Breaks each connection from this request on.
     pub breaks_at: Option<usize>,
     pub requests: usize,
+    /// The client is a web page, so removing a delegate does nothing, although the node says yes.
+    pub by_page: bool,
+    /// Freenet 1.0.0 cannot end the subscription of a delegate.
+    pub can_leave: bool,
 }
 
 fn delegate(
     all: &mut Delegates,
-    // On this connection. Freenet refuses the next question to one that was missing, until it is there.
-    missing: &mut HashSet<DelegateKey>,
+    // On this connection. After a request that failed, Freenet refuses the next to the same delegate for a
+    // while, or until it is registered again.
+    failed: &mut HashSet<DelegateKey>,
     boxes: &HashMap<ContractInstanceId, Held>,
     request: DelegateRequest,
 ) -> Result<HostResponse, ClientError> {
@@ -53,11 +58,16 @@ fn delegate(
         DelegateRequest::RegisterDelegate { delegate, .. } => {
             let key = delegate.key().clone();
             all.registered.entry(key.clone()).or_default();
-            missing.remove(&key);
+            failed.remove(&key);
             said(key, None)
         }
         DelegateRequest::UnregisterDelegate(key) => {
-            all.registered.remove(&key);
+            if failed.contains(&key) {
+                return Err("rate limited".to_string().into());
+            }
+            if !all.by_page {
+                all.registered.remove(&key);
+            }
             said(key, None)
         }
         DelegateRequest::ApplicationMessages {
@@ -65,11 +75,11 @@ fn delegate(
             params,
             mut inbound,
         } => {
-            if missing.contains(&key) {
+            if failed.contains(&key) {
                 return Err("rate limited".to_string().into());
             }
             if !all.registered.contains_key(&key) {
-                missing.insert(key.clone());
+                failed.insert(key.clone());
                 return Err(ErrorKind::RequestError(RequestError::DelegateError(
                     DelegateError::Missing(key),
                 ))
@@ -93,6 +103,14 @@ fn delegate(
                 Act::Forget => {
                     all.notes.remove(&key);
                     vec![DONE]
+                }
+                Act::Leave { .. } if all.can_leave => {
+                    all.registered.insert(key.clone(), None);
+                    vec![DONE]
+                }
+                Act::Leave { .. } => {
+                    failed.insert(key);
+                    return Err("not implemented".to_string().into());
                 }
                 Act::Say(say) => say,
                 Act::Nothing => panic!("a client cannot cause this"),
@@ -170,7 +188,7 @@ pub async fn node_with_delegates() -> (String, Store, Arc<Mutex<Delegates>>) {
             let known = known.clone();
             tokio::spawn(async move {
                 let mut ws = tokio_tungstenite::accept_async(socket).await.unwrap();
-                let mut missing = HashSet::new();
+                let mut failed = HashSet::new();
                 while let Some(Ok(message)) = ws.next().await {
                     let Message::Binary(bytes) = message else {
                         continue;
@@ -195,7 +213,7 @@ pub async fn node_with_delegates() -> (String, Store, Arc<Mutex<Delegates>>) {
                         match request {
                             Err(request) => {
                                 let known = &mut known.lock().unwrap();
-                                delegate(known, &mut missing, &store, request)
+                                delegate(known, &mut failed, &store, request)
                             }
                             Ok(request) => match request {
                                 ContractRequest::Get { key, .. } => {

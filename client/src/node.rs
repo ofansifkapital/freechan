@@ -155,7 +155,8 @@ impl Node {
             .map(drop)
     }
 
-    /// Removes a delegate, and ends what it subscribes to. Its secrets stay on the disk.
+    /// Removes a delegate, and ends what it subscribes to. Its secrets stay on the disk. For a web page,
+    /// the node says yes, but does nothing.
     pub async fn remove_delegate(&mut self, delegate: &Delegate<'static>) -> Result<(), String> {
         let key = delegate.key();
         let request = DelegateRequest::UnregisterDelegate(key.clone());

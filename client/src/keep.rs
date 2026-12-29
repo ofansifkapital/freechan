@@ -8,7 +8,7 @@ use crate::{
     Board, Body, Id, Node, Place, ThreadBox, ThreadPage,
 };
 use freechan_common::v2::{pack, File};
-use freechan_delegate::{settings, DONE, FAILED, FORGET, KEEP, NOTE, NO_NOTE, READ};
+use freechan_delegate::{settings, DONE, FAILED, FORGET, KEEP, LEAVE, NOTE, NO_NOTE, READ};
 use freechan_thread_shard::ThreadShardState;
 use freenet_stdlib::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -106,7 +106,7 @@ impl Keeper {
         };
         if said[0] == NO_NOTE {
             // The page closed while it was being added or removed.
-            node.remove_delegate(&delegate).await?;
+            remove(node, &delegate).await?;
             return Ok(None);
         }
         Ok(Some(said[1..].to_vec()))
@@ -136,7 +136,7 @@ impl Keeper {
     ) -> Result<(), String> {
         let delegate = self.delegate(address, of);
         match tell(node, &delegate, &[FORGET]).await? {
-            Some(_) => node.remove_delegate(&delegate).await,
+            Some(_) => remove(node, &delegate).await,
             None => Ok(()),
         }
     }
@@ -186,17 +186,40 @@ impl Keeper {
         Ok(!self.notes(node, board, thread).await?.is_empty())
     }
 
+    /// Changes the note of a thread that is kept. If another tab let go of it meanwhile, this lets go of
+    /// the files too, and returns false.
+    async fn write(
+        &self,
+        node: &mut Node,
+        address: &ContractInstanceId,
+        of: &[u8],
+        kept: &Kept,
+    ) -> Result<bool, String> {
+        let message = [&[KEEP], &pack(kept)[..]].concat();
+        if tell(node, &self.delegate(address, &[]), &message)
+            .await?
+            .is_some()
+        {
+            return Ok(true);
+        }
+        for file in kept.files.keys() {
+            self.let_go(node, &box_of(file), of).await?;
+        }
+        Ok(false)
+    }
+
     /// Keeps a thread with all files that its page shows, and lets go of those that it no longer
-    /// shows. `load` reads a file from the node, unless it has more bytes than a limit. `None` if somebody
-    /// let go of the thread meanwhile. What fails here is done the next time.
+    /// shows. `load` reads a file from the node, or gives `None` if it has more bytes than a limit. `say` tells
+    /// whether to go on. `None` if not, or if another tab let go of the thread. What fails here is
+    /// done the next time.
     pub async fn keep_thread(
         &self,
         node: &mut Node,
         board: &Board,
         thread: Id,
         page: &ThreadPage,
-        load: &impl AsyncFn(String, usize) -> Result<Vec<u8>, String>,
-        mut say: impl FnMut(Progress),
+        load: &impl AsyncFn(String, usize) -> Result<Option<Vec<u8>>, String>,
+        mut say: impl FnMut(Progress) -> bool,
     ) -> Result<Option<Progress>, String> {
         let address = *board.thread(thread).id();
         let of = &thread[..];
@@ -222,7 +245,11 @@ impl Keeper {
             *done &= claims.contains_key(file);
         }
         // First of all, so that no file is ever kept without a note about it.
-        self.keep(node, &address, &[], &pack(&kept)).await?;
+        if !notes.iter().any(|(a, _)| *a == address) {
+            self.keep(node, &address, &[], &pack(&kept)).await?;
+        } else if !self.write(node, &address, of, &kept).await? {
+            return Ok(None);
+        }
         for (older, _) in notes.iter().filter(|(a, _)| *a != address) {
             if has_all(node, &address, page).await? {
                 self.let_go(node, older, &[]).await?;
@@ -236,11 +263,15 @@ impl Keeper {
             kept.files.remove(&file);
         }
         // What it let go of must not stay in the note, also when there is nothing to add.
-        self.keep(node, &address, &[], &pack(&kept)).await?;
+        if !self.write(node, &address, of, &kept).await? {
+            return Ok(None);
+        }
         let open = |(file, kept): (&Id, &bool)| (!kept).then_some(*file);
         let open: Vec<Id> = kept.files.iter().filter_map(open).collect();
         let mut missing = 0;
-        say(kept.progress(missing));
+        if !say(kept.progress(missing)) {
+            return Ok(None);
+        }
         for part in open.chunks(AT_ONCE) {
             let boxes: Vec<_> = part.iter().map(box_of).collect();
             let found = node.boxes(&boxes).await?;
@@ -261,17 +292,9 @@ impl Keeper {
                     None => missing += 1,
                 }
             }
-            let note = [&[KEEP], &pack(&kept)[..]].concat();
-            if tell(node, &self.delegate(&address, &[]), &note)
-                .await?
-                .is_none()
-            {
-                for file in kept.files.keys() {
-                    self.let_go(node, &box_of(file), of).await?;
-                }
+            if !self.write(node, &address, of, &kept).await? || !say(kept.progress(missing)) {
                 return Ok(None);
             }
-            say(kept.progress(missing));
         }
         Ok(Some(kept.progress(missing)))
     }
@@ -296,6 +319,15 @@ impl Keeper {
 
 fn box_of(address: &Id) -> ContractInstanceId {
     ContractInstanceId::new(address.into_array())
+}
+
+/// Ends what a delegate keeps. Freenet 1.0.0 cannot do that for a web page: it does nothing for the first, and
+/// refuses the second. The node then holds the box until its disk is full.
+async fn remove(node: &mut Node, delegate: &Delegate<'static>) -> Result<(), String> {
+    node.remove_delegate(delegate).await?;
+    // Last, because a node answers nothing more about a delegate for a while after it refuses something.
+    tell(node, delegate, &[LEAVE]).await.ok();
+    Ok(())
 }
 
 /// Tells a delegate something. `None` if the node does not have it.
@@ -334,7 +366,7 @@ async fn judge(
     claims: &[Claim],
     program: &CodeHash,
     contents: &[u8],
-    load: &impl AsyncFn(String, usize) -> Result<Vec<u8>, String>,
+    load: &impl AsyncFn(String, usize) -> Result<Option<Vec<u8>>, String>,
 ) -> Option<bool> {
     if !is_ours(program, contents) {
         return Some(false);
@@ -343,7 +375,7 @@ async fn judge(
     for (file, preview) in claims {
         let limit = if *preview { MAX_PREVIEW } else { MAX_FILE };
         match load(path(&file.address, &file.name), limit).await {
-            Ok(bytes) if is_shown(&bytes, file, *preview) => return Some(true),
+            Ok(Some(bytes)) if is_shown(&bytes, file, *preview) => return Some(true),
             Ok(_) => {}
             Err(_) => known = false,
         }

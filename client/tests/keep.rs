@@ -96,10 +96,11 @@ impl Place {
         self.served.lock().unwrap().insert(path, bytes.to_vec());
     }
 
-    async fn load(&self, path: String, limit: usize) -> Result<Vec<u8>, String> {
+    async fn load(&self, path: String, limit: usize) -> Result<Option<Vec<u8>>, String> {
         self.loaded.lock().unwrap().push(path.clone());
         let bytes = self.served.lock().unwrap().get(&path).cloned();
-        bytes.filter(|b| b.len() <= limit).ok_or("no".into())
+        let bytes = bytes.ok_or("no")?;
+        Ok((bytes.len() <= limit).then_some(bytes))
     }
 
     async fn publish(&self, board: &Board, version: &'static str, thread: &ThreadShardState) {
@@ -114,7 +115,7 @@ impl Place {
         let (mut node, thread) = (self.connect().await, page.posts[0].at.thread_id);
         let load = async |path, limit| self.load(path, limit).await;
         keeper()
-            .keep_thread(&mut node, board, thread, page, &load, |_| {})
+            .keep_thread(&mut node, board, thread, page, &load, |_| true)
             .await
     }
 
@@ -137,6 +138,12 @@ impl Place {
         let all = self.delegates.lock().unwrap();
         let boxes = all.registered.values().flatten();
         boxes.map(|address| Id::new(**address)).collect()
+    }
+
+    /// Whether nothing is subscribed to, nor noted.
+    fn is_free(&self) -> bool {
+        let all = self.delegates.lock().unwrap();
+        all.registered.values().all(Option::is_none) && all.notes.is_empty()
     }
 
     fn is_clean(&self) -> bool {
@@ -237,6 +244,8 @@ async fn it_keeps_nothing_that_the_page_would_not_show_and_never_loads_it_again(
     // Only a preview may be a WebP picture, and only that.
     false_ones.push((at.file(&webp(6), "image.avif", true), false));
     false_ones.push((at.file(&avif(6), "preview.webp", true), true));
+    let large = [webp(5), vec![0; 200_000]].concat();
+    false_ones.push((at.file(&large, "preview.webp", true), true));
 
     let first = first_post(&member(1), "first", DATE, &["books"]);
     let first = with(first, 1, &good, None);
@@ -262,9 +271,8 @@ async fn it_keeps_nothing_that_the_page_would_not_show_and_never_loads_it_again(
     let before = at.delegates.lock().unwrap().requests;
     assert_eq!(at.keep(&board, &shown).await, done(2, 0, 2));
     assert!(at.loaded.lock().unwrap().is_empty());
-    // It reads the notes of two boxes and writes its own, twice, in two requests each. It asks for no
-    // file.
-    assert_eq!(at.delegates.lock().unwrap().requests - before, 6);
+    // It reads the notes of two boxes and writes its own, twice. It asks for no file.
+    assert_eq!(at.delegates.lock().unwrap().requests - before, 4);
     at.let_go(&board, first.post_id()).await;
     assert!(at.is_clean());
 }
@@ -447,9 +455,79 @@ async fn it_stops_when_another_tab_lets_go() {
     let mut node = at.connect().await;
     let id = first.post_id();
     let ended = keeper()
-        .keep_thread(&mut node, &board, id, &shown, &load, |_| {})
+        .keep_thread(&mut node, &board, id, &shown, &load, |_| true)
         .await;
     assert_eq!(ended, Ok(None));
+    assert!(at.is_clean());
+}
+
+#[tokio::test]
+async fn a_web_page_lets_go_as_far_as_freenet_can() {
+    for can_leave in [false, true] {
+        let (at, board) = (Place::new().await, new_board());
+        at.delegates.lock().unwrap().by_page = true;
+        at.delegates.lock().unwrap().can_leave = can_leave;
+        let file = at.file(&avif(1), "image.avif", true);
+        let first = first_post(&member(1), "first", DATE, &["books"]);
+        let first = with(first, 1, &file, None);
+        let (thread, shown) = page(&first, &[]);
+        at.publish(&board, "2", &thread).await;
+        for _ in 0..2 {
+            assert_eq!(at.keep(&board, &shown).await, done(1, 0, 1));
+            at.let_go(&board, first.post_id()).await;
+            assert_eq!(at.is_kept(&board, first.post_id()).await, Ok(false));
+            assert!(at.delegates.lock().unwrap().notes.is_empty());
+            assert_eq!(at.is_free(), can_leave);
+        }
+    }
+}
+
+/// An update must not bring back what another tab let go of a moment ago.
+#[tokio::test]
+async fn it_brings_nothing_back_when_another_tab_lets_go_just_before() {
+    for after in 1..=4 {
+        let (at, board) = (Place::new().await, new_board());
+        let file = at.file(&avif(1), "image.avif", true);
+        let first = first_post(&member(1), "first", DATE, &["books"]);
+        let first = with(first, 1, &file, None);
+        let (thread, shown) = page(&first, &[]);
+        at.publish(&board, "2", &thread).await;
+        assert_eq!(at.keep(&board, &shown).await, done(1, 0, 1));
+        // The other tab gets its turn after this many requests.
+        at.delegates.lock().unwrap().requests = 0;
+        let other = async {
+            while at.delegates.lock().unwrap().requests < after {
+                tokio::task::yield_now().await;
+            }
+            at.let_go(&board, first.post_id()).await;
+        };
+        let (ended, ()) = tokio::join!(at.keep(&board, &shown), other);
+        assert!(ended.is_ok());
+        assert!(at.is_clean(), "after {after} requests");
+    }
+}
+
+#[tokio::test]
+async fn it_stops_when_it_is_told_to() {
+    let (at, board) = (Place::new().await, new_board());
+    let first = first_post(&member(1), "first", DATE, &["books"]);
+    let mut posts = vec![];
+    for i in 0..9 {
+        let file = at.file(&avif(i), "image.avif", true);
+        let post = reply(&member(2), first.post_id(), "a", DATE + i as i64);
+        posts.push(with(post, 2, &file, None));
+    }
+    let (thread, shown) = page(&first, &posts.iter().collect::<Vec<_>>());
+    at.publish(&board, "2", &thread).await;
+    let (mut node, id) = (at.connect().await, first.post_id());
+    let load = async |path, limit| at.load(path, limit).await;
+    let say = |progress: Progress| progress.kept < 4;
+    let ended = keeper()
+        .keep_thread(&mut node, &board, id, &shown, &load, say)
+        .await;
+    assert_eq!(ended, Ok(None));
+    assert_eq!(at.kept().len(), 5);
+    at.let_go(&board, id).await;
     assert!(at.is_clean());
 }
 

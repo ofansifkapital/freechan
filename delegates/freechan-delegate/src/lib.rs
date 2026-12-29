@@ -8,8 +8,11 @@ use freenet_stdlib::prelude::*;
 /// What a client asks for: one of these, and after `KEEP` the note.
 pub const KEEP: u8 = b'k';
 pub const READ: u8 = b'r';
-/// Before removing the delegate, because Freenet does not delete the note with it.
+/// Deletes the note. Freenet does not do it when it removes a delegate.
 pub const FORGET: u8 = b'f';
+/// Ends the subscription. Freenet 1.0.0 refuses that: there, only removing the delegate from outside the
+/// browser ends it.
+pub const LEAVE: u8 = b'l';
 
 /// What it answers: one of these, and then the note, or why it failed.
 pub const DONE: u8 = b'd';
@@ -30,12 +33,21 @@ pub enum Act {
     Keep { address: [u8; 32], note: Vec<u8> },
     Read,
     Forget,
+    Leave { address: [u8; 32] },
     Say(Vec<u8>),
     Nothing,
 }
 
 fn failed(why: &str) -> Vec<u8> {
     [&[FAILED], why.as_bytes()].concat()
+}
+
+/// Passes on what the node answered.
+fn said(result: Result<(), String>) -> Act {
+    Act::Say(match result {
+        Ok(()) => vec![DONE],
+        Err(why) => failed(&why),
+    })
 }
 
 /// What to do with a message.
@@ -60,13 +72,12 @@ pub fn hear(settings: &[u8], origin: Option<&MessageOrigin>, message: InboundDel
                 },
                 Some((&READ, _)) => Act::Read,
                 Some((&FORGET, _)) => Act::Forget,
+                Some((&LEAVE, _)) => Act::Leave { address },
                 _ => Act::Say(failed("this is not something that it does")),
             }
         }
-        InboundDelegateMsg::SubscribeContractResponse(answer) => Act::Say(match answer.result {
-            Ok(()) => vec![DONE],
-            Err(why) => failed(&why),
-        }),
+        InboundDelegateMsg::SubscribeContractResponse(answer) => said(answer.result),
+        InboundDelegateMsg::UnsubscribeContractResponse(answer) => said(answer.result),
         // The box has changed. The node has it, and that is all.
         _ => Act::Nothing,
     }
@@ -102,6 +113,10 @@ impl DelegateInterface for Keeper {
                     false => vec![DONE],
                     true => failed("your Freenet node could not remove the note"),
                 }
+            }
+            Act::Leave { address } => {
+                let address = ContractInstanceId::new(address);
+                return Ok(vec![UnsubscribeContractRequest::new(address).into()]);
             }
             Act::Say(say) => say,
             Act::Nothing => return Ok(vec![]),

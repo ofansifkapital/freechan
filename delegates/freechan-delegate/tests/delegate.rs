@@ -29,6 +29,7 @@ fn it_does_what_its_owner_asks() {
         assert_eq!(ask(b"k"), Act::Keep { address, note });
         assert_eq!(ask(b"r"), Act::Read);
         assert_eq!(ask(b"f"), Act::Forget);
+        assert_eq!(ask(b"l"), Act::Leave { address });
         assert!(is_refused(ask(b"x")));
         assert!(is_refused(ask(b"")));
     }
@@ -42,7 +43,7 @@ fn it_tells_nobody_else_what_is_kept() {
         page([0; 32]),
         Some(MessageOrigin::Delegate(delegate)),
     ];
-    for message in [&b"knote"[..], b"r", b"f"] {
+    for message in [&b"knote"[..], b"r", b"f", b"l"] {
         for origin in others.clone() {
             assert!(is_refused(ask(PAGE, origin, message)));
         }
@@ -73,6 +74,21 @@ fn it_passes_on_whether_the_node_keeps_the_box() {
             context: DelegateContext::default(),
         };
         let message = InboundDelegateMsg::SubscribeContractResponse(answer);
+        hear(&settings(BOX, PAGE, b""), None, message)
+    };
+    assert_eq!(hear(Ok(())), Act::Say(vec![DONE]));
+    assert_eq!(hear(Err("no".into())), Act::Say(b"eno".to_vec()));
+}
+
+#[test]
+fn it_passes_on_whether_the_node_has_let_go_of_the_box() {
+    let hear = |result| {
+        let answer = UnsubscribeContractResponse {
+            contract_id: ContractInstanceId::new(BOX),
+            result,
+            context: DelegateContext::default(),
+        };
+        let message = InboundDelegateMsg::UnsubscribeContractResponse(answer);
         hear(&settings(BOX, PAGE, b""), None, message)
     };
     assert_eq!(hear(Ok(())), Act::Say(vec![DONE]));
