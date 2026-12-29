@@ -1,6 +1,6 @@
 # Handoff
 
-Written on commit: d2255c21cd729442801a42f679db2bba31050f4b
+Written on commit: b5a9c8c00587b1d5422845fd98d26ad7c03a8316
 Date: 29 December 2026
 Branch: claude/freechan-delegate
 
@@ -12,7 +12,8 @@ Freenet since 29 December.** It was built from `257b64c`, so it has no voting, a
 The order from here:
 
 1. **`freechan-annals` is not installed**, neither on the VPS nor on the Raspberry Pi.
-2. **Decide with the user what becomes of the archive.** It is part of the contract `freechan-index`, so decide before testchan moves (point 5).
+2. **The archive is removed** (29 December, with the user), from the contract `freechan-index`, the clients and the tools. testchan keeps its own until
+   its move (point 5).
 3. **Test on a private network** that a delegate really keeps a thread: with the browser closed, after a restart of the node, and after one
    of several delegates was removed. Nothing of the new plan is tested yet.
 4. **Rename the old delegate to `skeletonkey-delegate`, and build the new `freechan-delegate`**, after settling its open questions with the
@@ -35,7 +36,7 @@ order below. The aim for the launch with the real keys is 1 January.
 Decided by the user on 29 December. A board should not depend on one server, as a forum does. **A thread lives as long as somebody is interested
 in it.** Whoever wants to keep one clicks a button, and their own node keeps it. The admin does the same, for example on the Raspberry Pi. A
 thread that nobody keeps may disappear, and that is right. The risk that everybody thinks somebody else keeps it is accepted: the readme and a
-thread on the board will explain the button. Whoever wants an archive saves one outside Freenet (see 20).
+thread on the board will explain the button. No page of the board lists old threads. Whoever wants an archive saves one outside Freenet (see 20).
 
 How it works, read in the source of Freenet 1.0.0 and in its issues, **not tested**:
 
@@ -62,6 +63,7 @@ Open, to settle with the user:
 - Are threads kept by themselves for whoever starts them or replies? And the tag pages and profiles?
 - What happens to kept threads after a move, and when the built file of `freechan-delegate` changes? The old delegates stay in the node.
 - Who reports full threads now, so that the admin closes them?
+- **Profile pages.** Each post already sends its note to the profile box of its author, but no page shows it, and no session is planned for one.
 
 ## Questions for the user
 
@@ -114,12 +116,13 @@ the admin's error, says the user, and whoever lost their SkeletonKey gets no hel
 counts, so that all copies agree; the user agreed to keep that. testchan's programs, built from `master`, do not refuse yet.
 
 In a real Firefox (153, without a screen) importing, exporting, signing and logging out work. There we also found that after a move, a
-reply to one's own thread could fail for good. This is repaired in `05c77fa`.
+reply to one's own thread could fail for good. It came from the archive. The repair, `05c77fa`, went with it: no other box needs it (read, and tested for a tag page).
 
 Tested, on private networks with Freenet 1.0.0 only: 183 Rust tests and all 67 browser tests, in one run on a new board;
 `fdev verify-merge` on
 327 sets of copies; a board made with exactly `contracts/built` moved to the contracts with voting, and its threads, votes and bans
 came along. Not tested: posting on the real network, a Raspberry Pi and Safari.
+After the archive was removed: 177 Rust tests, all 66 browser tests, and `fdev verify-merge` on 70 sets of front and tag pages.
 
 Left alone:
 
@@ -161,8 +164,8 @@ A stress test of the real network gets a board of its own, `stresschan`.
   are gone after a restart: put them into `rc.local` then.
 - `~/freechan-webui-work`: tools for tests. `. env.sh` sets the paths, `bin1` has Freenet 1.0.0 and `fdev`, `par.sh <packages>` runs
   Rust tests side by side, and `commit.sh` commits what is staged in the way that `AGENTS.md` wants.
-- `~/freechan-voting`: the tests of voting and of the delegate. A private test board in `net` there still ran on 29 December, on ports 7571 and 7572:
-  stop it with `tools/test-board.sh stop ~/freechan-voting/net` before starting another. Start the scripts with `sh`. The voting tests need a fresh board, or old votes make them fail. `ff.py` tries the login in a real Firefox. `all.sh` runs every browser test on a fresh board (about 5 minutes; only once at a time),
+- `~/freechan-voting`: the tests of voting and of the delegate. The private test board that runs since 29 December, on ports 7571 and 7572, is
+  in `~/freechan-no-archive/net`: stop it with `tools/test-board.sh stop ~/freechan-no-archive/net` before starting another. Start the scripts with `sh`. The voting tests need a fresh board, or old votes make them fail. `ff.py` tries the login in a real Firefox. `all.sh` runs every browser test on a fresh board (about 5 minutes; only once at a time),
   `moves.sh` only the moves, and `break.py` takes checks out of the voting code to see whether tests notice.
 - `~/freechan-rehearsal`: the rehearsal. `net.sh` starts three private nodes, `use.cjs` plays the members. Can go after the trial.
 - `~/freechan-node-work`: the source of Freenet 1.0.0, and networks of 5 and 14 nodes. Keep it until after the trial.
@@ -291,6 +294,6 @@ What the documents do not say already.
 - Tags are never removed in practice.
 - Commands for the user have full paths, show what they did, and do not change `PATH`.
 - Explain formats with a small real example, and call things by one name: the *source* is the text we write; a *contract file* is the built
-  rules; a *box* is a contract file with its settings and contents; a *list* is the front page, a tag page or a month of the archive.
+  rules; a *box* is a contract file with its settings and contents; a *list* is the front page or a tag page.
 - The smaller problems are acceptable for the trial, but not for the launch.
 - 29 December and 1 January are aims, not deadlines. Do the work well, and see when it is ready.
