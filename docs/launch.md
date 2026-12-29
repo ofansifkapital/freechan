@@ -238,15 +238,52 @@ so try a real change on a copy of a board that was made before it.
 After a move, a command of `freechan-admin` may carry the front page or a thread before it asks you. That
 sends only what was public already.
 
-1. Build the new contracts and commit them: `tools/build.sh contracts contracts/built`. Build the programs from the same
-   source: `tools/build.sh tools ~/freechan-admin/programs`. Older ones may not be able to read the new boxes.
-2. Take them for the board. This changes only `${board}`: `freechan-admin move ${board} contracts/built`
-3. Build and send the webUI, as in steps 5 and 7 above: `tools/build.sh page ${board}`, then
-   `freechan-admin page ${board}`
-4. Open the front page and a few threads, and leave the tab open for two minutes. That carries them. Freenet
+1. Write down the address of the webUI. It must be the same after the move:
+
+   ```
+   cat ${board}/address
+   ```
+
+2. Copy the folder of the board, and the programs. The next steps change both, and until step 5 you can go back with these copies:
+
+   ```
+   cp --recursive --verbose ${board} ${board}.before-move
+   cp --recursive --verbose ~/freechan-admin/programs ~/freechan-admin/programs.before-move
+   ```
+
+3. Build the new contracts and commit them, and build the programs from the same source:
+
+   ```
+   tools/build.sh contracts contracts/built
+   git status --short
+   tools/build.sh tools ~/freechan-admin/programs
+   ```
+
+   If the new contracts were committed already, `git status` must print nothing. If it names a contract, this computer builds
+   another file than the one that was tested. Stop and find out why.
+4. Take the contracts for the board. This changes only `${board}`:
+
+   ```
+   freechan-admin move ${board} contracts/built
+   ```
+
+5. Build the webUI and send it. The first command needs `wasm-bindgen`, as in "Starting a board". Until you say yes to the second one, nobody
+   notices anything:
+
+   ```
+   tools/build.sh page ${board}
+   freechan-admin page ${board}
+   ```
+
+   The address that it prints at the end must be the one from step 1.
+6. Open the front page and a few threads, and leave the tab open for two minutes. That carries them. Freenet
    needs a minute to be sure that a new box is not there yet.
 
-The contract of the webUI itself never changes, or everyone would need a new address.
+A page that is open loads the new webUI by itself, after a countdown. One where a member is logged in only says that there is a new
+version, until they click "Reload". Text that they have not sent is lost then.
+
+The webUI stays at its address because its own box keeps its rules, `${board}/contracts/page.wasm`. `move` never
+replaces that file. The one in `contracts/built` is only for new boards.
 
 ## When the issuer key is stolen
 
