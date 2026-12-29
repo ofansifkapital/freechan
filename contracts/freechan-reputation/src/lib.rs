@@ -53,7 +53,7 @@ impl Contents for ReputationState {
         self.moderation.add_ballots(&mut self.ballots, new.ballots);
     }
 
-    fn settle(&mut self, _: &Self::Settings) {
+    fn settle(&mut self) {
         self.moderation.settle_ballots(&mut self.ballots);
     }
 }

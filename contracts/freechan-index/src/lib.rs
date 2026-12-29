@@ -83,7 +83,7 @@ impl Contents for IndexState {
         replace(&mut self.tags, new.tags, |t| t.timestamp);
     }
 
-    fn settle(&mut self, _: &IndexParams) {
+    fn settle(&mut self) {
         let known = &self.moderation;
         self.notes.retain(|id, _| !known.is_hidden(id));
         let first = |(id, n): (&Id, &Note)| n.is_op().then_some(*id);

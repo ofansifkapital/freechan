@@ -178,7 +178,7 @@ pub(crate) async fn read_whole<P: Place + Copy>(
 }
 
 /// Those of the front page, which must go along with whatever is carried.
-pub async fn bans(node: &mut Node, board: &Board) -> Result<Moderation, String> {
+async fn bans(node: &mut Node, board: &Board) -> Result<Moderation, String> {
     let (new, old) = newest(node, board, &List::Front).await?;
     let mut bans = Moderation::default();
     for front in new.into_iter().chain(old) {
@@ -218,7 +218,7 @@ pub fn carry<'a, C: Contents + 'a>(
     loop {
         let mut all = new.clone();
         all.add(old.clone());
-        all.settle(settings);
+        all.settle();
         let more = without(all, new);
         // The new rules may refuse what the older ones took. That must not keep the rest out, nor
         // take its place.
@@ -231,7 +231,7 @@ pub fn carry<'a, C: Contents + 'a>(
         }
         let mut whole = new.clone();
         whole.add(good);
-        whole.settle(settings);
+        whole.settle();
         let missing = without(whole.clone(), new);
         let missing = (missing != C::default()).then_some(missing);
         return (whole, missing);

@@ -457,14 +457,14 @@ impl Folder {
         let out = Moderation::from_ban(record.clone());
         let ban = DeltaPayload::Ban(record.clone());
         let mut gone: BTreeMap<Id, Note> = BTreeMap::new();
-        for (list, held) in &all.lists {
-            let after = settled(held, &ban, &self.board.index_params(list.page()));
+        for (_, held) in &all.lists {
+            let after = settled(held, &ban);
             let left = held.notes.iter();
             let left = left.filter(|(id, _)| !after.notes.contains_key(*id));
             gone.extend(left.map(|(id, note)| (*id, note.clone())));
         }
-        for (id, held) in &all.threads {
-            let after = settled(held, &ban, &self.board.thread_params(*id));
+        for (_, held) in &all.threads {
+            let after = settled(held, &ban);
             let left = held.replies.iter();
             let left = left.filter(|(id, _)| !after.replies.contains_key(*id));
             gone.extend(left.map(|(id, post)| (*id, post.note())));
@@ -687,10 +687,10 @@ fn link(list: &List) -> Route {
 }
 
 /// The contents of a box after a change.
-fn settled<C: Contents>(held: &C, change: &DeltaPayload, settings: &C::Settings) -> C {
+fn settled<C: Contents>(held: &C, change: &DeltaPayload) -> C {
     let mut after = held.clone();
     after.add(C::from_change(change.clone()).expect("this box takes such a change"));
-    after.settle(settings);
+    after.settle();
     after
 }
 
