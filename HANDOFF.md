@@ -1,6 +1,6 @@
 # Handoff
 
-Written on commit: 5e9c3da4e6f375c202e853106115c97863640fdf
+Written on commit: 4ae308a6ceca5eb8c303ce6c636e8cc2876c5e31
 Date: 29 December 2026
 Branch: claude/freechan-delegate
 
@@ -22,7 +22,8 @@ The order from here:
 5. testchan's first real move, to the contracts with voting: `docs/launch.md`, "Moving to new contracts", but without its step about
    `freechan-annals`. Only then is `contracts/built/` replaced, with `tools/build.sh contracts contracts/built`. The programs must be built again
    too. Both delegates arrive with the same webUI. Until this move, testchan's webUI can only be built from `257b64c`, because the new one needs a
-   contract that testchan does not have.
+   contract that testchan does not have. **Copy its `board.json` first, and use no new `freechan-admin` on it before the move:** once `approve` or
+   `move` has saved that file, the old programs cannot read it any more (tested).
 6. Then members get the address. Nobody has it yet.
 7. Remove `freechan-annals`, its service file and what the documents say about it.
 
@@ -135,7 +136,11 @@ Tested, on private networks with Freenet 1.0.0 only: 183 Rust tests and all 67 b
 327 sets of copies; a board made with exactly `contracts/built` moved to the contracts with voting, and its threads, votes and bans
 came along. Not tested: posting on the real network, a Raspberry Pi and Safari.
 After the archive and the profiles were removed: 169 Rust tests, all 66 browser tests, and `fdev verify-merge` on 70 sets of front and tag pages.
-**No fresh agent has reviewed these two changes yet.**
+
+A fresh agent reviewed these two removals. It found that a ban could miss a thread for good, and that the webUI then showed the replies of
+the banned member, on a board that never moved. Repaired, with a test in Rust and one in the browser that fail without the repair. It also
+found promises about `freechan-annals` in the documents that were no longer true. After the repairs: 170 Rust tests, all 67 browser tests, and
+`fdev verify-merge` on 239 sets of copies of all three boxes. **The repair itself was not reviewed.**
 
 Left alone:
 
@@ -178,7 +183,7 @@ A stress test of the real network gets a board of its own, `stresschan`.
 - `~/freechan-webui-work`: tools for tests. `. env.sh` sets the paths, `bin1` has Freenet 1.0.0 and `fdev`, `par.sh <packages>` runs
   Rust tests side by side, and `commit.sh` commits what is staged in the way that `AGENTS.md` wants.
 - `~/freechan-voting`: the tests of voting and of the delegate. The private test board that runs since 29 December, on ports 7571 and 7572, is
-  in `~/freechan-no-profiles/net`: stop it with `tools/test-board.sh stop ~/freechan-no-profiles/net` before starting another. Start the scripts with `sh`. The voting tests need a fresh board, or old votes make them fail. `ff.py` tries the login in a real Firefox. `all.sh` runs every browser test on a fresh board (about 5 minutes; only once at a time),
+  in `~/freechan-ban/net`: stop it with `tools/test-board.sh stop ~/freechan-ban/net` before starting another. Start the scripts with `sh`. The voting tests need a fresh board, or old votes make them fail. `ff.py` tries the login in a real Firefox. `all.sh` runs every browser test on a fresh board (about 5 minutes; only once at a time),
   `moves.sh` only the moves, and `break.py` takes checks out of the voting code to see whether tests notice.
 - `~/freechan-keep`: the trial delegate, the program that tested it (`driver`, networks 1 to 4) and its `results`.
 - `~/freechan-rehearsal`: the rehearsal. `net.sh` starts three private nodes, `use.cjs` plays the members. Can go after the trial.
