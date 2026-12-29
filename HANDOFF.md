@@ -70,13 +70,17 @@ Agreed: it needs no SkeletonKey. The front page (with the tags and the bans), th
 themselves. The button says that other nodes may see which threads somebody keeps, which can weaken a mask. Whoever needs more runs Freenet on a rented
 server. A thread that nobody has any more needs a clear message, because Freenet searches for about a minute.
 
-Open, to settle with the user:
+Settled with the user, one question at a time, on 29 December:
 
-- Does keeping a thread include its files? One with 500 pictures and their previews has 1,001 boxes, more than one delegate can hold.
-- Who adds the files of new replies while no page is open? The delegate gets each change of the thread, but would then have to read it.
-- Are threads kept by themselves for whoever starts them or replies? And the tag pages?
-- What happens to kept threads after a move, and when the built file of `freechan-delegate` changes? The old delegates stay in the node.
-- Who reports full threads now, so that the admin closes them?
+- Keeping a thread keeps everything: text, pictures, videos and previews. There is no setting for it.
+- The page does the work, and the delegate stays tiny, because it must never change after its release. Each box has a delegate of its own,
+  which subscribes to it and holds a short note for the page. It answers only whoever set it up.
+- Opening a kept thread brings its keeping up to date: new pictures, those of hidden posts and banned members, and a move.
+- Only the button keeps a thread, also one that the member starts. Everyone keeps the front page, all tag pages, the reputation box and the
+  webUI by themselves.
+- The page keeps a file only if its box belongs to our file contract and is no larger than our largest file needs, and if the webUI
+  would show it. No contract can check this: a post can name the address of any box.
+- Nobody reports full threads. The admin sees them in the webUI, and closes them.
 
 ## Questions for the user
 
