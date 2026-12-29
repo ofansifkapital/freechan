@@ -17,8 +17,7 @@ serde.workspace = true
 serde_bytes.workspace = true
 serde_json = "1"
 ed25519-dalek.workspace = true
-# Only for its features: without them, building for another computer needs a C compiler.
-blake3 = { workspace = true, features = ["pure", "no_neon"] }
+# "pure", or building it for any Linux needs a C compiler of its own.
+blake3 = { workspace = true, features = ["pure"] }
 base64 = "0.22"
-futures = { version = "0.3", default-features = false, features = ["std"] }
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

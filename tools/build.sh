@@ -5,7 +5,7 @@
 #   build.sh contracts <folder>    the contracts: index, thread, reputation and page, as .wasm
 #   build.sh page <board>          the webUI of the board in this folder, as page.tar.xz there
 #   build.sh delegates <folder>    the delegates, as .wasm
-#   build.sh tools <folder>        freechan-annals (also for a Raspberry Pi) and freechan-admin
+#   build.sh tools <folder>        freechan-admin
 #
 # contracts/built holds the contracts that boards use. Another file there gives every box a new
 # address, and another delegates/built/skeletonkey-delegate.wasm logs everyone out. CARGO_TARGET_DIR works as usual. "page" needs wasm-bindgen.
@@ -15,7 +15,7 @@ command="${1:-}"; [ ${#} = 2 ] || { sed -n 's/^#   //p' "${0}"; exit 1; }
 mkdir -p "${2}"; folder="$(cd "${2}" && pwd)"
 cd "$(dirname "${0}")/.."
 built="${CARGO_TARGET_DIR:-target}"
-wasm=wasm32-unknown-unknown; pi=aarch64-unknown-linux-musl; server=x86_64-unknown-linux-musl
+wasm=wasm32-unknown-unknown; linux=x86_64-unknown-linux-musl
 # A program holds the names of its source files, to say where it failed.
 export RUSTFLAGS="--remap-path-prefix=${CARGO_HOME:-${HOME}/.cargo}=/cargo --remap-path-prefix=${PWD}=/freechan"
 
@@ -58,11 +58,8 @@ page)
         --mode=u=rwX,go=rX -C "${page}" -cf "${folder}/page.tar" .
     xz -9 --force "${folder}/page.tar" ;;
 tools)
-    export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
     export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
-    cargo build -q --release -p freechan-tools --bin freechan-annals --target ${pi} --target ${server}
-    cargo build -q --release -p freechan-tools --bin freechan-admin --target ${server}
-    cp "${built}/${pi}/release/freechan-annals" "${folder}/freechan-annals-pi"
-    for name in annals admin; do cp "${built}/${server}/release/freechan-${name}" "${folder}/"; done ;;
+    cargo build -q --release -p freechan-tools --bin freechan-admin --target ${linux}
+    cp "${built}/${linux}/release/freechan-admin" "${folder}/" ;;
 *) sed -n 's/^#   //p' "${0}"; exit 1 ;;
 esac

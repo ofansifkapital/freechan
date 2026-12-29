@@ -976,9 +976,8 @@ async fn run() -> Result<(), String> {
             copy_contracts(from, &folder.path)?;
             folder.save()?;
             println!("done, and nothing is on Freenet yet. Next:");
-            println!("  1. give the new freechan-annals and {path}/board.json to every computer that runs it");
-            println!("  2. tools/build.sh page {path}");
-            println!("  3. freechan-admin page {path}");
+            println!("  1. tools/build.sh page {path}");
+            println!("  2. freechan-admin page {path}");
             Ok(())
         }
         ["send", folder, ref files @ ..] if !files.is_empty() => {

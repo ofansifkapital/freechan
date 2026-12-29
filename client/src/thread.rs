@@ -70,7 +70,7 @@ pub enum Body {
 }
 
 /// Only a closed thread is safe from replies with false old dates.
-pub fn is_full(thread: &ThreadShardState) -> bool {
+fn is_full(thread: &ThreadShardState) -> bool {
     thread.replies.len() >= MAX_POSTS - 1
 }
 
