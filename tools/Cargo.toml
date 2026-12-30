@@ -17,7 +17,7 @@ serde.workspace = true
 serde_bytes.workspace = true
 serde_json = "1"
 ed25519-dalek.workspace = true
-# "pure", or building it for any Linux needs a C compiler of its own.
+# "pure", or the built program depends on whether this computer has a C compiler for musl.
 blake3 = { workspace = true, features = ["pure"] }
 base64 = "0.22"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

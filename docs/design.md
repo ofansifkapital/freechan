@@ -262,11 +262,11 @@ seemed sensible and nobody has tested another.
 
 ## Keeping the board
 
-**A thread lives as long as somebody keeps it.** A node that is merely switched on does not help: of 14 nodes on a private network
-with few connections, seven had none of ten new threads (tested). No server has to keep one: the button "Keep" in a thread makes the reader's
-own node keep it, with its pictures, videos and previews, also when the browser is closed. It needs no
-SkeletonKey. Nobody keeps a thread without a click, not even one that they started. Everyone keeps the front page, the tag
-pages, the reputation box and the webUI by themselves.
+**A thread lives as long as somebody keeps it.** A node that is merely switched on does not help, because it holds what nobody subscribes to
+only while it has room: of 14 nodes on a private network with few connections, seven had none of ten new threads (tested). No server has to
+keep one: the button "Keep" in a thread makes the reader's own node keep it, with its pictures, videos and previews, also when the browser
+is closed. It needs no SkeletonKey. Nobody keeps a thread without a click, not even one that they started. Everyone keeps the front page,
+the tag pages, the reputation box and the webUI by themselves.
 
 - **`freechan-delegate` does one thing.** It subscribes to the box in its settings, and holds a note for the page that
   set it up. No other page can read or change that. A note is replaced only by whoever knows the one that is there, so
@@ -294,7 +294,10 @@ pages, the reputation box and the webUI by themselves.
   with a picture in each post. More than that work too, but only until the node restarts, and then the next visit to the thread
   repairs it. At the limit, a new one takes the place of one of the delegate that has the most, which can belong to another app, or is
   not remembered if none has more than one.
-- The user can give Freenet more room than 5 GB: `max-hosting-disk` in its `config.toml`, in bytes.
+- **A node renews only about 2,000 subscriptions in time** (read in the source of Freenet 1.0.0). With more, news may come late. That this
+  also counts for those of delegates is assumed.
+- The user can give Freenet more room than 5 GB: `max-hosting-disk` in its `config.toml`, in bytes. It still takes at most half of the disk space
+  that is free or already its own, unless `hosting-disk-pct = 0.5` is raised too (read in the source).
 
 Measured on a private network with Freenet 1.0.0, by a program outside the browser: a thread with 500 pictures of 100 KB and
 their previews, in 1,001 boxes, was kept in 67 s. A second visit, which checks them all, took 1.8 s. After a restart the node had all boxes, and
