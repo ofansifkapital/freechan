@@ -304,7 +304,7 @@ fn Text(
             // Freenet's page wrapper blocks the newer way.
             let document = document.unchecked_ref::<web_sys::HtmlDocument>();
             let done = document.exec_command("copy").unwrap_or(false);
-            copied.set(if done { "Copied" } else { "Press Ctrl+C" });
+            copied.set(if done { "Copied" } else { "Copy it by hand" });
         }
     };
     // Part of a key is no copy of it.
