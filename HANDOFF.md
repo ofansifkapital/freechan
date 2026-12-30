@@ -14,7 +14,8 @@ The order from here, agreed with the user on 30 December:
 2. **Next session: the webUI's contract accepts a free number beside its key** (21). By 3 January. The real board cannot start without it, and it is the only change that cannot
    come after the launch: this contract is the one whose address people know, and no move can carry that along.
 3. **Then: make new threads faster** (16), by 3 January. The same new webUI brings **the buttons at the top in lowercase**, see "Decided, and not built yet".
-4. The question below.
+4. **testchan gets the new contract for its webUI too**, and so a new address. The user agreed on 30 December. It is the rehearsal on the real network of the one contract that can never
+   change. Publish it once, with the webUI of 3, before the friends start. See 21. Then the question below.
 5. Until 10 January, testing with friends on testchan. Not tried yet on the real network: a reply, a vote, a ban, a key that was made there and certified, and a move of a board that has posts. Also not
    tried: a phone, Safari, and the user's Raspberry Pi, which is a 4.
 6. Go through the small faults under "Left alone" and "Known and left alone" with the user. They are acceptable for the trial, but not for the launch.
@@ -336,9 +337,12 @@ The numbers are those of 25 December. Older notes may use others.
     **To do here, before the launch:**
     - `freechan-page` accepts the 32 bytes of the key, and after them 8 more. It checks the signature with the key as today, and ignores the number. It can never change after the
       launch, so test it well and let a fresh agent review it. Settle with the user whether it also accepts the key alone.
-    - `freechan-admin` reads the number from the board's folder. Without one it does what it does today, because testchan has none.
-    - Tests: testchan's address stays the same, and its present `page.wasm` accepts a webUI packed by the new `freechan-admin`. **testchan keeps its own file. Never copy the new
-      one into its folder.** What is signed and how it is packed must not change, or testchan gets no new webUI.
+    - `freechan-admin` reads the number from the board's folder.
+    - **testchan moves to the new contract**, in a copy of its folder, so that the old one stays as it is. The admin key and `board.json` stay, and the boxes of the threads do not depend on the
+      webUI's address (read), so the same threads show up there. Logins and kept threads belong to the address (read): members use "Import ID" and "Keep" once more. The old address goes
+      on showing the same board, with the old webUI. Any number will do for testchan, or one for a short word if `freevain` finds it in time. Rehearse it on a private network first.
+    - Settle with the user: with testchan moved, `freechan-admin` may need only the way with a number, which is less code. Until the move is done, never copy the new `page.wasm` into
+      testchan's present folder.
     - Explain to the user at the start why the contracts insist on 32 bytes. They asked for it. Those of Freenet itself, River, Mail and Raven do too (read).
     - `docs/launch.md`: the order is the final `page.wasm`, then the page key, then the search, and then `freechan-admin` works the address out again from the `page.pub` that the user made. If
       the file or the key changes after the search, the number is worthless.
