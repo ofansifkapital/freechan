@@ -1,25 +1,21 @@
 # Handoff
 
-Written on commit: c648b0e
+Written on commit: 8ac3bc2
 Date: 30 December 2026
-Branch: claude/plan-until-launch
+Branch: claude/page-number
 
-Done: sessions 1 to 12, new posts by themselves (14), staying logged in (15), keeping threads, testchan's move, and "New ID" on testchan.
-**testchan, the trial board, is on the real Freenet**, with the contracts of `0a8a369` and the webUI of `11a29d8`. Its address has been given out. New members can make their
-own key there.
+Done: sessions 1 to 12, new posts by themselves (14), staying logged in (15), keeping threads, "New ID" on testchan, and **the number beside the key of the webUI** (21).
+**testchan, the trial board, is on the real Freenet, since 30 December at a new address**, with the new contract for its webUI. Its other contracts and its webUI are the same as
+before. The old address shows the same board. The user has not told their friends the new address yet, as far as we know.
 
 The order from here, agreed with the user on 30 December:
 
-1. The user merges this branch, which has only this file.
-2. **Next session: the webUI's contract accepts a free number beside its key** (21). By 3 January. The real board cannot start without it, and it is the only change that cannot
-   come after the launch: this contract is the one whose address people know, and no move can carry that along.
-3. **Then: make new threads faster** (16), by 3 January. The same new webUI brings **the buttons at the top in lowercase**, see "Decided, and not built yet".
-4. **testchan gets the new contract for its webUI too**, and so a new address. The user agreed on 30 December. It is the rehearsal on the real network of the one contract that can never
-   change. Publish it once, with the webUI of 3, before the friends start. See 21. Then the question below.
-5. Until 10 January, testing with friends on testchan. Not tried yet on the real network: a reply, a vote, a ban, a key that was made there and certified, and a move of a board that has posts. Also not
-   tried: a phone, Safari, and the user's Raspberry Pi, which is a 4.
-6. Go through the small faults under "Left alone" and "Known and left alone" with the user. They are acceptable for the trial, but not for the launch.
-7. **The launch** (18). Before it, `freevain` must work, because its search needs the final `page.wasm` and the real page key.
+1. **Next session: make new threads faster** (16), by 3 January. The same new webUI brings **the buttons at the top in lowercase**, see "Decided, and not built yet". The user
+   looked for these buttons on testchan today, so do not forget them. Publishing keeps the address, so nobody has to log in again. Then the question below.
+2. Until 10 January, testing with friends on testchan. Not tried yet on the real network: a reply, a vote, a ban, a key that was made there and certified, and a move of a board that has posts to
+   new contracts. Also not tried: a phone, Safari, and the user's Raspberry Pi, which is a 4.
+3. Go through the small faults under "Left alone" and "Known and left alone" with the user. They are acceptable for the trial, but not for the launch.
+4. **The launch** (18). Before it, `freevain` must work. What its search needs is final now: `contracts/built/page.wasm`. The real page key comes from the user.
 
 Help against floods (17) comes before the launch if there is time, or after it. After the launch: 13, 19, 20, and the line "Send this line to the person who invited you." becomes a
 link to our lobby on River.
@@ -39,11 +35,14 @@ live:on  export-id  log-out         a member is logged in
 - The buttons inside the windows stay as they are, such as "Take this name" and "I have saved it": they are answers in plain language.
 - Not asked: whether the headings of these windows, such as "New ID", change too.
 
-**From now on neither delegate may change**: members have both since testchan's move. Another `skeletonkey-delegate` logs everyone out, and another `freechan-delegate` forgets which threads
+**From now on `contracts/built/page.wasm` must not change either**: the search for the real address uses this file (sha256 `807a8d55...`). Any change to `contracts/freechan-page` or to what it
+uses in `common/`, also an update of a package or of the compiler, can give another file. Then the address and a number that was found are worth nothing.
+
+**Neither delegate may change**: members have both since testchan's move. Another `skeletonkey-delegate` logs everyone out, and another `freechan-delegate` forgets which threads
 people keep.
 
-**How the user wants to work**, said on 29 December when a session went too fast: say what a step does, then wait for their yes, also when the step
-stays on this computer. Show the full command. After a detour, say again where we are.
+**How the user wants to work**, said on 29 December when a session went too fast, and again on 30 December: say what a step does, then wait for their yes, also when the step stays on this computer. Show the full command. After a detour, say again where we are, and what comes next. What worked: one
+step, one command, the reason for it, and a check that they can see, in short messages. What did not: long reports, sizes in bytes, and work of an hour that they only saw as a result.
 
 **A goal of the whole work, set by the user on 29 December: they want to be able to run their board on their own, with skill.** So let them do the steps of an
 admin themselves, one at a time, and give them a check that they can see with their own eyes. Explain with a thing that one
@@ -103,8 +102,16 @@ logged in, so their pages would hardly ever do it. Now a new version could wait 
 
 ## What the last sessions did
 
-**The security of a vanity address** (30 December). A talk, and nothing was built. The result is in 21. Tested on the way: a key made by the code of "New ID" logs in to an
-OpenSSH server, also as a whole SkeletonKey with a certificate below it, and another key does not.
+**The number beside the key** (30 December, `claude/page-number`). `docs/launch.md`, "Starting a board", "What members compare" and "Another address for the webUI". Decided by the user:
+the contract takes only a key together with a number, the number is in the text file `page.number`, and `freechan-admin` knows only this form.
+
+Tested: 198 Rust tests, and all 72 browser tests with Freenet 1.0.2, on a private network. There a board also moved from testchan's old contract and program to a new address: the same threads at both,
+replies travel both ways, and a login belongs to one address. A clean build gives the same four contract files, and `index`, `thread` and `reputation` are those from before.
+A fresh agent read and tried the contract, and found nothing to change in it. It found three mistakes in the documents and in `freechan-admin`, which are repaired (`8ac3bc2`). Nobody else has read that repair.
+Left alone: a webUI that is signed for one number is valid at every number of the same key. Harmless, says the review, but each board needs a page key of its own.
+
+**Then the user moved testchan themselves**, one command at a time, with the number 0, and saw the thread and the tags at the new address. They do not want a word in testchan's address. Not checked: the new address
+through their other node, and "Import ID" and "Keep" there.
 
 **"New ID" on testchan** (30 December). The user typed every command: a copy of the board's folder, `tools/build.sh page`, and `freechan-admin page`. The contracts, both delegates and
 `board.json` in the new webUI are the same files as before, and the address stayed. The user's own node gives out exactly the file that was built. Their other node showed the new webUI too. There the user
@@ -213,20 +220,23 @@ Left alone:
 `PATH=~/freechan-webui-work/tools/bin:${PATH} tools/build.sh page ${board}`
 
 1. Done on 27 December. Each signature opens a connection of its own, so Qubes asks each time: `members 10` asks ten times.
-2. Done on 28 December. The board is testchan, its short name `trial`, its folder `~/freechan-admin/freechan_test`. Friends make their own keys, so
+2. Done on 28 December. The board is testchan, its short name `trial`, its folder `~/freechan-admin/testchan`. Friends make their own keys, so
    SkeletonKeys are only for those who cannot.
-3. Done on 29 December, with the move on the same evening. The address is in the file `address` in that folder.
+3. Done on 29 December, with the move on the same evening, and a new address on 30 December. The address is in the file `address` in that folder.
 4. The rest is in "The order from here". The comparison of the VPS with the Raspberry Pi is dropped.
 
 A stress test of the real network gets a board of its own, `stresschan`.
 
 ## On this computer, outside the repository
 
+**Our folders fill the home directory**, about 100 GB. We tidy up with the user after this file is written, so a folder that is named here and is gone was deleted on purpose.
+Make no new ones there that stay after a session.
+
 - `~/freechan-private-notes.md`: what must not be public, with the state of our VPS and of the user's Raspberry Pi. Never copy it here.
-- `~/freechan-admin`: `programs`, built on 29 December from `0a8a369`, and `freechan_test`, the folder of testchan. The two copies that end in `.before-move` can go when the user agrees, and so
-  can `freechan_test.before-new-id`, which has the webUI from before "New ID". **`freechan_test` is the only record of
-  what was signed and which webUI was the last**, so the user should keep a copy. It has the public halves of three throwaway keys. The secret halves are in the user's vault. The forwarders of these keys were started by hand, so they
-  are gone after a restart: put them into `rc.local` then.
+- `~/freechan-admin`: `testchan`, the folder of the board, and `programs`, whose `freechan-admin` was built on 30 December from `8ac3bc2`. **`testchan` is the only record of what was signed and which webUI was
+  the last**, so the user should keep a copy. `freechan_test` is the folder of the old address, and only `programs.before-number` can publish there. Never admit or ban from that folder.
+  `freechan_test.before-move`, `freechan_test.before-new-id` and `programs.before-move` can go when the user agrees. The secret keys are in the user's vault. The forwarders of these keys were
+  started by hand, so they are gone after a restart: put them into `rc.local` then.
 - `~/freechan-webui-work`: tools for tests. `. env.sh` sets the paths, `bin1` has Freenet 1.0.0 and `fdev`, `par.sh <packages>` runs
   Rust tests side by side, and `commit.sh` commits what is staged in the way that `AGENTS.md` wants.
 - `~/freechan-voting`: the tests of voting and of staying logged in. `env.sh` sets the paths. Start the scripts with `sh`. The voting tests need a fresh
@@ -329,31 +339,11 @@ The numbers are those of 25 December. Older notes may use others.
 17. **The admin's help against floods.** `freechan-admin` should find posts with dates in the future, to ban their members, and send the
     notes that were pushed out to the front page again. No new limits for members without asking.
 21. **A vanity address for the webUI.** The address of the real board shall start with a word that the user chose, in any mix of capitals. Ask them for it, and never write it
-    here or in `freevain`.
-
-    **Decided on 30 December: a free number beside the key.** The page key is made once, with `ssh-keygen`, and the search only counts up a public number of 8 bytes. So no search program ever
-    handles a secret key, and a faulty one gives a wrong address, which everyone can see, but never a weak key. The other way, a new page key for each try, is dropped.
-
-    **To do here, before the launch:**
-    - `freechan-page` accepts the 32 bytes of the key, and after them 8 more. It checks the signature with the key as today, and ignores the number. It can never change after the
-      launch, so test it well and let a fresh agent review it. Settle with the user whether it also accepts the key alone.
-    - `freechan-admin` reads the number from the board's folder.
-    - **testchan moves to the new contract**, in a copy of its folder, so that the old one stays as it is. The admin key and `board.json` stay, and the boxes of the threads do not depend on the
-      webUI's address (read), so the same threads show up there. Logins and kept threads belong to the address (read): members use "Import ID" and "Keep" once more. The old address goes
-      on showing the same board, with the old webUI. Any number will do for testchan, or one for a short word if `freevain` finds it in time. Rehearse it on a private network first.
-    - Settle with the user: with testchan moved, `freechan-admin` may need only the way with a number, which is less code. Until the move is done, never copy the new `page.wasm` into
-      testchan's present folder.
-    - Explain to the user at the start why the contracts insist on 32 bytes. They asked for it. Those of Freenet itself, River, Mail and Raven do too (read).
-    - `docs/launch.md`: the order is the final `page.wasm`, then the page key, then the search, and then `freechan-admin` works the address out again from the `page.pub` that the user made. If
-      the file or the key changes after the search, the number is worthless.
-    - `docs/launch.md` also tells members what to compare before they paste a SkeletonKey: **the word and the five characters after it**. The word alone proves nothing. Anybody with
-      such a card finds another address with it in about 20 minutes. With five more characters, 1,000 cards need about 800 years (calculated, at a guessed 1 billion tries a second for each). And a
-      page that suddenly asks for "Import ID" is suspicious, because the node remembers the login.
-
-    **The search has a project of its own**, `freevain`, in `~/.local/gits/freevain`. Its `HANDOFF.md` says what to do there. It is public, so it does not mention this board. It is a fork of
-    `freenet-keygen-cuda`, which searches on an NVIDIA card but makes a new key for each try. `freenet-vanity-id` uses a free number as we do, but only on the processor and for one exact spelling. The user's
-    card works on this computer (tested by the user). If that way fails, our own simple search needs about 9 hours on 8 processors for the user's word (calculated from a measured speed).
-18. **Launch.** Final build, real keys, publish. This is a new board with new addresses, and trial posts do not come along.
+    here or in `freevain`. **The part in freechan is done**, see above. What is left is the search: `freevain`, in `~/.local/gits/freevain`, whose `HANDOFF.md` says what to do there. It is public, so it does
+    not mention this board. It searches on the user's NVIDIA card, and only counts up a public number of 8 bytes, so it never handles a secret key. A test in `contracts/freechan-page/tests/page.rs` has the
+    same three addresses as its handoff, so both count in the same way. If it fails, our own simple search needs about 9 hours on 8 processors for the user's word (calculated from a measured speed).
+    Members compare the word, with its capitals, and the five characters after it: about 790 years for 1,000 cards at a guessed billion tries a second each (calculated).
+18. **Launch.** Final build, real keys, the search for the number, publish. This is a new board with new addresses, and trial posts do not come along.
 
 After the launch:
 
