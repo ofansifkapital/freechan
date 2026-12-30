@@ -11,7 +11,7 @@ before. The old address shows the same board. The user has not told their friend
 The order from here, agreed with the user on 30 December:
 
 1. **Next session: make new threads faster** (16), by 3 January. The same new webUI brings **the buttons at the top in lowercase**, see "Decided, and not built yet". The user
-   looked for these buttons on testchan today, so do not forget them. Publishing keeps the address, so nobody has to log in again. Then the question below.
+   looked for these buttons on testchan today, so do not forget them. Publishing keeps the address, so nobody has to log in again.
 2. Until 10 January, testing with friends on testchan. Not tried yet on the real network: a reply, a vote, a ban, a key that was made there and certified, and a move of a board that has posts to
    new contracts. Also not tried: a phone, Safari, and the user's Raspberry Pi, which is a 4.
 3. Go through the small faults under "Left alone" and "Known and left alone" with the user. They are acceptable for the trial, but not for the launch.
@@ -30,10 +30,11 @@ live:on  export-id  log-out         a member is logged in
 ```
 
 - There is no space in `live:on` and `live:off`. This replaces the older decision that "Live: on" stays.
-- Sentences that name a button follow, such as `Then click "Import ID"`, or people look for a button that does not exist. So do `docs/launch.md`, `docs/keys.md` and
-  `docs/design.md`, and the browser tests.
-- The buttons inside the windows stay as they are, such as "Take this name" and "I have saved it": they are answers in plain language.
-- Not asked: whether the headings of these windows, such as "New ID", change too.
+- **Only these buttons change.** The headings of the windows, all sentences and the documents still say "New ID" and "Import ID", decided on 30 December. So does the question of `skeletonkey-delegate`, which cannot change.
+- The buttons inside the windows stay as they are, such as "Take this name" and "I have saved it".
+
+**A page may load a new version by itself, also for a member who is logged in**, decided on 30 December. It waits only while something could be lost: unsent text or a picked file, a post, a vote or a click on "Keep"
+on its way, or an open window. Pages that are open when this webUI is published still have the old rule, so their members click "Reload" once more.
 
 **From now on `contracts/built/page.wasm` must not change either**: the search for the real address uses this file (sha256 `807a8d55...`). Any change to `contracts/freechan-page` or to what it
 uses in `common/`, also an update of a package or of the compiler, can give another file. Then the address and a number that was found are worth nothing.
@@ -94,11 +95,6 @@ program outside the browser: a full thread with 1,001 boxes, a restart of the no
 One agent reviewed it twice, and found faults in the delegate and around it. All that could lose or bring back a kept thread is repaired. **Then a fresh agent read
 the delegate, tried it on a real node, and found it fit to be released as it is.** It found more in the code around it, and that is repaired too, with
 tests that failed before, except for a click that could get lost (only read). Nobody else has read these last repairs. They do not touch the delegate.
-
-## A question for the user
-
-**May a page load a new version by itself for a member who is logged in?** Until now the answer was never. But members now stay
-logged in, so their pages would hardly ever do it. Now a new version could wait only while something is being written.
 
 ## What the last sessions did
 
@@ -330,10 +326,12 @@ The numbers are those of 25 December. Older notes may use others.
 
     **Decided on 30 December: make the box of a new thread at once.** Making one that exists merges the two, so this is safe. Saves 3 to 4 s on each new thread, and changes no contract.
 
-    Also proposed. Ask the user at the start of that session, because they have not heard of these yet:
-    - `freechan-admin tags` makes the page of each new tag. Saves the first member under a tag 4 to 7 s for each.
-    - Send the picture and its preview at the same time. Saves about 1 s.
-    - Show the member's own post at once, show the progress of an upload, and retry when a node is busy.
+    Decided on 30 December, one question at a time:
+    - Yes: the picture and its preview go out at the same time. The file still goes before the post, so that nobody finds a post without its video.
+    - Yes: "Sending the file ..." and then "Sending the post ...". Freenet gives one answer when it is done, so there is no percentage.
+    - No: `freechan-admin tags` does not make the pages of new tags. The admin can start the first thread under each.
+    - No: the member's own post is not shown before Freenet has it.
+    - No: nothing is sent again by itself when a node is busy. "Try again" does it, and the logs of the user's node from 27 to 30 December show no post, vote or file that was refused for this.
 17. **The admin's help against floods.** `freechan-admin` should find posts with dates in the future, to ban their members, and send the
     notes that were pushed out to the front page again. No new limits for members without asking.
 21. **A vanity address for the webUI.** The address of the real board shall start with a word that the user chose, in any mix of capitals. Ask them for it, and never write it
@@ -375,7 +373,6 @@ What the documents do not say already.
 - Rely on tools that others maintain, and use few of them. Our own way only where nothing exists.
 - Moving a board works as in River.
 - For a program that gets a box and its changes from a node, say "subscribe", as Freenet does, not "follow". Older texts and the code still say "follow".
-- A page may load a new version by itself, but never for a member who is logged in.
 - The look: as close to sofiechan as we can. What differs: our logo, tags written as `/ general / craft /`, "12 posts" with the first
   post counted, a list of all tags below the threads, a slightly darker grey, and no sign for "connected". The buttons to vote are
   disabled on one's own posts.
