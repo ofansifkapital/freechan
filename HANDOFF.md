@@ -1,21 +1,28 @@
 # Handoff
 
-Written on commit: d3a651f
+Written on commit: c648b0e
 Date: 30 December 2026
-Branch: claude/vanity-decided
+Branch: claude/plan-until-launch
 
 Done: sessions 1 to 12, new posts by themselves (14), staying logged in (15), keeping threads, testchan's move, and "New ID" on testchan.
 **testchan, the trial board, is on the real Freenet**, with the contracts of `0a8a369` and the webUI of `11a29d8`. Its address has been given out. New members can make their
 own key there.
 
-The order from here:
+The order from here, agreed with the user on 30 December:
 
 1. The user merges this branch, which has only this file.
-2. **Next session: make new threads faster** (16). The user said yes on 30 December, in a session of its own.
-3. **By 3 January: the webUI's contract accepts a free number beside its key** (21). A session of its own. Decided on 30 December. The real board cannot start without it.
-4. The questions below, one at a time.
-5. **With the next webUI that we publish: the buttons at the top in lowercase.** See "Decided, and not built yet".
-6. Later, the line "Send this line to the person who invited you." becomes a link to our lobby on River.
+2. **Next session: the webUI's contract accepts a free number beside its key** (21). By 3 January. The real board cannot start without it, and it is the only change that cannot
+   come after the launch: this contract is the one whose address people know, and no move can carry that along.
+3. **Then: make new threads faster** (16), by 3 January. The same new webUI brings **the buttons at the top in lowercase**, see "Decided, and not built yet".
+4. **testchan gets the new contract for its webUI too**, and so a new address. The user agreed on 30 December. It is the rehearsal on the real network of the one contract that can never
+   change. Publish it once, with the webUI of 3, before the friends start. See 21. Then the question below.
+5. Until 10 January, testing with friends on testchan. Not tried yet on the real network: a reply, a vote, a ban, a key that was made there and certified, and a move of a board that has posts. Also not
+   tried: a phone, Safari, and the user's Raspberry Pi, which is a 4.
+6. Go through the small faults under "Left alone" and "Known and left alone" with the user. They are acceptable for the trial, but not for the launch.
+7. **The launch** (18). Before it, `freevain` must work, because its search needs the final `page.wasm` and the real page key.
+
+Help against floods (17) comes before the launch if there is time, or after it. After the launch: 13, 19, 20, and the line "Send this line to the person who invited you." becomes a
+link to our lobby on River.
 
 ## Decided, and not built yet
 
@@ -89,15 +96,10 @@ One agent reviewed it twice, and found faults in the delegate and around it. All
 the delegate, tried it on a real node, and found it fit to be released as it is.** It found more in the code around it, and that is repaired too, with
 tests that failed before, except for a click that could get lost (only read). Nobody else has read these last repairs. They do not touch the delegate.
 
-## Questions for the user
+## A question for the user
 
-One at a time, in this order.
-
-1. **How many notes may a page hold?** A full front page takes 1.3 s to check with few authors, and 3.0 s when all 4,000 notes have
-   different ones (measured on a Core Ultra 7 155H). Freenet stops a check after 5 s. The user finds this fast enough, and says to
-   think of a Raspberry Pi 5 at least. Measure on a Pi during the trial, then ask once more.
-2. **May a page load a new version by itself for a member who is logged in?** Until now the answer was never. But members now stay
-   logged in, so their pages would hardly ever do it. Now a new version could wait only while something is being written.
+**May a page load a new version by itself for a member who is logged in?** Until now the answer was never. But members now stay
+logged in, so their pages would hardly ever do it. Now a new version could wait only while something is being written.
 
 ## What the last sessions did
 
@@ -309,9 +311,6 @@ The numbers are those of 25 December. Older notes may use others.
 12. **Keys made in the browser: done**, but for the link to our lobby room on River, where the user or a bot signs the key. The page must then say to join under a fresh name, because
     whoever reads the room can tie that name to the key. Find out: how River's invitation links with a proof of work behave, whether they expire, and
     where the board keeps the link.
-13. **The read-only website**, for readers without Freenet: plain HTML and CSS, without JavaScript, so it also works in Tor Browser at its
-    strictest setting. Discuss with the user where its pages come from: no program of ours runs beside a node any more. Then our web
-    server must stop passing pages from the node; see the private notes.
 16. **Faster posting.** Why claudia's first thread took 28 s is known now. The log of the real node (only read), step by step: 12.5 s went into three searches for boxes
     that cannot exist yet, 9.3 s into making those three, 1.4 s into getting ready to make the thread, and 4 s into the picture and its preview. When we change a box that a node does
     not have, Freenet first looks for it on the network, for up to 15 s (`ORIGINATOR_AUTO_FETCH_WAIT`). `deliver` always changes first and makes the box only after the no. For a new thread that
@@ -338,9 +337,12 @@ The numbers are those of 25 December. Older notes may use others.
     **To do here, before the launch:**
     - `freechan-page` accepts the 32 bytes of the key, and after them 8 more. It checks the signature with the key as today, and ignores the number. It can never change after the
       launch, so test it well and let a fresh agent review it. Settle with the user whether it also accepts the key alone.
-    - `freechan-admin` reads the number from the board's folder. Without one it does what it does today, because testchan has none.
-    - Tests: testchan's address stays the same, and its present `page.wasm` accepts a webUI packed by the new `freechan-admin`. **testchan keeps its own file. Never copy the new
-      one into its folder.** What is signed and how it is packed must not change, or testchan gets no new webUI.
+    - `freechan-admin` reads the number from the board's folder.
+    - **testchan moves to the new contract**, in a copy of its folder, so that the old one stays as it is. The admin key and `board.json` stay, and the boxes of the threads do not depend on the
+      webUI's address (read), so the same threads show up there. Logins and kept threads belong to the address (read): members use "Import ID" and "Keep" once more. The old address goes
+      on showing the same board, with the old webUI. Any number will do for testchan, or one for a short word if `freevain` finds it in time. Rehearse it on a private network first.
+    - Settle with the user: with testchan moved, `freechan-admin` may need only the way with a number, which is less code. Until the move is done, never copy the new `page.wasm` into
+      testchan's present folder.
     - Explain to the user at the start why the contracts insist on 32 bytes. They asked for it. Those of Freenet itself, River, Mail and Raven do too (read).
     - `docs/launch.md`: the order is the final `page.wasm`, then the page key, then the search, and then `freechan-admin` works the address out again from the `page.pub` that the user made. If
       the file or the key changes after the search, the number is worthless.
@@ -355,6 +357,9 @@ The numbers are those of 25 December. Older notes may use others.
 
 After the launch:
 
+13. **The read-only website**, for readers without Freenet: plain HTML and CSS, without JavaScript, so it also works in Tor Browser at its
+    strictest setting. Discuss with the user where its pages come from: no program of ours runs beside a node any more. Then our web
+    server must stop passing pages from the node; see the private notes.
 19. **Selling keys for Monero.** No website, but a bot in a public room on River, on the user's Raspberry Pi, with a wallet that can only
     view. The user's idea: `/skellykey <public key>`, answered with the certificate. The bot should first tell newcomers to come under a
     fresh name, because whoever reads the room can tie that name to all their posts. The user watches the room and bans false bots by hand.
@@ -364,8 +369,12 @@ After the launch:
     It also saves the threads outside Freenet, under `~/freechan/<name of the board>/threads/`, as mbsync does with mail. If it saves the signed
     records and not only the text, anyone can put a lost thread back from there, without a key.
 
-If time runs out, 16 and 17 can follow the launch. One idea is possible only before it, and waits for the trial: packing the names of
-fields in each note tighter.
+Two things about full pages, which a move to new contracts can still change after the launch (read, not tried):
+
+- **How many notes a page may hold**, now up to 4,000. A full front page takes 1.3 s to check with few authors, and 3.0 s when all notes have different ones (measured on a Core Ultra 7 155H).
+  Freenet stops a check after 5 s, so a slow computer may refuse such a page. The user has a Raspberry Pi 4, and says that this is not crucial. Measure there before the page gets full.
+- **Shorter names of the fields in each note.** They take about 100 bytes a note, so up to 0.4 MB of a full page (counted, not measured). This makes pages smaller, but does not make posting
+  faster. The names are not part of what is signed, so it does not have to come before the launch, as we once thought.
 
 ## Decided by the user
 
