@@ -1,10 +1,10 @@
 # Handoff
 
-Written on commit: ae11a5d
-Date: 30 December 2026
-Branch: claude/skellybot-plan
+Written on commit: d64dc45
+Date: 31 December 2026
+Branch: claude/skellybot
 
-Done: sessions 1 to 12, new posts by themselves (14), staying logged in (15), faster new threads (16), keeping threads, "New ID", the number beside the key of the webUI (21), and the small faults.
+Done: sessions 1 to 12, new posts by themselves (14), staying logged in (15), faster new threads (16), keeping threads, "New ID", the number beside the key of the webUI (21), the small faults, and skellybot, only signing (19).
 **testchan, the trial board, has the webUI of commit c391c30 since the night of 30 December**, at the address that is new since that day. The user published it themselves. The old address shows the same
 board, with its old webUI. The user has not told their friends the new address yet, as far as we know.
 
@@ -12,7 +12,8 @@ The order from here, as the user agreed on 30 December. Heavy work ends on 3 Jan
 
 1. **Next session: the user plays the first friend on testchan**, on their other node, with a key that they certify by hand. Not tried yet on the real network: a reply, a vote, a ban (on a spare
    key), a key that was made there and certified, and a move of a board that has posts to new contracts. Also not tried: a phone, Safari, and the user's Raspberry Pi, which is a 4.
-2. **Skellybot, only signing** (19), so that friends can get their certificates from it. The user wants it for the testing until 10 January, so build it before 3 January.
+2. **The user sets up skellybot on their Raspberry Pi**, with its `README.md`, so that friends can get their certificates from it. This needs a public room on River, an approval of the bot's issuer key, and testchan's
+   webUI once more. It was built and tried on private networks only.
 3. Until 10 January, real friends use testchan. Only repairs and small changes. `freevain` gets ready.
 4. **The launch** (18). Before it, `freevain` must work. What its search needs is final now: `contracts/built/page.wasm`. The real page key comes from the user.
 
@@ -82,6 +83,29 @@ the delegate, tried it on a real node, and found it fit to be released as it is.
 tests that failed before, except for a click that could get lost (only read). Nobody else has read these last repairs. They do not touch the delegate.
 
 ## What the last sessions did
+
+**Skellybot, only signing** (31 December, in the night, while the user slept). It is in a repository of its own, `~/.local/gits/skellybot`, on the branch `claude/signing`. It has no `master` and no remote yet: the user
+decides both. Its `README.md` says what it answers, and how to set it up. Here, only `tools/build.sh` changed: `tools` also builds `raspberry-pi/freechan-admin`. The one for a PC is the same file as before.
+
+The user decided what it does. Claude chose the rest, and the user has not seen it yet:
+
+- It looks at the room every 10 seconds, instead of using River's stream of new messages, which can go silent without stopping (riverjabber found this). So it also answers what was written while it was off.
+- A secret key gets the warning in any message, also without `/skellybot` in front.
+- An answered message is never answered again, also after an edit. The help says to write a new one.
+- If the bot lost a certificate, it says to make a new key. If it cannot sign, it says to tell the admin, and that key does not count.
+- It does not say anything about a fresh name, because "all other messages: silence". The `README.md` says to put that in the description of the room.
+- Its issuer key is in a file on the Pi, and an `ssh-agent` of its own loads it at each start.
+
+Tested, with throwaway keys and on private networks only: 9 tests with stand-ins for `riverctl` and `freechan-admin`, which noticed each of 16 checks that were taken out. With the real programs, in a River
+room between two nodes: `tests/river.sh`, also with the Pi's versions of all three programs in an emulator; twelve new keys on one day, of which two were told to try again tomorrow; and in a browser, a login with exactly
+what the bot had written in the room, and a post. Both services, also when the key agent crashed or had no key at first. **Not tested: a real Raspberry Pi, the real network, and River's own page.**
+
+A fresh agent found no way for a stranger to get an 11th key, to have something else signed, or to run a command. It found that the bot could stay off after the key agent had failed once, and that a room that takes no answers
+cost everybody who was waiting their answer. Both are repaired, and the agent read the repairs too: now it costs one message every 10 seconds, and those people have to ask again. Left alone, and told to the user: if the disk is full or the power fails at the wrong moment, a key can be signed without its certificate being kept, and the
+bot then says to make a new one; and whoever sends the public key of the admin gets "I cannot sign at the moment", which is a false alarm.
+
+Left alone: somebody who writes `/skellybot` again and again gets an answer each time, and a River room keeps only its last 100 messages (by default). The user bans such people by hand.
+`docs/launch.md`, "A second issuer", still says that `tools/build.sh` does not build for a Raspberry Pi. That is no longer true, but the user had said to change nothing else here. Repair it in the next session.
 
 **The small faults** (30 December, `claude/small-faults`). Went through every one with the user. **What this file still lists as "left alone" stays that way, also for the launch. Do not bring it up again.**
 The user's measure: freechan stays small, and a mistake of a member who pastes too much is not our problem. Repaired:
@@ -267,6 +291,8 @@ the home folder. What old builds left there was deleted with the user's yes, exc
 - `~/freechan-work/night2`: the night to 30 December. `suite.sh <name> <projects>` starts a fresh private board in a network namespace of its own and runs a part of the browser
   tests there, so several run side by side. `ffnew.py` tries "New ID" in a real Firefox. `slownet.sh <name> <nodes> <delay>` times each step of a new thread on slow private nodes. `lab/` has the programs
   for that and for the vanity addresses. No board there is running.
+- `~/freechan-work/skellybot/raspberry-pi`: the three programs for the Pi, `skellybot`, `freechan-admin` and `riverctl` 0.2.38, ready to copy. River publishes no `riverctl` for it, so we built that from its source on
+  crates.io. Can go when the bot runs.
 - `~/freechan-work/speed`: `bin` has Freenet 1.0.2. `suite.sh <name> <projects>` is the newer one of `night2`, with that Freenet: the whole set took 5 minutes as four boards side by side, `reading login`, `keep live`, `writing`,
   and `node move`. It refuses a board that is there already: before, the tests then ran on the old page, and passed.
   `in.sh <command>` runs something in a private network that stays, for one board and many tries. `timing.rs` and `slownet.sh` time new threads with the client's own code, on slow private nodes. Both need a build first.
@@ -355,19 +381,9 @@ After the launch:
 13. **The read-only website**, for readers without Freenet: plain HTML and CSS, without JavaScript, so it also works in Tor Browser at its
     strictest setting. Discuss with the user where its pages come from: no program of ours runs beside a node any more. Then our web
     server must stop passing pages from the node; see the private notes.
-19. **Skellybot**, a bot in a public room on River. The user's idea of 30 December, which replaces `/skellykey`: somebody writes `/skellybot sign <public key>`, and the bot answers there with the
-    certificate. Perhaps in a repository of its own, `skellybot.git`: decide that with the user first.
-    - **First, before 10 January: only signing**, for the testing with friends on testchan. It has an issuer key of its own, never the admin's or the one that the user certifies with. The admin approves that key and publishes
-      the webUI once: `docs/launch.md`, "A second issuer". A stolen key is banned like any issuer, so copy the bot's `issued` often.
-    - It never sees a secret key. It gives the certificate, not the whole SkeletonKey: the member adds it below their secret key. It must refuse and warn when somebody pastes a secret key into the room.
-    - What exists (read, not tried): `riverctl message stream --subscribe` reports new messages, and as JSON, `riverctl message reply` answers, and `freechan-admin certify` signs without a Freenet node. The certificate
-      has about 560 characters (calculated), and a room allows 1,000 for a message by default. `riverctl` 0.2.38 is installed here. `tools/build.sh` does not build `freechan-admin` for a Raspberry Pi yet.
-    - The text of a message comes from strangers: take only a key of the right form, and never give the rest to a shell.
-    - Decided by the user on 30 December: it runs on their Raspberry Pi, and while a key is free, it signs at most 10 a day, for everybody together. It works directly on `riverctl`. The user's `riverjabber`, in
-      `~/.local/gits/riverjabber`, is related, but its XMPP part is not needed: look there only for how it talks to River.
-    - The bot tells newcomers to come under a fresh name, because whoever reads the room can tie that name to all their posts. The user watches the room and bans false bots by hand.
-    - **Later:** a payment in Monero for each signature, with a wallet that can only view, and a promo code as an optional field of `sign`. Everyone in the room can read a code, so one that works many times is soon known to all.
-      `docs/keys.md`, "How people get in". Older idea: a separate address whose view key is public, so that anyone can check what came in.
+19. **Skellybot. Only signing: done**, see above. What is left is to set it up, and later a payment in Monero for each signature, with a wallet that can only view, and a promo code as an optional field of `sign`.
+    Everyone in the room can read a code, so one that works many times is soon known to all. `docs/keys.md`, "How people get in". Older idea: a separate address whose view key is public, so that anyone can check what
+    came in. The user watches the room and bans false bots by hand.
 20. **A client for Emacs.** The user wants to write `freechan.el`. Give it a small command-line program on the shared client code that
     prints JSON, as `riverctl` does for River.
     It also saves the threads outside Freenet, under `~/freechan/<name of the board>/threads/`, as mbsync does with mail. If it saves the signed
