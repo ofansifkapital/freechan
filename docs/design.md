@@ -31,8 +31,8 @@ In the code:
 
 - `common/src/ssh.rs` rebuilds what OpenSSH signs, and checks it. `common/src/lib.rs` checks the whole
   chain: the admin approved the issuer, the issuer admitted the member, the member signed the post.
-- The settings of every box name the **admin key**, and those of the webUI's box the **page key**. The
-  files need no key. Each post and ballot carries the approval of its **issuer** and the certificate of its
+- The settings of every box name the **admin key**, and those of the webUI's box the **page key**, with a
+  number that only gives it another address. The files need no key. Each post and ballot carries the approval of its **issuer** and the certificate of its
   author, so a box can check it by itself, every time.
 - A signature is made for one purpose (its namespace) and for one board. Used for another, it is false.
 - `freechan-admin` never sees the keys of the board. It asks one agent for each (`tools/src/agent.rs`), and

@@ -3,6 +3,7 @@
 
 use freechan_client::{day, name, plain, public_text, Board, Contracts};
 use freechan_common::{v2::*, Id};
+use freenet_stdlib::prelude::ContractInstanceId;
 use std::collections::BTreeSet;
 
 /// One post on one line: its author, its date and how it starts.
@@ -141,9 +142,10 @@ pub fn close(first: &Note, kept: &[Note]) -> String {
     )
 }
 
-pub fn page(archive: &[u8]) -> String {
+pub fn page(address: &ContractInstanceId, archive: &[u8]) -> String {
     format!(
-        "PUBLISH A NEW WEBUI. Everyone who opens the board runs it.\n  {} bytes, fingerprint: {}\n",
+        "PUBLISH A NEW WEBUI. Everyone who opens the board runs it.\n  address: {address}\n  \
+         {} bytes, fingerprint: {}\n",
         archive.len(),
         blake3::hash(archive).to_hex()
     )

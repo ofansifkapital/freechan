@@ -48,7 +48,7 @@ impl Vault {
         vault
     }
 
-    /// What `freechan-admin` says, after a yes.
+    /// What `freechan-admin` says, after a yes. A failure comes with what it asked before.
     fn admin(&self, args: &[&str]) -> Result<String, String> {
         let mut run = Command::new(env!("CARGO_BIN_EXE_freechan-admin"));
         let run = run
@@ -64,8 +64,25 @@ impl Vault {
         let done = run.wait_with_output().unwrap();
         match done.status.success() {
             true => Ok(String::from_utf8(done.stdout).unwrap()),
-            false => Err(String::from_utf8(done.stderr).unwrap()),
+            false => Err(String::from_utf8([done.stdout, done.stderr].concat()).unwrap()),
         }
+    }
+
+    /// Makes a board in the folder `b`, with contracts that are no real ones.
+    fn start(&self) -> Result<String, String> {
+        for program in ["index", "thread", "reputation", "page"] {
+            self.write(&format!("{program}.wasm"), program);
+        }
+        self.admin(&[
+            "start",
+            "b",
+            "127.0.0.1:1",
+            ".",
+            ".",
+            "name",
+            "motto",
+            "tag",
+        ])
     }
 
     /// Fails when the program fails.
@@ -239,22 +256,8 @@ fn only_a_public_ed25519_key_is_taken() {
 #[test]
 fn an_issuer_admits_members_and_keeps_the_list_of_them() {
     let vault = Vault::new("board", &["admin", "issuer", "page"]);
-    let built = vault.folder.join("built");
-    fs::create_dir(&built).unwrap();
-    for program in ["index", "thread", "reputation", "page"] {
-        fs::write(built.join(program).with_extension("wasm"), program).unwrap();
-    }
-    let start = [
-        "start",
-        "b",
-        "127.0.0.1:1",
-        ".",
-        built.to_str().unwrap(),
-        "name",
-        "motto",
-        "tag",
-    ];
-    vault.admin(&start).unwrap();
+    vault.write("page.number", "0");
+    vault.start().unwrap();
     for name in ["admin", "issuer", "page"] {
         let file = format!("{name}.agent");
         std::os::unix::fs::symlink(vault.folder.join(&file), vault.folder.join("b").join(&file))
@@ -305,4 +308,34 @@ fn an_issuer_admits_members_and_keeps_the_list_of_them() {
     );
     assert!(again.contains(&known), "{again}");
     assert_eq!(fs::read_to_string(&issued).unwrap(), before);
+}
+
+#[test]
+fn a_board_starts_only_with_the_number_of_its_webui() {
+    let vault = Vault::new("number", &["admin", "issuer", "page"]);
+    let start = || vault.start();
+    assert!(start().unwrap_err().contains("page.number"));
+    for wrong in ["", "x", "-1", "1.5", "1 2", "18446744073709551616"] {
+        vault.write("page.number", wrong);
+        assert!(start().unwrap_err().contains("page.number"), "{wrong}");
+    }
+    assert!(!vault.folder.join("b").exists());
+
+    vault.write("page.number", "18446744073709551615\n");
+    let key = freechan_tools::agent::read_public(&vault.folder.join("page.pub")).unwrap();
+    let settings = freechan_page::settings(&key, u64::MAX);
+    let address = *freechan_client::contract(b"page", settings).key().id();
+    let shown = start().unwrap();
+    assert!(shown.contains(&address.to_string()), "{shown}");
+    // It says where the next webUI goes, before anything is signed. There is no agent here.
+    vault.write("b/page.tar.xz", "webui");
+    let shown = vault.admin(&["page", "b"]).unwrap_err();
+    assert!(shown.contains(&address.to_string()), "{shown}");
+    fs::remove_file(vault.folder.join("b/page.version")).unwrap();
+    fs::remove_file(vault.folder.join("b/page.number")).unwrap();
+    assert!(vault
+        .admin(&["page", "b"])
+        .unwrap_err()
+        .contains("page.number"));
+    assert!(!vault.folder.join("b/page.version").exists());
 }

@@ -16,7 +16,8 @@ and Qubes asks you. `docs/keys.md` says why. Started without anything, it prints
 
 ## The keys
 
-Nobody can replace them, so keep a copy that is also offline.
+Nobody can replace them, so keep a copy that is also offline. Make new ones for each board, also for a test: a webUI that is signed for
+one address is valid at every address of the same page key.
 
 | Key | What someone with it can do |
 | --- | --- |
@@ -26,7 +27,7 @@ Nobody can replace them, so keep a copy that is also offline.
 
 ## Starting a board
 
-Nothing before step 6 reaches Freenet, so until then every mistake can be undone.
+Nothing before step 7 reaches Freenet, so until then every mistake can be undone.
 
 1. **Online, build.** In a clone of `master` without changes:
 
@@ -63,7 +64,17 @@ Nothing before step 6 reaches Freenet, so until then every mistake can be undone
 
    Copy only the three `.pub` files to the online computer, into `${board}`. Make that folder first, with
    `mkdir --parents --verbose ${board}`. There they must be called `admin.pub`, `issuer.pub` and `page.pub`.
-3. **Online, write the settings.** The name and the motto can change later. The short name is part
+3. **Choose the number of the webUI.** Its address is a hash of three things: `contracts/built/page.wasm`, the page key, and a
+   number in the file `page.number`. The number changes nothing else. If any address will do, take 0:
+
+   ```
+   echo 0 > ${board}/page.number
+   ```
+
+   For an address that starts with a word, a program tries one number after another. It needs `page.wasm` and `page.pub`, and
+   never a secret key. So the order is: the final `page.wasm`, then the page key, then the search. If one of the first two
+   changes later, the number is worthless. Keep a copy of the number: without it, nobody can publish a webUI at that address.
+4. **Online, write the settings.** The name and the motto can change later. The short name is part
    of every address, so it cannot.
 
    ```
@@ -71,7 +82,9 @@ Nothing before step 6 reaches Freenet, so until then every mistake can be undone
        "<name>" "<motto>" <short name>
    ```
 
-4. **Connect the agents.** If your vault does not start an agent for each folder by itself already, add this
+   It prints the address that the webUI will have. If you searched for a word, look for it there, before you go on. If it is not
+   there, one of the three things in step 3 is not the one that the search had. Repair that, delete `${board}/board.json`, and do this step again.
+5. **Connect the agents.** If your vault does not start an agent for each folder by itself already, add this
    to its `/rw/config/rc.local`, and restart it:
 
    ```
@@ -104,26 +117,36 @@ Nothing before step 6 reaches Freenet, so until then every mistake can be undone
    From now on, read the name of the agent in each window of Qubes. `certify` and `members` use `issuer`,
    `page` uses `page`, `send` uses none, and everything else uses `admin`. Say no to a window that names
    another key, or that you did not expect. Then nothing is signed, and nothing is sent.
-5. **Approve the issuer, and build the webUI**, in this order, because the webUI contains the approval:
+6. **Approve the issuer, and build the webUI**, in this order, because the webUI contains the approval:
 
    ```
    freechan-admin approve ${board} ${board}/issuer.pub
    tools/build.sh page ${board}
    ```
 
-6. **Send the first tags.** This makes the front page. It says that it found no earlier list, which is right here.
+7. **Send the first tags.** This makes the front page. It says that it found no earlier list, which is right here.
 
    ```
    freechan-admin tags ${board} <tag> <tag> ...
    ```
 
-7. **Send the webUI**: `freechan-admin page ${board}`. It prints the address, which is
+8. **Send the webUI**: `freechan-admin page ${board}`. It prints the address, which is
    also in `${board}/address`.
-8. **Look at it** through another node, on another computer.
-9. **Let members in**, as below, and tell them the address.
+9. **Look at it** through another node, on another computer.
+10. **Let members in**, as below, and tell them the address, and how to recognize it.
 
 Keep a copy of `~/freechan-admin`. It has no secrets except in `skeletonkeys`, but nothing else knows whom you
 admitted (`issued`), which webUI was the last (`page.version`), and what you signed (`sent`).
+
+## What members compare
+
+Anyone can put a copy of the webUI at an address of their own, and let it steal SkeletonKeys. A word at the start of the address
+does not stop them: with a good graphics card, another address with the same word takes minutes. So tell members:
+
+- Before you paste your SkeletonKey, compare **the word and the five characters after it** with the address that you were given, also
+  which letters are capitals. To get all of that right would take a thousand such cards hundreds of years (calculated, for a word of seven letters). If the address starts with a
+  digit or a capital from A to H, compare eight characters after the word: such addresses are easier to find.
+- Your node remembers your login. If a page that you use suddenly asks for "Import ID", look at the address first.
 
 ## Letting members in
 
@@ -294,6 +317,39 @@ version, until they click "Reload". Text that they have not sent is lost then.
 The webUI stays at its address because its own box keeps its rules, `${board}/contracts/page.wasm`. `move` never
 replaces that file. The one in `contracts/built` is only for new boards.
 
+## Another address for the webUI
+
+Another `page.wasm`, page key or number gives the webUI another address. The threads stay where they are, and both addresses show the same
+board. Logins and kept threads belong to the address, so members use "Import ID" and "Keep" once more. Tell them to save their
+SkeletonKey first.
+
+1. Copy the folder, and work in the copy from now on. Only one of the two can know everyone whom you admit and ban:
+
+   ```
+   cp --recursive --verbose ${board} <new folder>
+   board=<new folder>
+   ```
+
+2. Change what gives the address, such as:
+
+   ```
+   cp --verbose contracts/built/page.wasm ${board}/contracts/
+   echo <number> > ${board}/page.number
+   ```
+
+3. Build the webUI, and send it. Before you type `yes`, compare the address in the question: it must be the new one, with your word
+   if you searched for one. Once sent, nobody can take it back:
+
+   ```
+   tools/build.sh page ${board}
+   freechan-admin page ${board}
+   ```
+
+4. Open the new address, and look for a thread that you know.
+
+The old address goes on showing the board, with the webUI that it has. That one does not learn of a new issuer or new contracts. A folder
+from before `page.number` needs the `freechan-admin` of that time to publish there again.
+
 ## When the issuer key is stolen
 
 First the ban, because until then the thief can go on. If `freechan-admin ban` says that an author has the
@@ -330,7 +386,7 @@ key of an issuer, that key was stolen too.
    ssh-keygen -l -f ${board}/issuer.pub
    ```
 
-   Then approve it, and build and send the webUI, as in steps 5 and 7 above.
+   Then approve it, and build and send the webUI, as in steps 6 and 8 above.
 
 If the list lacked someone, add their line and do step 3 again. The newest list counts, but posts that were
 deleted come back only when someone sends them again.
