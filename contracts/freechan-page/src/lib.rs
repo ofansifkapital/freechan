@@ -1,5 +1,5 @@
 //! Holds the webUI: a packed folder, which any Freenet node unpacks and shows as a website. The
-//! settings are the public key that signs it, and the highest version counts.
+//! settings are the public key that signs it, and a number. The highest version counts.
 //!
 //! The contract that comes with Freenet wants a signature of the whole folder, and an ssh-agent
 //! refuses that much. Any change to this one would move the webUI to a new address.
@@ -21,6 +21,11 @@ pub struct Page {
 pub struct About {
     pub version: u32,
     pub signature: Sig,
+}
+
+/// The number changes nothing but the address, so one key can have an address that looks nice.
+pub fn settings(key: &Id, number: u64) -> Vec<u8> {
+    [&key[..], &number.to_le_bytes()].concat()
 }
 
 impl Page {
@@ -67,9 +72,12 @@ impl Page {
     }
 
     fn check(&self, settings: &[u8]) -> Result<(), String> {
-        let key: [u8; 32] = settings.try_into().map_err(|_| "the settings are no key")?;
+        let key = match settings.split_first_chunk::<32>() {
+            Some((key, number)) if number.len() == 8 => Id::new(*key),
+            _ => return Err("the settings are not a key and a number".into()),
+        };
         let signed = signed(self.about.version, &self.archive);
-        ssh::check(&Id::new(key), &signed, &self.about.signature)
+        ssh::check(&key, &signed, &self.about.signature)
     }
 }
 

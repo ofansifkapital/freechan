@@ -7,7 +7,7 @@ use freechan_client::{
 };
 use freechan_common::{ssh::midnight, v2::*, Approval, ByAdmin, Credential, Id, Issuer};
 use freechan_index::IndexState;
-use freechan_page::Page;
+use freechan_page::{settings, Page};
 use freechan_reputation::ReputationState;
 use freechan_thread_shard::ThreadShardState;
 use freechan_tools::{
@@ -17,13 +17,17 @@ use freechan_tools::{
 use freenet_stdlib::prelude::{ContractCode, ContractInstanceId, WrappedContract};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{ErrorKind, Write};
-use std::{fs, os::unix::fs::OpenOptionsExt, path::Path, path::PathBuf, process::ExitCode};
+use std::io::Write;
+use std::{
+    fs, os::unix::fs::OpenOptionsExt, path::Path, path::PathBuf, process::ExitCode, str::FromStr,
+};
 
 const USAGE: &str = "usage:
   freechan-admin start <folder> <node> <keys> <contracts> <name> <motto> <short name>
       writes the settings of a new board. <node> is like 127.0.0.1:7509, <keys> is a folder with
-      admin.pub, issuer.pub and page.pub, and <contracts> one with the built contracts
+      admin.pub, issuer.pub, page.pub and page.number, and <contracts> one with the built
+      contracts. page.number is a text file with the number that was found for the address of the
+      webUI, or 0 if any address will do
   freechan-admin approve <folder> <issuer.pub>        lets an issuer admit members
   freechan-admin certify <folder> <public key>        admits a member, and prints the certificate
   freechan-admin members <folder> <number>            makes whole SkeletonKeys, to hand out
@@ -104,17 +108,17 @@ fn check_reason(reason: &str) -> Result<(), String> {
     }
 }
 
+fn number<N: FromStr>(file: &Path) -> Result<N, String> {
+    let number = text(file)?.trim().parse();
+    number.map_err(|_| format!("{}: not a number, or too large", file.display()))
+}
+
 /// For the next webUI. Freenet keeps the one with the highest version, so this never goes back,
 /// even when the clock does.
 fn next_version(file: &Path, now: i64) -> Result<u32, String> {
-    let failed = |e: String| format!("{}: {e}", file.display());
-    let last = match fs::read_to_string(file) {
-        Ok(last) => last
-            .trim()
-            .parse()
-            .map_err(|_| failed("not a number".into()))?,
-        Err(e) if e.kind() == ErrorKind::NotFound => 0i64,
-        Err(e) => return Err(failed(e.to_string())),
+    let last = match file.try_exists() {
+        Ok(false) => 0i64,
+        _ => number(file)?,
     };
     let next = u32::try_from(now.max(last + 1)).map_err(|_| "the clock is wrong")?;
     write(file, next.to_string())?;
@@ -158,7 +162,8 @@ impl Folder {
     /// The box of the webUI.
     fn website(&self) -> Result<WrappedContract, String> {
         let key = read_public(&self.path.join("page.pub"))?;
-        Ok(freechan_client::contract(&self.code("page")?, key.to_vec()))
+        let settings = settings(&key, number(&self.path.join("page.number"))?);
+        Ok(freechan_client::contract(&self.code("page")?, settings))
     }
 
     /// The public ones of the board.
@@ -739,7 +744,9 @@ fn start(args: [&str; 7]) -> Result<(), String> {
     if path.join("board.json").exists() {
         return Err(format!("{folder} already has a board"));
     }
+    let beside_key: u64 = number(&Path::new(keys).join("page.number"))?;
     make(path.join("contracts"))?;
+    write(&path.join("page.number"), beside_key.to_string())?;
     let mut public = vec![];
     for name in KEYS {
         let file = Path::new(name).with_extension("pub");
@@ -959,6 +966,8 @@ async fn run() -> Result<(), String> {
         ["page", folder] => {
             let folder = Folder::open(folder)?;
             let archive = bytes(&folder.path.join("page.tar.xz"))?;
+            // Before anything is signed, that all of its box is there.
+            folder.website()?;
             ask(&words::page(&archive))?;
             let version = next_version(&folder.path.join("page.version"), now())?;
             let agent = folder.agent("page")?;

@@ -11,12 +11,16 @@ fn page(by: u8, version: u32, archive: &str) -> Vec<u8> {
 }
 
 fn settings() -> Parameters<'static> {
-    Parameters::from(public(&key(1)).to_vec())
+    freechan_page::settings(&public(&key(1)), 7).into()
 }
 
 fn valid(page: &[u8]) -> bool {
+    valid_with(settings(), page)
+}
+
+fn valid_with(settings: Parameters<'static>, page: &[u8]) -> bool {
     let state = State::from(page.to_vec());
-    WebUi::validate_state(settings(), state, RelatedContracts::default()).is_ok()
+    WebUi::validate_state(settings, state, RelatedContracts::default()).is_ok()
 }
 
 fn update(held: &[u8], new: UpdateData<'static>) -> Option<Vec<u8>> {
@@ -76,6 +80,49 @@ fn only_the_page_key_can_replace_the_webui() {
     assert!(!valid(
         &Page::sign(5, b"webui".to_vec(), sign).unwrap().to_bytes()
     ));
+}
+
+#[test]
+fn the_settings_are_a_key_and_any_number() {
+    let honest = page(1, 5, "webui");
+    // Both ways into a box.
+    let taken = |settings: &[u8]| {
+        let settings = || Parameters::from(settings.to_vec());
+        let new = vec![UpdateData::State(honest.clone().into())];
+        let updated = WebUi::update_state(settings(), State::from(vec![]), new).is_ok();
+        assert_eq!(updated, valid_with(settings(), &honest));
+        updated
+    };
+    let [ours, other] = [1, 2].map(|seed| public(&key(seed)));
+    for number in [0, 1, 1 << 40, u64::MAX] {
+        assert!(taken(&freechan_page::settings(&ours, number)));
+        assert!(!taken(&freechan_page::settings(&other, number)));
+    }
+    let whole = freechan_page::settings(&ours, 7);
+    for length in 0..whole.len() {
+        assert!(!taken(&whole[..length]), "{length}");
+    }
+    assert!(!taken(&[&whole[..], &[0]].concat()));
+    assert!(!taken(&[&whole[32..], &whole[..32]].concat()));
+}
+
+#[test]
+fn a_search_for_an_address_counts_as_we_do() {
+    // Worked out with the official Blake3, for a program and a key that do not exist.
+    let bytes = |first: u8| std::array::from_fn(|i| first + i as u8);
+    let program = ContractInstanceId::new(bytes(0)).encode();
+    for (number, address) in [
+        (0, "E36cxd5ERTqEnEPug7wianNeCQdFFMr8szufHz45G6i5"),
+        (1, "5VhwkpX3KAT8A9c6J5HoPC9TkaVpiaSUCrbWhDGtBa5K"),
+        (
+            0x0123456789abcdef,
+            "H17fMjqRxhWs7rq1dsZh46t2i23GhPs1zuUrNquccYVp",
+        ),
+    ] {
+        let settings = freechan_page::settings(&bytes(32).into(), number);
+        let key = ContractKey::from_params(program.clone(), settings.into()).unwrap();
+        assert_eq!(key.id().encode(), address);
+    }
 }
 
 #[test]

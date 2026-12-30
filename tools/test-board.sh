@@ -96,6 +96,7 @@ start)
         --public-network-address 127.0.0.1 --public-network-port 31371
     node_b
     agents
+    echo 0 > "${folder}/keys/page.number"
     admin start 127.0.0.1:7571 "${folder}/keys" "${folder}/built" freechan "a motto for tests" test
     admin approve "${folder}/issuer.pub"
     "${programs}/test-board" "${folder}" "${threads}"
