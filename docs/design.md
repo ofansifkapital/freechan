@@ -324,7 +324,7 @@ the same, and brings the ban there (tested).
 1. The preview and the file, if there are any, each in its own box.
 2. Read the front page, for the tags and the bans of the board. The bans go along to every box below.
 3. The post, to its thread. For a reply, look first whether the thread is there. For a new
-   thread, make the box.
+   thread, make the box at once.
 4. **Read the thread again.** A box does not say that it left a post out, and a refused post
    must not leave notes that lead nowhere. What is in the thread shows why: the member is banned
    or has too many replies, or the thread is closed or full.
@@ -333,8 +333,9 @@ the same, and brings the ban there (tested).
    in one delivery**: a small copy of the box that holds both. Sent one after the other, both
    are lost if the thread is too old to be listed.
 
-A box is changed first, and only made if that fails, because then nobody has it yet. Send one
-change at a time: an error does not say which change it is about.
+Any other box is changed first, and only made if that fails, because then nobody has it yet. Freenet looks for
+a box that it does not have for some seconds before it says no, so a box that is certainly new is made without asking. Send one
+change at a time on each connection: an error does not say which change it is about.
 
 Freenet cannot change several boxes as one step. When something fails, the same signed post is
 sent again to all of them. That is safe, because sending the same record twice changes nothing.

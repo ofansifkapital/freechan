@@ -139,3 +139,17 @@ async fn a_reply_makes_the_page_of_a_tag_although_the_author_of_the_thread_is_ba
     assert!(notes.contains_key(&op.post_id()) && notes.contains_key(&post.post_id()));
     assert!(!notes.contains_key(&answer.post_id()), "only what was sent");
 }
+
+#[tokio::test]
+async fn freenet_does_not_look_for_the_box_of_a_new_thread() {
+    let (server, _s, known) = node_with_delegates().await;
+    let (op, answer) = old(&server).await;
+    // For the front page and the page of the tag, which this board did not have.
+    assert_eq!(known.lock().unwrap().searches, 2);
+    // Sent again, it takes nothing away.
+    let mut n = Node::connect(&server).await.unwrap();
+    send(&mut n, &old_board(), code1, &op).await.unwrap();
+    let thread = n.read(old_board().thread(op.post_id()).id()).await.unwrap();
+    let thread: ThreadShardState = thread.unwrap();
+    assert!(thread.op == Some(op) && thread.replies.contains_key(&answer.post_id()));
+}

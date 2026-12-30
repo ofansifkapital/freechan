@@ -2,7 +2,8 @@
 //! changes nothing, so after a failure a client can simply start over.
 
 use crate::{
-    deliver, open, pack_file, quoted, thread::over, Board, Id, List, Node, Pass, ThreadBox,
+    deliver, moved::make, open, pack_file, quoted, thread::over, Board, Id, List, Node, Pass,
+    ThreadBox,
 };
 use freechan_common::v2::*;
 use freechan_index::IndexState;
@@ -110,11 +111,13 @@ pub async fn send(
         moderation: to.bans.clone(),
         ..Default::default()
     };
-    match post.is_op() {
-        true => new.op = Some(post.clone()),
-        false => drop(new.replies.insert(id, post.clone())),
+    if post.is_op() {
+        new.op = Some(post.clone());
+        make(to.node, board, &to.code, &thread, &new).await?;
+    } else {
+        new.replies.insert(id, post.clone());
+        deliver(to.node, board, &to.code, &thread, &new).await?;
     }
-    deliver(to.node, board, &to.code, &thread, &new).await?;
 
     // A box says nothing when it leaves a post out.
     let held: Option<ThreadShardState> = to.node.read(board.thread(thread_id).id()).await?;
