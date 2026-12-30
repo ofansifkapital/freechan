@@ -70,7 +70,8 @@ test("a board moves to new contracts with all its posts", async ({ page, app }) 
   const member = await open(page);
   await login(member);
   await visit(member);
-  await expect(button(member, "Send")).toBeVisible();
+  const late = `A late reply ${Date.now()}`;
+  await field(member, "Text").fill(late);
   // Only the page in front is visible to its reader.
   await page.bringToFront();
 
@@ -93,12 +94,10 @@ test("a board moves to new contracts with all its posts", async ({ page, app }) 
   await expect(async () => expect(await second()).toBe(before)).toPass({ timeout: 20_000 });
   await expect(app.locator("main > nav").last()).toContainText("/ empty /");
 
-  // A member may be writing, so their page only says so. It still writes to the old box.
+  // A member is writing, so their page only says so. It still writes to the old box.
   await expect(banner(member)).toContainText("What you are writing is lost then");
   await expect(banner(member)).not.toContainText("Loading it in");
   expect(await build(member)).toBe(old);
-  const late = `A late reply ${Date.now()}`;
-  await member.getByRole("textbox", { name: "Text" }).fill(late);
   await button(member, "Send").click();
   await expect(member.locator("article.wanted")).toContainText(late);
 
@@ -107,9 +106,9 @@ test("a board moves to new contracts with all its posts", async ({ page, app }) 
   await expect(app.locator("article.post").filter({ hasText: late })).toHaveCount(1);
   await expect(async () => expect(await onlyNew(page, thread)).toContain(late)).toPass({ timeout: 30_000 });
 
-  // The new version can write, also in a thread that nobody has opened since.
-  await button(member, "Reload").click();
-  await expect(member.locator(`#board:not([data-build="${old}"])`)).toHaveCount(1);
+  // Nothing is unsent now, so the new version comes by itself, and the member stays logged in. It can write, also in
+  // a thread that nobody has opened since.
+  await expect(member.locator(`#board:not([data-build="${old}"])`)).toHaveCount(1, { timeout: 130_000 });
   await expect(button(member, "log-out")).toBeVisible();
   await member.getByRole("link", { name: "front page" }).click();
   await member.locator(`h2 a[href="${links[22]}"]`).click();
@@ -120,8 +119,22 @@ test("a board moves to new contracts with all its posts", async ({ page, app }) 
   await expect(member.locator("article.post")).not.toHaveCount(1);
 });
 
-test("a page says that there is a new version, and waits when it is told to", async ({ page, app }) => {
-  test.setTimeout(150_000);
+test("a page waits with a new version while something could be lost, and when it is told to", async ({ page }) => {
+  test.setTimeout(240_000);
+  // While this is set, the node gets nothing that is sent on a new connection.
+  let waiting: (() => void)[] | undefined;
+  await page.routeWebSocket(/contract.command/, (client) => {
+    if (!waiting) return void client.connectToServer();
+    const sent: (string | Buffer)[] = [];
+    client.onMessage((message) => void sent.push(message));
+    waiting.push(() => {
+      const node = client.connectToServer();
+      client.onMessage((message) => node.send(message));
+      sent.forEach((message) => node.send(message));
+    });
+  });
+  await page.goto(url);
+  const app = inside(page);
   await login(app);
   await start(app, "Not sent");
   const tab = await page.context().newPage();
@@ -135,13 +148,38 @@ test("a page says that there is a new version, and waits when it is told to", as
   await expect(banner(app)).toContainText("What you are writing is lost then", { timeout: 70_000 });
   await login(app);
   await expect(field(app, "Text")).toHaveValue("The first post.");
-  await logout(app);
-  await button(app, "Not now").click({ timeout: 70_000 });
+  await expect(banner(app)).toContainText("What you are writing is lost then");
+
+  // With nothing unsent, it would load although a member is logged in.
+  const soon = () => expect(banner(app)).toContainText("Loading it in");
+  const waits = () => expect(banner(app)).toContainText("please reload");
+  await button(app, "Send").click();
+  await expect(app.locator("article.wanted")).toBeVisible();
+  await soon();
+  await field(app, "Text").fill("More");
+  await waits();
+  await field(app, "Text").fill("");
+  await soon();
+  await button(app, "export-id").click();
+  await waits();
+  await button(app, "Close").click();
+  await soon();
+  waiting = [];
+  await button(app, "Keep").click();
+  await waits();
+  await expect(app.locator(".keep")).toContainText("keeping ...");
+  const go = waiting;
+  waiting = undefined;
+  go.forEach((send) => send());
+  await expect(button(app, "Kept")).toBeVisible();
+  await soon();
+  await button(app, "Not now").click();
   await expect(banner(app)).toContainText("please reload");
   await expect(button(app, "Not now")).toHaveCount(0);
   const old = await build(app);
   await button(app, "Reload").click();
   await expect(app.locator(`#board:not([data-build="${old}"])`)).toHaveCount(1);
+  await expect(button(app, "log-out")).toBeVisible();
   await app.getByRole("link", { name: "front page" }).click();
   // From two moves ago.
   await app.locator("article").nth(20).locator("h2 a").click();

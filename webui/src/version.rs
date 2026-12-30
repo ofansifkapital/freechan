@@ -1,7 +1,7 @@
 //! Notices a newer webUI while the page is open, and offers to load it. After a move, a page that
 //! was opened before it still writes to the old boxes.
 
-use crate::{attachment::fetch, compose::Session, reader::Shown, window};
+use crate::{attachment::fetch, compose::Session, keep::Keeping, reader::Shown, window};
 use dioxus::prelude::*;
 use freenet_stdlib::prelude::ContractInstanceId;
 use gloo_timers::future::TimeoutFuture;
@@ -74,16 +74,17 @@ fn load_again() {
 
 const REPLACED: &str = "replaced";
 
-/// Loading the page again could lose this. A member may be writing.
-fn is_busy(session: Session, shown: Shown) -> bool {
+/// Loading the page again could lose something.
+fn is_busy(session: Session, keeping: Keeping, shown: Shown) -> bool {
     let document = window().document();
     let dialog = document.and_then(|d| d.query_selector("dialog").ok().flatten());
-    session.is_writing() || dialog.is_some() || *shown.lost.peek()
+    let on_its_way = session.busy() || keeping.is_changing();
+    session.is_writing() || on_its_way || dialog.is_some() || *shown.lost.peek()
 }
 
 #[component]
 pub fn Newer(shown: Shown) -> Element {
-    let session = use_context::<Session>();
+    let (session, keeping) = (use_context::<Session>(), use_context::<Keeping>());
     let mut newer = use_signal(|| false);
     let mut left = use_signal(|| None::<u32>);
     let mut later = use_signal(|| false);
@@ -113,7 +114,7 @@ pub fn Newer(shown: Shown) -> Element {
                 continue;
             }
             let hidden = window().document().is_some_and(|d| d.hidden());
-            let next = if failed || is_busy(session, shown) || (*later.peek() && !hidden) {
+            let next = if failed || is_busy(session, keeping, shown) || (*later.peek() && !hidden) {
                 since = None;
                 None
             } else if hidden {

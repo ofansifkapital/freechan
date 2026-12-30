@@ -171,10 +171,10 @@ impl Session {
         self.writings.write().clear();
     }
 
-    /// Whether a member is logged in, or was until another tab logged out, and left something unsent.
+    /// Whether something is not sent yet. Another tab may have logged out since.
     pub fn is_writing(self) -> bool {
         let empty = Writing::default();
-        self.member.read().is_some() || self.writings.read().values().any(|w| *w != empty)
+        self.writings.read().values().any(|w| *w != empty)
     }
 
     /// Whether something is on its way.
