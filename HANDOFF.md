@@ -1,8 +1,8 @@
 # Handoff
 
-Written on commit: 11a29d8
+Written on commit: d3a651f
 Date: 30 December 2026
-Branch: claude/new-id-published
+Branch: claude/vanity-decided
 
 Done: sessions 1 to 12, new posts by themselves (14), staying logged in (15), keeping threads, testchan's move, and "New ID" on testchan.
 **testchan, the trial board, is on the real Freenet**, with the contracts of `0a8a369` and the webUI of `11a29d8`. Its address has been given out. New members can make their
@@ -12,9 +12,10 @@ The order from here:
 
 1. The user merges this branch, which has only this file.
 2. **Next session: make new threads faster** (16). The user said yes on 30 December, in a session of its own.
-3. The questions below, one at a time.
-4. **With the next webUI that we publish: the buttons at the top in lowercase.** See "Decided, and not built yet".
-5. Later, the line "Send this line to the person who invited you." becomes a link to our lobby on River.
+3. **By 3 January: the webUI's contract accepts a free number beside its key** (21). A session of its own. Decided on 30 December. The real board cannot start without it.
+4. The questions below, one at a time.
+5. **With the next webUI that we publish: the buttons at the top in lowercase.** See "Decided, and not built yet".
+6. Later, the line "Send this line to the person who invited you." becomes a link to our lobby on River.
 
 ## Decided, and not built yet
 
@@ -42,7 +43,8 @@ admin themselves, one at a time, and give them a check that they can see with th
 can picture and a small real example, not with definitions: a box with a glass front, the webUI in it, and `page.wasm` as its lock.
 
 What freechan is: `docs/what-freechan-is.md`. How we work: `AGENTS.md`. We finish it with the user, one topic per session, in the
-order below. The aim for the launch with the real keys is 1 January.
+order below. The user's plan of 30 December: the heavy work is finished by 3 January, then they and their friends use testchan until 10 January, with only repairs and
+small changes. The launch with the real keys comes after that.
 
 ## Keeping threads
 
@@ -91,14 +93,16 @@ tests that failed before, except for a click that could get lost (only read). No
 
 One at a time, in this order.
 
-1. **Which way to a vanity address, and how many letters?** See 21. Recommended: the free number, because no secret key takes part in the search. It must be decided before the launch.
-2. **How many notes may a page hold?** A full front page takes 1.3 s to check with few authors, and 3.0 s when all 4,000 notes have
+1. **How many notes may a page hold?** A full front page takes 1.3 s to check with few authors, and 3.0 s when all 4,000 notes have
    different ones (measured on a Core Ultra 7 155H). Freenet stops a check after 5 s. The user finds this fast enough, and says to
    think of a Raspberry Pi 5 at least. Measure on a Pi during the trial, then ask once more.
-3. **May a page load a new version by itself for a member who is logged in?** Until now the answer was never. But members now stay
+2. **May a page load a new version by itself for a member who is logged in?** Until now the answer was never. But members now stay
    logged in, so their pages would hardly ever do it. Now a new version could wait only while something is being written.
 
 ## What the last sessions did
+
+**The security of a vanity address** (30 December). A talk, and nothing was built. The result is in 21. Tested on the way: a key made by the code of "New ID" logs in to an
+OpenSSH server, also as a whole SkeletonKey with a certificate below it, and another key does not.
 
 **"New ID" on testchan** (30 December). The user typed every command: a copy of the board's folder, `tools/build.sh page`, and `freechan-admin page`. The contracts, both delegates and
 `board.json` in the new webUI are the same files as before, and the address stayed. The user's own node gives out exactly the file that was built. Their other node showed the new webUI too. There the user
@@ -325,27 +329,28 @@ The numbers are those of 25 December. Older notes may use others.
     - Show the member's own post at once, show the progress of an upload, and retry when a node is busy.
 17. **The admin's help against floods.** `freechan-admin` should find posts with dates in the future, to ban their members, and send the
     notes that were pushed out to the front page again. No new limits for members without asking.
-21. **A vanity address for the webUI.** The user would like the address of the real board to start with a word of their choice, in any mix of
-    capitals. Ask them for the word, and never write it here. It is a luxury, but it must be settled before the launch, because the address
-    stays for the life of the board. Investigate first, then decide with the user:
-    - The address is a hash of the built `freechan-page` and its settings, which are the public page key (read in the source). So the only way
-      is to try until one fits. Each further letter makes that many times longer, and base58 has no `0`, `O`, `I` or `l`.
-    - Measured with throwaway keys, and each address that was found was worked out again as Freenet does it. Average times on this computer, all 8 processors, calculated from
-      the speed of one:
+21. **A vanity address for the webUI.** The address of the real board shall start with a word that the user chose, in any mix of capitals. Ask them for it, and never write it
+    here or in `freevain`.
 
-      | letters, in any mix of capitals | a new page key for each try: 40,000 a second and processor | a free number beside the key: 4.8 million |
-      | --- | --- | --- |
-      | 4 | 38 s | at once |
-      | 5 | 37 min | 18 s |
-      | 6 | 18 h | 9 min |
-      | 7 | 43 days | 9 h |
+    **Decided on 30 December: a free number beside the key.** The page key is made once, with `ssh-keygen`, and the search only counts up a public number of 8 bytes. So no search program ever
+    handles a secret key, and a faulty one gives a wrong address, which everyone can see, but never a weak key. The other way, a new page key for each try, is dropped.
 
-      A search can take three times as long, or end at once. Other words of the same length differ: these are for the user's.
-    - **A new page key for each try** changes no contract. But the search handles secret keys, so only the user may run it, offline, and a vault is often slower.
-    - **A free number** has no secrets, so any computer may search. But `freechan-page` must allow 8 more bytes in its settings, and `freechan-admin` must know the number. It reads exactly 32 today. A changed
-      `page.wasm` gives new boards other addresses. testchan keeps its own file. Only before the launch.
-    - The word proves nothing: anybody can search for an address that starts in the same way. So members must compare the whole address, or use a link that they trust.
-    - No generator for Freenet was found (one search on the web, and the clones here).
+    **To do here, before the launch:**
+    - `freechan-page` accepts the 32 bytes of the key, and after them 8 more. It checks the signature with the key as today, and ignores the number. It can never change after the
+      launch, so test it well and let a fresh agent review it. Settle with the user whether it also accepts the key alone.
+    - `freechan-admin` reads the number from the board's folder. Without one it does what it does today, because testchan has none.
+    - Tests: testchan's address stays the same, and its present `page.wasm` accepts a webUI packed by the new `freechan-admin`. **testchan keeps its own file. Never copy the new
+      one into its folder.** What is signed and how it is packed must not change, or testchan gets no new webUI.
+    - Explain to the user at the start why the contracts insist on 32 bytes. They asked for it. Those of Freenet itself, River, Mail and Raven do too (read).
+    - `docs/launch.md`: the order is the final `page.wasm`, then the page key, then the search, and then `freechan-admin` works the address out again from the `page.pub` that the user made. If
+      the file or the key changes after the search, the number is worthless.
+    - `docs/launch.md` also tells members what to compare before they paste a SkeletonKey: **the word and the five characters after it**. The word alone proves nothing. Anybody with
+      such a card finds another address with it in about 20 minutes. With five more characters, 1,000 cards need about 800 years (calculated, at a guessed 1 billion tries a second for each). And a
+      page that suddenly asks for "Import ID" is suspicious, because the node remembers the login.
+
+    **The search has a project of its own**, `freevain`, in `~/.local/gits/freevain`. Its `HANDOFF.md` says what to do there. It is public, so it does not mention this board. It is a fork of
+    `freenet-keygen-cuda`, which searches on an NVIDIA card but makes a new key for each try. `freenet-vanity-id` uses a free number as we do, but only on the processor and for one exact spelling. The user's
+    card works on this computer (tested by the user). If that way fails, our own simple search needs about 9 hours on 8 processors for the user's word (calculated from a measured speed).
 18. **Launch.** Final build, real keys, publish. This is a new board with new addresses, and trial posts do not come along.
 
 After the launch:
@@ -389,4 +394,4 @@ What the documents do not say already.
 - Explain formats with a small real example, and call things by one name: the *source* is the text we write; a *contract file* is the built
   rules; a *box* is a contract file with its settings and contents; a *list* is the front page or a tag page.
 - The smaller problems are acceptable for the trial, but not for the launch.
-- 29 December and 1 January are aims, not deadlines. Do the work well, and see when it is ready.
+- The dates are aims, not deadlines. Do the work well, and see when it is ready.
