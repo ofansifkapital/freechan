@@ -159,6 +159,53 @@ test("what is written comes back when a member was logged out in another tab, bu
   await expect(field(app, "Link to a file")).toHaveValue("");
 });
 
+test("a page follows a login in another tab only when its post is not on its way any more", async ({ page, app }) => {
+  // What is opened while this is true never gets through. The page looks who is logged in on others.
+  let holds = false;
+  let answers = 0;
+  const held: (() => void)[] = [];
+  await page.routeWebSocket(/contract.command/, (socket) => {
+    if (holds) return void held.push(() => socket.close());
+    const node = socket.connectToServer();
+    socket.onMessage((message) => node.send(message));
+    node.onMessage((message) => {
+      answers++;
+      socket.send(message);
+    });
+  });
+  await page.reload();
+  await login(app);
+  const mine = await app.locator(".login .author").textContent();
+  // Only the page's own looks bring answers then.
+  await button(app, "live:on").click();
+  await start(app, "On its way");
+  const tab = await page.context().newPage();
+  await tab.goto(page.url());
+
+  holds = true;
+  await button(app, "Send").click();
+  await expect(app.getByText("Sending the post ...")).toBeVisible();
+  await expect.poll(() => held.length).toBeGreaterThan(0);
+  holds = false;
+  await logout(inside(tab));
+  await login(inside(tab), second);
+  const theirs = await inside(tab).locator(".login .author").textContent();
+  expect(theirs).not.toBe(mine);
+
+  const before = answers;
+  await back(page);
+  await expect.poll(() => answers).toBeGreaterThan(before);
+  await page.waitForTimeout(1000);
+  await expect(app.locator(".login .author")).toHaveText(mine!);
+  await expect(app.getByText("Sending the post ...")).toBeVisible();
+
+  for (const close of held) close();
+  await expect(app.getByText("Sending the post ...")).toHaveCount(0);
+  await expect(field(app, "Title")).toHaveValue("On its way");
+  await back(page);
+  await expect(app.locator(".login .author")).toHaveText(theirs!);
+});
+
 test("while a key is on its way, nothing pretends to stop it", async ({ page, app }) => {
   // The node hears it later.
   await page.routeWebSocket(/contract.command/, (socket) => {
