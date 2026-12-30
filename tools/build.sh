@@ -5,7 +5,7 @@
 #   build.sh contracts <folder>    the contracts: index, thread, reputation and page, as .wasm
 #   build.sh page <board>          the webUI of the board in this folder, as page.tar.xz there
 #   build.sh delegates <folder>    the delegates, as .wasm
-#   build.sh tools <folder>        freechan-admin
+#   build.sh tools <folder>        freechan-admin, and in raspberry-pi the one for a Raspberry Pi
 #
 # contracts/built holds the contracts that boards use. Another file there gives every box a new
 # address, and another delegates/built/skeletonkey-delegate.wasm logs everyone out. CARGO_TARGET_DIR works as usual. "page" needs wasm-bindgen.
@@ -15,7 +15,7 @@ command="${1:-}"; [ ${#} = 2 ] || { sed -n 's/^#   //p' "${0}"; exit 1; }
 mkdir -p "${2}"; folder="$(cd "${2}" && pwd)"
 cd "$(dirname "${0}")/.."
 built="${CARGO_TARGET_DIR:-target}"
-wasm=wasm32-unknown-unknown; linux=x86_64-unknown-linux-musl
+wasm=wasm32-unknown-unknown; linux=x86_64-unknown-linux-musl; pi=aarch64-unknown-linux-musl
 # A program holds the names of its source files, to say where it failed.
 export RUSTFLAGS="--remap-path-prefix=${CARGO_HOME:-${HOME}/.cargo}=/cargo --remap-path-prefix=${PWD}=/freechan"
 
@@ -59,7 +59,11 @@ page)
     xz -9 --force "${folder}/page.tar" ;;
 tools)
     export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
-    cargo build -q --release -p freechan-tools --bin freechan-admin --target ${linux}
-    cp "${built}/${linux}/release/freechan-admin" "${folder}/" ;;
+    export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
+    rustup -q target add ${pi}
+    cargo build -q --release -p freechan-tools --bin freechan-admin --target ${linux} --target ${pi}
+    mkdir -p "${folder}/raspberry-pi"
+    cp "${built}/${linux}/release/freechan-admin" "${folder}/"
+    cp "${built}/${pi}/release/freechan-admin" "${folder}/raspberry-pi/" ;;
 *) sed -n 's/^#   //p' "${0}"; exit 1 ;;
 esac
