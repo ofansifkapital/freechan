@@ -1,8 +1,8 @@
 # Handoff
 
-Written on commit: c391c30
+Written on commit: 51ea11e
 Date: 30 December 2026
-Branch: claude/small-faults
+Branch: claude/skellybot-plan
 
 Done: sessions 1 to 12, new posts by themselves (14), staying logged in (15), faster new threads (16), keeping threads, "New ID", the number beside the key of the webUI (21), and the small faults.
 **testchan, the trial board, has the webUI of commit c391c30 since the night of 30 December**, at the address that is new since that day. The user published it themselves. The old address shows the same
@@ -10,11 +10,13 @@ board, with its old webUI. The user has not told their friends the new address y
 
 The order from here, as the user agreed on 30 December. Heavy work ends on 3 January.
 
-1. **Next session: testing with the first friend on testchan**, until 10 January. The user tells them the new address, and certifies their key. Not tried yet on the real network: a reply, a vote, a ban, a key that was made there and certified, and a move of a board that has posts to
-   new contracts. Also not tried: a phone, Safari, and the user's Raspberry Pi, which is a 4.
-2. **The launch** (18). Before it, `freevain` must work. What its search needs is final now: `contracts/built/page.wasm`. The real page key comes from the user.
+1. **Next session: the user plays the first friend on testchan**, on their other node, with a key that they certify by hand. Not tried yet on the real network: a reply, a vote, a ban (on a spare
+   key), a key that was made there and certified, and a move of a board that has posts to new contracts. Also not tried: a phone, Safari, and the user's Raspberry Pi, which is a 4.
+2. **Skellybot, only signing** (19), so that friends can get their certificates from it. The user wants it for the testing until 10 January, so build it before 3 January.
+3. Until 10 January, real friends use testchan. Only repairs and small changes. `freevain` gets ready.
+4. **The launch** (18). Before it, `freevain` must work. What its search needs is final now: `contracts/built/page.wasm`. The real page key comes from the user.
 
-Help against floods (17) comes before the launch if there is time, or after it. After the launch: 13, 19, 20, and the line "Send this line to the person who invited you." becomes a
+Help against floods (17) comes before the launch if there is time, or after it. After the launch: 13, the payments of 19, 20, and the line "Send this line to the person who invited you." becomes a
 link to our lobby on River.
 
 ## What must not change, and how to work
@@ -353,10 +355,18 @@ After the launch:
 13. **The read-only website**, for readers without Freenet: plain HTML and CSS, without JavaScript, so it also works in Tor Browser at its
     strictest setting. Discuss with the user where its pages come from: no program of ours runs beside a node any more. Then our web
     server must stop passing pages from the node; see the private notes.
-19. **Selling keys for Monero.** No website, but a bot in a public room on River, on the user's Raspberry Pi, with a wallet that can only
-    view. The user's idea: `/skellykey <public key>`, answered with the certificate. The bot should first tell newcomers to come under a
-    fresh name, because whoever reads the room can tie that name to all their posts. The user watches the room and bans false bots by hand.
-    `docs/keys.md`, "How people get in". Older idea: a separate address whose view key is public, so that anyone can check what came in.
+19. **Skellybot**, a bot in a public room on River. The user's idea of 30 December, which replaces `/skellykey`: somebody writes `/skellybot sign <public key>`, and the bot answers there with the
+    certificate. Perhaps in a repository of its own, `skellybot.git`: decide that with the user first.
+    - **First, before 10 January: only signing**, for the testing with friends on testchan. It has an issuer key of its own, never the admin's or the one that the user certifies with. The admin approves that key and publishes
+      the webUI once: `docs/launch.md`, "A second issuer". A stolen key is banned like any issuer, so copy the bot's `issued` often.
+    - It never sees a secret key. It gives the certificate, not the whole SkeletonKey: the member adds it below their secret key. It must refuse and warn when somebody pastes a secret key into the room.
+    - What exists (read, not tried): `riverctl message stream --subscribe` reports new messages, and as JSON, `riverctl message reply` answers, and `freechan-admin certify` signs without a Freenet node. The certificate
+      has about 560 characters (calculated), and a room allows 1,000 for a message by default. `riverctl` 0.2.38 is installed here. `tools/build.sh` does not build `freechan-admin` for a Raspberry Pi yet.
+    - The text of a message comes from strangers: take only a key of the right form, and never give the rest to a shell.
+    - Open, ask the user: who gets a key while it is free, because anyone in a public room can ask for as many as they like. And where the bot runs.
+    - The bot tells newcomers to come under a fresh name, because whoever reads the room can tie that name to all their posts. The user watches the room and bans false bots by hand.
+    - **Later:** a payment in Monero for each signature, with a wallet that can only view, and a promo code as an optional field of `sign`. Everyone in the room can read a code, so one that works many times is soon known to all.
+      `docs/keys.md`, "How people get in". Older idea: a separate address whose view key is public, so that anyone can check what came in.
 20. **A client for Emacs.** The user wants to write `freechan.el`. Give it a small command-line program on the shared client code that
     prints JSON, as `riverctl` does for River.
     It also saves the threads outside Freenet, under `~/freechan/<name of the board>/threads/`, as mbsync does with mail. If it saves the signed
