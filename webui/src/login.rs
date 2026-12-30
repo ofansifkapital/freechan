@@ -159,6 +159,13 @@ fn New(done: EventHandler<()>) -> Element {
     }
 }
 
+const OUTLINE: &str = "-----BEGIN OPENSSH PRIVATE KEY-----
+...
+-----END OPENSSH PRIVATE KEY-----
+-----BEGIN SKELETONKEY CERTIFICATE-----
+ssh-ed25519-cert-v01@openssh.com AAAA...
+-----END SKELETONKEY CERTIFICATE-----";
+
 #[component]
 fn Import(board: Board, done: EventHandler<()>) -> Element {
     let session = use_context::<Session>();
@@ -182,7 +189,7 @@ fn Import(board: Board, done: EventHandler<()>) -> Element {
             aria_label: "SkeletonKey",
             spellcheck: false,
             autocomplete: "off",
-            placeholder: "-----BEGIN OPENSSH PRIVATE KEY-----",
+            placeholder: OUTLINE,
             value: "{text}",
             oninput: move |event| text.set(event.value()),
         }
