@@ -1,27 +1,37 @@
 # Handoff
 
-Written on commit: 70e94d1
+Written on commit: 11a29d8
 Date: 30 December 2026
-Branch: claude/night-handoff
+Branch: claude/new-id-published
 
-Done: sessions 1 to 12, new posts by themselves (14), staying logged in (15), keeping threads, and testchan's move.
-**testchan, the trial board, is on the real Freenet**, with the contracts and the webUI of `0a8a369`. Its address has been given out. "New ID" is built, but
-testchan does not have it yet.
-
-In the night to 30 December the user slept, and Claude worked alone. The last review came back only in the morning. Nothing was published, posted or pushed, and testchan was not touched. There are four branches,
-each on top of the one before: `claude/new-id`, `claude/impostors`, `claude/remove-annals`, and `claude/night-handoff`, which has only this file. Merge them in this order, or only the
-last one, which brings all.
+Done: sessions 1 to 12, new posts by themselves (14), staying logged in (15), keeping threads, testchan's move, and "New ID" on testchan.
+**testchan, the trial board, is on the real Freenet**, with the contracts of `0a8a369` and the webUI of `11a29d8`. Its address has been given out. New members can make their
+own key there.
 
 The order from here:
 
-1. The user merges.
-2. **Bring "New ID" to testchan.** It changes only the webUI, so no `move`: `tools/build.sh page ${board}`, then `freechan-admin page ${board}`. The address stays. The user types
-   both, with `docs/launch.md` open. Then new members can make their own key.
-3. **Next session: make new threads faster** (16). The user said yes on 30 December, in a session of its own.
-4. The questions below, one at a time.
+1. The user merges this branch, which has only this file.
+2. **Next session: make new threads faster** (16). The user said yes on 30 December, in a session of its own.
+3. The questions below, one at a time.
+4. **With the next webUI that we publish: the buttons at the top in lowercase.** See "Decided, and not built yet".
 5. Later, the line "Send this line to the person who invited you." becomes a link to our lobby on River.
 
-**From now on neither delegate may change**: both came with this webUI. Another `skeletonkey-delegate` logs everyone out, and another `freechan-delegate` forgets which threads
+## Decided, and not built yet
+
+**The buttons at the upper right in lowercase, each as one word**, decided by the user on 30 December. It is not worth a webUI of its own, so it goes along with the next one.
+
+```
+live:on  new-id  import-id          nobody is logged in
+live:on  export-id  log-out         a member is logged in
+```
+
+- There is no space in `live:on` and `live:off`. This replaces the older decision that "Live: on" stays.
+- Sentences that name a button follow, such as `Then click "Import ID"`, or people look for a button that does not exist. So do `docs/launch.md`, `docs/keys.md` and
+  `docs/design.md`, and the browser tests.
+- The buttons inside the windows stay as they are, such as "Take this name" and "I have saved it": they are answers in plain language.
+- Not asked: whether the headings of these windows, such as "New ID", change too.
+
+**From now on neither delegate may change**: members have both since testchan's move. Another `skeletonkey-delegate` logs everyone out, and another `freechan-delegate` forgets which threads
 people keep.
 
 **How the user wants to work**, said on 29 December when a session went too fast: say what a step does, then wait for their yes, also when the step
@@ -90,6 +100,10 @@ One at a time, in this order.
 
 ## What the last sessions did
 
+**"New ID" on testchan** (30 December). The user typed every command: a copy of the board's folder, `tools/build.sh page`, and `freechan-admin page`. The contracts, both delegates and
+`board.json` in the new webUI are the same files as before, and the address stayed. The user's own node gives out exactly the file that was built. Their other node showed the new webUI too. There the user
+made keys with "New ID" and "Another name", and saw the board as before. Not tried yet on the real network: a key made there, certified and brought back with "Import ID". That comes with the first friend.
+
 **"New ID"** (`claude/new-id`). `docs/keys.md`, "The SkeletonKey", and `docs/launch.md`, "Letting members in". Decided by the user: people may make another key until they like the
 name, and for now the page says "Send this line to the person who invited you." Making a key and writing it as a text is in `client/src/member.rs` now, for every client.
 Whoever closed the window too early gets the line again: "Import ID" shows it when the certificate is missing. The delegate is the same.
@@ -153,7 +167,7 @@ The user tried staying logged in on 28 December, before the second review: all s
 
 **A key is certified only once.** `freechan-admin certify` refuses a key that this issuer has admitted already. A second certificate is
 the admin's error, says the user, and whoever lost their SkeletonKey gets no help. In the boxes the older of two certificates still
-counts, so that all copies agree; the user agreed to keep that. testchan's programs, built from `master`, do not refuse yet.
+counts, so that all copies agree; the user agreed to keep that. testchan's programs refuse too.
 
 In a real Firefox (153, without a screen) importing, exporting, signing and logging out work. There we also found that after a move, a
 reply to one's own thread could fail for good. It came from the archive. The repair, `05c77fa`, went with it: no other box needs it (read, and tested for a tag page).
@@ -203,7 +217,8 @@ A stress test of the real network gets a board of its own, `stresschan`.
 ## On this computer, outside the repository
 
 - `~/freechan-private-notes.md`: what must not be public, with the state of our VPS and of the user's Raspberry Pi. Never copy it here.
-- `~/freechan-admin`: `programs`, built on 29 December from `0a8a369`, and `freechan_test`, the folder of testchan. The two copies that end in `.before-move` can go when the user agrees. **It is the only record of
+- `~/freechan-admin`: `programs`, built on 29 December from `0a8a369`, and `freechan_test`, the folder of testchan. The two copies that end in `.before-move` can go when the user agrees, and so
+  can `freechan_test.before-new-id`, which has the webUI from before "New ID". **`freechan_test` is the only record of
   what was signed and which webUI was the last**, so the user should keep a copy. It has the public halves of three throwaway keys. The secret halves are in the user's vault. The forwarders of these keys were started by hand, so they
   are gone after a restart: put them into `rc.local` then.
 - `~/freechan-webui-work`: tools for tests. `. env.sh` sets the paths, `bin1` has Freenet 1.0.0 and `fdev`, `par.sh <packages>` runs
@@ -362,7 +377,7 @@ What the documents do not say already.
 - The look: as close to sofiechan as we can. What differs: our logo, tags written as `/ general / craft /`, "12 posts" with the first
   post counted, a list of all tags below the threads, a slightly darker grey, and no sign for "connected". The buttons to vote are
   disabled on one's own posts.
-- "Live: on" stays as it is. "Get SkeletonKey" waits for the bot.
+- "Get SkeletonKey" waits for the bot.
 - Members convert their files themselves, and see to hidden data such as places.
 - The list of rude words that names must not contain is good as it is. After the trial starts, a change would rename members.
 - A ban removes everything that the member wrote, except the first posts of threads they started. Simple is worth the loss.
