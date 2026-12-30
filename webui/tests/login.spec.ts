@@ -299,7 +299,7 @@ test("a new member makes a key here, and gets in with it and its certificate", a
   await page.reload();
   const alert = app.getByRole("alert");
   const bring = async (certificate: string) => {
-    await app.getByLabel("Certificate").fill(certificate);
+    await box(app).fill(secret + certificate);
     await button(app, "Import").click();
   };
   await button(app, "import-id").click();
@@ -315,13 +315,6 @@ test("a new member makes a key here, and gets in with it and its certificate", a
   await expect(alert).toContainText("damaged");
   await expect(app.locator(".login .author")).toHaveCount(0);
   await bring(certificate);
-  await expect(app.getByRole("dialog")).toContainText("You are logged in");
-  await expect(app.locator(".login .author")).toHaveText(mine);
-  const whole = await box(app).inputValue();
-  expect(whole).toBe(secret + certificate);
-  await button(app, "Close").click();
-  await logout(app);
-  await login(app, whole);
   await expect(app.locator(".login .author")).toHaveText(mine);
   await expect(app.getByRole("dialog")).toHaveCount(0);
 });

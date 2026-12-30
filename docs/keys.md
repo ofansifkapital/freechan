@@ -141,8 +141,8 @@ A new member needs the issuer once:
 3. The certificate comes back.
 
 "New ID" takes its random numbers from the browser. Members may make another key until they like the name. The page
-shows the public half only after they say that they saved the secret one, and keeps nothing. "Import ID" takes the key and the certificate, in one text or
-two. After two it offers the whole SkeletonKey to save. Without a certificate it shows the public half again.
+shows the public half only after they say that they saved the secret one, and keeps nothing. The member adds the certificate below the
+secret key, in the same file: together they are the SkeletonKey, which "Import ID" takes. Without a certificate it shows the public half again.
 
 The admin can also make the whole SkeletonKey and hand it out. That is simpler, but then the admin has
 seen the secret.

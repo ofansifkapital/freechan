@@ -161,7 +161,8 @@ Qubes asks once for each member. `certify` is better, because then you never hav
    `ssh-ed25519 AAAA... zhoosughzuul.c6de3d`
 2. Put that line in quotes after `certify`. It prints a certificate in a frame, with the member's name. Compare
    the name with the one in the line, which anyone could have changed.
-3. Send them the whole certificate. They click "Import ID", and bring the secret key and the certificate.
+3. Send them the whole certificate. They add it below their secret key, in the same file: together they are the SkeletonKey.
+   Then they click "Import ID", and choose that file.
 
 On Linux or macOS, a member can also make the key without the webUI. Without `-C ""` it would name their account and
 their computer. `freechan` is the secret key, and the line for you is in `freechan.pub`:

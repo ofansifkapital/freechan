@@ -154,7 +154,7 @@ fn New(done: EventHandler<()>) -> Element {
         } else {
             p { "Send this line to the person who invited you. It is not secret, but whoever sees it knows your name here." }
             Text { label: "Public key", text: public_text(&id, &own).trim_end(), done }
-            p { "You get a certificate back. Then click \"Import ID\", and bring your secret key and the certificate." }
+            p { "You get a certificate back. Add it below your secret key, in the same file. Together they are your SkeletonKey. Then click \"Import ID\"." }
         }
     }
 }
@@ -164,37 +164,19 @@ fn Import(board: Board, done: EventHandler<()>) -> Element {
     let session = use_context::<Session>();
     let waits = use_signal(|| false);
     let mut text = use_signal(String::new);
-    let mut certificate = use_signal(String::new);
-    // Of two parts.
-    let mut whole = use_signal(|| None::<String>);
     let mut wrong = use_signal(|| None::<String>);
     let import = move |_| {
-        let (board, parts) = (board.clone(), format!("{text}\n{certificate}"));
-        let was_whole = certificate.peek().trim().is_empty();
-        let ended = move |()| {
-            if whole.peek().is_none() {
-                done.call(())
-            }
-        };
-        finish(waits, wrong, EventHandler::new(ended), async move {
-            let member = Member::read(&parts, &board)?;
+        let (board, text) = (board.clone(), text());
+        finish(waits, wrong, done, async move {
+            let member = Member::read(&text, &board)?;
             key_holder().await?.keep(&member).await?;
             session.log_in(member.pass(), board);
-            if let (false, Ok(mut whole)) = (was_whole, whole.try_write()) {
-                *whole = Some(member.export());
-            }
             Ok(())
         })
     };
-    if let Some(text) = whole() {
-        return rsx! {
-            h2 { "You are logged in" }
-            Key { text, done }
-        };
-    }
     rsx! {
         h2 { "Import ID" }
-        p { "Paste your SkeletonKey or your secret key here, or choose the file you keep it in. It stays in your Freenet node until you log out. Everyone who uses this computer can write as you until then." }
+        p { "Paste your SkeletonKey here, or choose the file you keep it in. It stays in your Freenet node until you log out. Everyone who uses this computer can write as you until then." }
         // Some browsers send text to a server to check its spelling.
         textarea {
             aria_label: "SkeletonKey",
@@ -219,16 +201,6 @@ fn Import(board: Board, done: EventHandler<()>) -> Element {
                 }
             },
         }
-        p { "If you got the certificate alone, paste it here:" }
-        textarea {
-            class: "short",
-            aria_label: "Certificate",
-            spellcheck: false,
-            autocomplete: "off",
-            placeholder: "ssh-ed25519-cert-v01@openssh.com",
-            value: "{certificate}",
-            oninput: move |event| certificate.set(event.value()),
-        }
         if let Some(wrong) = &*wrong.read() {
             p { role: "alert", "{wrong}" }
         }
@@ -250,7 +222,10 @@ fn Export(board: Board, done: EventHandler<()>) -> Element {
     rsx! {
         h2 { "Export ID" }
         match &*key.read() {
-            Some(Ok(text)) => rsx! { Key { text: text.clone(), done } },
+            Some(Ok(text)) => rsx! {
+                p { "This is your SkeletonKey. Whoever has it can write in your name, so show it to nobody. Keep a copy in a safe place: nobody can give you a lost one again." }
+                Text { label: "SkeletonKey", text: text.clone(), file: "skeletonkey.txt", done }
+            },
             other => rsx! {
                 if let Some(Err(why)) = other {
                     p { role: "alert", "{why}" }
@@ -262,14 +237,6 @@ fn Export(board: Board, done: EventHandler<()>) -> Element {
                 }
             },
         }
-    }
-}
-
-#[component]
-fn Key(text: String, done: EventHandler<()>) -> Element {
-    rsx! {
-        p { "This is your SkeletonKey. Whoever has it can write in your name, so show it to nobody. Keep a copy in a safe place: nobody can give you a lost one again." }
-        Text { label: "SkeletonKey", text, file: "skeletonkey.txt", done }
     }
 }
 
