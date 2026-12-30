@@ -1,42 +1,26 @@
 # Handoff
 
-Written on commit: 8ac3bc2
+Written on commit: c3246b9
 Date: 30 December 2026
-Branch: claude/page-number
+Branch: claude/faster-threads
 
-Done: sessions 1 to 12, new posts by themselves (14), staying logged in (15), keeping threads, "New ID" on testchan, and **the number beside the key of the webUI** (21).
-**testchan, the trial board, is on the real Freenet, since 30 December at a new address**, with the new contract for its webUI. Its other contracts and its webUI are the same as
-before. The old address shows the same board. The user has not told their friends the new address yet, as far as we know.
+Done: sessions 1 to 12, new posts by themselves (14), staying logged in (15), faster new threads (16), keeping threads, "New ID", and the number beside the key of the webUI (21).
+**testchan, the trial board, has the new webUI since the evening of 30 December**, at the address that is new since that day. The user published it themselves. The old address shows the same
+board, with its old webUI. The user has not told their friends the new address yet, as far as we know.
 
-The order from here, agreed with the user on 30 December:
+The order from here. The user agreed to it on 30 December, but had the small faults after the testing: ask whether they may come first.
 
-1. **Next session: make new threads faster** (16), by 3 January. The same new webUI brings **the buttons at the top in lowercase**, see "Decided, and not built yet". The user
-   looked for these buttons on testchan today, so do not forget them. Publishing keeps the address, so nobody has to log in again.
+1. **Next session: the small faults** under "Left alone" and "Known and left alone", one at a time with the user. They are acceptable for the trial, but not for the launch. Heavy work ends on 3 January.
 2. Until 10 January, testing with friends on testchan. Not tried yet on the real network: a reply, a vote, a ban, a key that was made there and certified, and a move of a board that has posts to
    new contracts. Also not tried: a phone, Safari, and the user's Raspberry Pi, which is a 4.
-3. Go through the small faults under "Left alone" and "Known and left alone" with the user. They are acceptable for the trial, but not for the launch.
-4. **The launch** (18). Before it, `freevain` must work. What its search needs is final now: `contracts/built/page.wasm`. The real page key comes from the user.
+3. **The launch** (18). Before it, `freevain` must work. What its search needs is final now: `contracts/built/page.wasm`. The real page key comes from the user.
 
 Help against floods (17) comes before the launch if there is time, or after it. After the launch: 13, 19, 20, and the line "Send this line to the person who invited you." becomes a
 link to our lobby on River.
 
-## Decided, and not built yet
+## What must not change, and how to work
 
-**The buttons at the upper right in lowercase, each as one word**, decided by the user on 30 December. It is not worth a webUI of its own, so it goes along with the next one.
-
-```
-live:on  new-id  import-id          nobody is logged in
-live:on  export-id  log-out         a member is logged in
-```
-
-- There is no space in `live:on` and `live:off`. This replaces the older decision that "Live: on" stays.
-- **Only these buttons change.** The headings of the windows, all sentences and the documents still say "New ID" and "Import ID", decided on 30 December. So does the question of `skeletonkey-delegate`, which cannot change.
-- The buttons inside the windows stay as they are, such as "Take this name" and "I have saved it".
-
-**A page may load a new version by itself, also for a member who is logged in**, decided on 30 December. It waits only while something could be lost: unsent text or a picked file, a post, a vote or a click on "Keep"
-on its way, or an open window. Pages that are open when this webUI is published still have the old rule, so their members click "Reload" once more.
-
-**From now on `contracts/built/page.wasm` must not change either**: the search for the real address uses this file (sha256 `807a8d55...`). Any change to `contracts/freechan-page` or to what it
+**From now on `contracts/built/page.wasm` must not change**: the search for the real address uses this file (sha256 `807a8d55...`). Any change to `contracts/freechan-page` or to what it
 uses in `common/`, also an update of a package or of the compiler, can give another file. Then the address and a number that was found are worth nothing.
 
 **Neither delegate may change**: members have both since testchan's move. Another `skeletonkey-delegate` logs everyone out, and another `freechan-delegate` forgets which threads
@@ -97,6 +81,29 @@ the delegate, tried it on a real node, and found it fit to be released as it is.
 tests that failed before, except for a click that could get lost (only read). Nobody else has read these last repairs. They do not touch the delegate.
 
 ## What the last sessions did
+
+**Faster new threads** (30 December, `claude/faster-threads`). The user answered seven questions, one at a time, before any code. Built:
+
+- The box of a new thread is made at once, without a change that fails first (`make` in `client/src/moved.rs`).
+- The picture and its preview go out at the same time, and the form says "Sending the file ..." and then "Sending the post ...". Freenet gives one answer when it is done, so there is no percentage.
+  The file goes before the post, so that nobody finds a post without its video.
+- The five buttons at the upper right are lowercase: `live:on`, `new-id`, `import-id`, `export-id`, `log-out`. **Only these.** Headings, sentences and documents keep "New ID" and the others, and so does
+  the question of `skeletonkey-delegate`, which cannot change.
+- A page loads a new version by itself also for a member who is logged in. It waits only while something could be lost. `docs/design.md`, "Moving to new contracts", lists what.
+
+Decided against: `freechan-admin tags` does not make the pages of new tags, because the admin can start the first thread under each. A post is not shown before Freenet has it. Nothing is sent again by
+itself when a node is busy: "Try again" does it, and the logs of the user's node from 27 to 30 December show nothing of ours that was refused for this.
+
+Measured: a new thread with a picture on 14 private nodes with 50 ms of delay each way took 7.9, 5.3 and 8.0 s before, and 3.5, 0.7 and 3.6 s now. On the real network, once: 7.8 s, of which the files took 3.4 s. The
+one before took 28 s, but it was the first under its tags.
+
+Tested: 199 Rust tests, all 72 browser tests with Freenet 1.0.2, and contracts and delegates are the same files as before. A fresh agent found nothing that loses anything, and two small faults: after a refused
+post an empty form held up the new version for ever, and a page could load while "Keep" was fetching files. Both are repaired, with a test that fails without each repair, and the agent read the repairs too.
+Left alone: a page waits long while "Keep" looks for a file that nobody has, up to 2 minutes for each round. "Reload" works meanwhile. A name typed without any text, and the place in a long thread, are not kept.
+"Live: off" goes back to on.
+
+The user published it with three commands: a copy of the board's folder, `tools/build.sh page`, whose file had the same sha256 as one that was built elsewhere, and `freechan-admin page`. An open page of theirs counted
+down and loaded it. Not seen on the real network: a page of a member who is logged in doing the same. It needs the next new webUI, because pages from before had the old rule.
 
 **The number beside the key** (30 December, `claude/page-number`). `docs/launch.md`, "Starting a board", "What members compare" and "Another address for the webUI". Decided by the user:
 the contract takes only a key together with a number, the number is in the text file `page.number`, and `freechan-admin` knows only this form.
@@ -229,7 +236,7 @@ A stress test of the real network gets a board of its own, `stresschan`.
 the home folder. What old builds left there was deleted with the user's yes, except `keep/target` and `night2/lab/target`, so other tools need a build first. The paths in the scripts were changed too, but not every script was run again.
 
 - `~/freechan-private-notes.md`: what must not be public, with the state of our VPS and of the user's Raspberry Pi. Never copy it here.
-- `~/freechan-admin`: `testchan`, the folder of the board, and `programs`, whose `freechan-admin` was built on 30 December from `8ac3bc2`. **`testchan` is the only record of what was signed and which webUI was
+- `~/freechan-admin`: `testchan`, the folder of the board, and `programs`, whose `freechan-admin` was built on 30 December from `8ac3bc2`. It need not be built again for the last session. `testchan.before-faster-threads` is the copy from before the last webUI, and can go when the user agrees. **`testchan` is the only record of what was signed and which webUI was
   the last**, so the user should keep a copy. `freechan_test` is the folder of the old address, and only `programs.before-number` can publish there. Never admit or ban from that folder.
   The secret keys are in the user's vault. The forwarders of these keys were
   started by hand, so they are gone after a restart: put them into `rc.local` then.
@@ -238,7 +245,7 @@ the home folder. What old builds left there was deleted with the user's yes, exc
 - `~/freechan-work/voting`: the tests of voting and of staying logged in. `env.sh` sets the paths. Start the scripts with `sh`. The voting tests need a fresh
   board, or old votes make them fail. `ff.py` tries the login in a real Firefox. `moves.sh` runs only the moves, and `break.py` takes checks out of the
   voting code to see whether tests notice.
-- `~/freechan-claudia`: Claude's own SkeletonKey for testchan, and `post.cjs`, which posts there and logs out again. Each post needs the user's yes.
+- `~/freechan-claudia`: Claude's own SkeletonKey for testchan, and `post.cjs`, which posts a thread there, says how long each step took, and logs out again. Each post needs the user's yes, also for the picture.
 - `~/freechan-work/keep`: `allkeep.sh <name>` makes a fresh private test board in `~/freechan-work/keep/<name>` and runs every browser test on it (about 5 minutes, only
   once at a time). `scale/` keeps a thread of any size with the real delegate, also from two tabs at once, on a network that `net.sh 1 start G`,
   `A` and `K` starts. `results/` has the logs. No board there is running. The boards `board` to `board9`, and `driver` with the trial delegate, can go when the
@@ -246,11 +253,13 @@ the home folder. What old builds left there was deleted with the user's yes, exc
 - `~/freechan-work/night2`: the night to 30 December. `suite.sh <name> <projects>` starts a fresh private board in a network namespace of its own and runs a part of the browser
   tests there, so several run side by side. `ffnew.py` tries "New ID" in a real Firefox. `slownet.sh <name> <nodes> <delay>` times each step of a new thread on slow private nodes. `lab/` has the programs
   for that and for the vanity addresses. No board there is running.
+- `~/freechan-work/speed`: `bin` has Freenet 1.0.2. `suite.sh <name> <projects>` is the newer one of `night2`, with that Freenet: the whole set took 5 minutes as four boards side by side, `reading login`, `keep live`, `writing`,
+  and `node move`. `timing.rs` and `slownet.sh` time new threads with the client's own code, on slow private nodes. Both need a build first.
 - `~/freechan-work/rehearsal`: the rehearsal. `net.sh` starts three private nodes, `use.cjs` plays the members. Can go after the trial.
 - `~/freechan-work/node-work`: the source of Freenet 1.0.0, and networks of 5 and 14 nodes. Keep it until after the trial.
 - `~/freechan-survey.md` and `~/freechan-work/survey-work`: keep them until the launch. The cards (`t_...`) are the notes of an earlier
   agent, in `watch/freenet-watch/kanban.db` there.
-- Can go when the user agrees: after the trial `~/freechan-work/night`, after the launch `~/freechan-work/ssh-work` and `~/freechan-work/audit-work`. The disk has 200 GB since 28 December.
+- Can go when the user agrees: after the trial `~/freechan-work/night`, after the launch `~/freechan-work/ssh-work` and `~/freechan-work/audit-work`. `target` in this repository has 27 GB of build output, and can go too. The disk has 200 GB since 28 December.
 
 Freenet runs here as a user service that updates itself, connected to the real network on port 7509. **Never test on that node.** Use
 copies of the programs, so that an update cannot change them halfway, and give every test node its own `--ws-api-port`.
@@ -315,23 +324,8 @@ The numbers are those of 25 December. Older notes may use others.
 12. **Keys made in the browser: done**, but for the link to our lobby room on River, where the user or a bot signs the key. The page must then say to join under a fresh name, because
     whoever reads the room can tie that name to the key. Find out: how River's invitation links with a proof of work behave, whether they expire, and
     where the board keeps the link.
-16. **Faster posting.** Why claudia's first thread took 28 s is known now. The log of the real node (only read), step by step: 12.5 s went into three searches for boxes
-    that cannot exist yet, 9.3 s into making those three, 1.4 s into getting ready to make the thread, and 4 s into the picture and its preview. When we change a box that a node does
-    not have, Freenet first looks for it on the network, for up to 15 s (`ORIGINATOR_AUTO_FETCH_WAIT`). `deliver` always changes first and makes the box only after the no. For a new thread that
-    is always in vain. For the pages of the tags it happened because this was the first thread under them, so it does not come back there.
-
-    On 14 private nodes with 50 ms of delay each way, the same steps took 23.1 and 16.9 s, and a second thread under the same tags 9.7 and 8.2 s. When the thread was made
-    without asking first, 2.3 and 6.3 s. On 3 nodes without delay everything took 0.1 to 3.6 s, which is why we never saw it. Making a box takes 0.2 to 7 s, by chance: its program of 0.5 MB goes along
-    (assumed to be the reason).
-
-    **Decided on 30 December: make the box of a new thread at once.** Making one that exists merges the two, so this is safe. Saves 3 to 4 s on each new thread, and changes no contract.
-
-    Decided on 30 December, one question at a time:
-    - Yes: the picture and its preview go out at the same time. The file still goes before the post, so that nobody finds a post without its video.
-    - Yes: "Sending the file ..." and then "Sending the post ...". Freenet gives one answer when it is done, so there is no percentage.
-    - No: `freechan-admin tags` does not make the pages of new tags. The admin can start the first thread under each.
-    - No: the member's own post is not shown before Freenet has it.
-    - No: nothing is sent again by itself when a node is busy. "Try again" does it, and the logs of the user's node from 27 to 30 December show no post, vote or file that was refused for this.
+16. **Faster posting: done**, see above. What is left of the time on the real network is Freenet's own work of making boxes, 0.2 to 7 s each, by chance: the program of 0.5 MB goes along (assumed to be the reason).
+    When we change a box that a node does not have, Freenet first looks for it on the network, for up to 15 s (`ORIGINATOR_AUTO_FETCH_WAIT`). This still happens for the first thread under a tag.
 17. **The admin's help against floods.** `freechan-admin` should find posts with dates in the future, to ban their members, and send the
     notes that were pushed out to the front page again. No new limits for members without asking.
 21. **A vanity address for the webUI.** The address of the real board shall start with a word that the user chose, in any mix of capitals. Ask them for it, and never write it
