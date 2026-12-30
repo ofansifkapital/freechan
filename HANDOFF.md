@@ -1,6 +1,6 @@
 # Handoff
 
-Written on commit: 51ea11e
+Written on commit: ae11a5d
 Date: 30 December 2026
 Branch: claude/skellybot-plan
 
@@ -363,7 +363,8 @@ After the launch:
     - What exists (read, not tried): `riverctl message stream --subscribe` reports new messages, and as JSON, `riverctl message reply` answers, and `freechan-admin certify` signs without a Freenet node. The certificate
       has about 560 characters (calculated), and a room allows 1,000 for a message by default. `riverctl` 0.2.38 is installed here. `tools/build.sh` does not build `freechan-admin` for a Raspberry Pi yet.
     - The text of a message comes from strangers: take only a key of the right form, and never give the rest to a shell.
-    - Open, ask the user: who gets a key while it is free, because anyone in a public room can ask for as many as they like. And where the bot runs.
+    - Decided by the user on 30 December: it runs on their Raspberry Pi, and while a key is free, it signs at most 10 a day, for everybody together. It works directly on `riverctl`. The user's `riverjabber`, in
+      `~/.local/gits/riverjabber`, is related, but its XMPP part is not needed: look there only for how it talks to River.
     - The bot tells newcomers to come under a fresh name, because whoever reads the room can tie that name to all their posts. The user watches the room and bans false bots by hand.
     - **Later:** a payment in Monero for each signature, with a wallet that can only view, and a promo code as an optional field of `sign`. Everyone in the room can read a code, so one that works many times is soon known to all.
       `docs/keys.md`, "How people get in". Older idea: a separate address whose view key is public, so that anyone can check what came in.
