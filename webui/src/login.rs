@@ -307,6 +307,14 @@ fn Text(
             copied.set(if done { "Copied" } else { "Press Ctrl+C" });
         }
     };
+    // Part of a key is no copy of it.
+    let all = move || {
+        shown.peek().as_ref().is_some_and(|shown| {
+            let (start, end) = (shown.selection_start(), shown.selection_end());
+            let text = shown.value().trim_end().len() as u32;
+            start == Ok(Some(0)) && end.is_ok_and(|end| end >= Some(text))
+        })
+    };
     rsx! {
         textarea {
             class: if file.is_none() { "short" },
@@ -315,7 +323,7 @@ fn Text(
             spellcheck: false,
             autocomplete: "off",
             value: "{text}",
-            oncopy: move |_| taken.call(()),
+            oncopy: move |_| if all() { taken.call(()) },
             onmounted: move |event| shown.set(Some(event.data().as_web_event().unchecked_into())),
         }
         p { class: "buttons",

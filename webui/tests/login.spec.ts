@@ -286,7 +286,11 @@ test("a new key can also be copied, with the button or by hand", async ({ page, 
     await button(app, "Take this name").click();
     await expect(save).toBeDisabled();
     if (byHand) {
-      await app.getByLabel("Secret key").click();
+      // One word is not a copy.
+      await app.getByLabel("Secret key").dblclick();
+      await page.keyboard.press("Control+C");
+      await page.waitForTimeout(500);
+      await expect(save).toBeDisabled();
       await page.keyboard.press("Control+A");
       await page.keyboard.press("Control+C");
     } else {
