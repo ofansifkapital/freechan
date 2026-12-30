@@ -18,5 +18,5 @@ test("the page recovers by itself when the node restarts", async ({ page, app })
   await expect(app.locator("article.post").nth(1)).toBeVisible();
   // The key is still there.
   await page.reload();
-  await expect(button(app, "Log out")).toBeVisible();
+  await expect(button(app, "log-out")).toBeVisible();
 });

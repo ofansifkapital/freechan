@@ -110,7 +110,7 @@ test("a board moves to new contracts with all its posts", async ({ page, app }) 
   // The new version can write, also in a thread that nobody has opened since.
   await button(member, "Reload").click();
   await expect(member.locator(`#board:not([data-build="${old}"])`)).toHaveCount(1);
-  await expect(button(member, "Log out")).toBeVisible();
+  await expect(button(member, "log-out")).toBeVisible();
   await member.getByRole("link", { name: "front page" }).click();
   await member.locator(`h2 a[href="${links[22]}"]`).click();
   const text = `After the move ${Date.now()}`;
@@ -129,7 +129,7 @@ test("a page says that there is a new version, and waits when it is told to", as
   await logout(inside(tab));
   await tab.close();
   await back(page);
-  await expect(button(app, "Import ID")).toBeVisible();
+  await expect(button(app, "import-id")).toBeVisible();
   await promisify(execFile)(script, ["move", folder]);
   // It does not throw away what a member wrote before another tab logged out.
   await expect(banner(app)).toContainText("What you are writing is lost then", { timeout: 70_000 });

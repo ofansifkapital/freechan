@@ -36,11 +36,11 @@ pub fn Login(board: Board) -> Element {
                         since: pass.credential.since(),
                     },
                 }
-                button { onclick: move |_| open.set(Some(Open::Export)), "Export ID" }
-                button { disabled: session.busy(), onclick: move |_| open.set(Some(Open::LogOut)), "Log out" }
+                button { onclick: move |_| open.set(Some(Open::Export)), "export-id" }
+                button { disabled: session.busy(), onclick: move |_| open.set(Some(Open::LogOut)), "log-out" }
             } else if *session.known.read() {
-                button { onclick: move |_| open.set(Some(Open::New)), "New ID" }
-                button { onclick: move |_| open.set(Some(Open::Import)), "Import ID" }
+                button { onclick: move |_| open.set(Some(Open::New)), "new-id" }
+                button { onclick: move |_| open.set(Some(Open::Import)), "import-id" }
             }
         }
         if let Some(what) = open() {
