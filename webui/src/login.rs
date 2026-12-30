@@ -107,7 +107,7 @@ fn LogOut(done: EventHandler<()>) -> Element {
     };
     rsx! {
         h2 { "Log out" }
-        p { "This removes your SkeletonKey from your Freenet node, and logs out all your tabs. Do you have a copy of it? Without one, you can never write as this member again. \"Export ID\" gives you one. What you wrote here and did not send is lost too." }
+        p { "This removes your SkeletonKey from your Freenet node, and logs out all your tabs. Do you have a copy of it, with the certificate below the secret key? Without one, you can never write as this member again. \"Export ID\" gives you one. What you wrote here and did not send is lost too." }
         if let Some(wrong) = &*wrong.read() {
             p { role: "alert", "{wrong}" }
         }

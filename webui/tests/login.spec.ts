@@ -69,7 +69,7 @@ test("a member stays logged in, and only a yes to Freenet's question gives the k
   await expect(app.getByRole("dialog")).toHaveCount(0);
 
   await button(app, "log-out").click();
-  await expect(app.getByRole("dialog")).toContainText("Do you have a copy of it?");
+  await expect(app.getByRole("dialog")).toContainText("Do you have a copy of it, with the certificate below the secret key?");
   await button(app, "Cancel").click();
   await expect(button(app, "log-out")).toBeVisible();
   await logout(app);
@@ -306,7 +306,7 @@ test("a new member makes a key here, and gets in with it and its certificate", a
   await app.getByLabel("File with your SkeletonKey").setInputFiles(await saved.path());
   await expect(box(app)).toHaveValue(secret);
   await bring("");
-  await expect(alert).toContainText(`send this line to the person who invited you: ${open}`);
+  await expect(alert).toContainText(`If you have it, add it below your secret key. If not, send this line to the person who invited you: ${open}`);
   const programs = `${process.env.CARGO_TARGET_DIR ?? "../../target"}/x86_64-unknown-linux-gnu/debug`;
   const { stdout: certificate } = await promisify(execFile)(`${programs}/freechan-admin`, ["certify", folder, open]);
   await bring(second.slice(second.indexOf("-----BEGIN SKELETONKEY")));

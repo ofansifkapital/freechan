@@ -266,7 +266,7 @@ pub fn certificate_text(certificate: &Certificate, issuer: &Id, member: &Id) -> 
 fn read_certificate(text: &str, member: &Id) -> Result<Vec<u8>, String> {
     let (_, after) = text.rsplit_once(CERTIFICATE).ok_or_else(|| {
         let line = public_text(member, &name(member));
-        format!("The certificate is missing. It starts with {CERTIFICATE}. To get one, send this line to the person who invited you: {line}")
+        format!("The certificate is missing. It starts with {CERTIFICATE}. If you have it, add it below your secret key. If not, send this line to the person who invited you: {line}")
     })?;
     // A comment can follow.
     let certificate: String = unfold(after).chars().take(LENGTH).collect();
