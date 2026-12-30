@@ -217,7 +217,7 @@ Left alone:
 ## The trial
 
 `wasm-bindgen` is not on the user's path, and `tools/build.sh page` stops without it. Use the copy that is here already, the same version:
-`PATH=~/freechan-webui-work/tools/bin:${PATH} tools/build.sh page ${board}`
+`PATH=~/freechan-work/webui-work/tools/bin:${PATH} tools/build.sh page ${board}`
 
 1. Done on 27 December. Each signature opens a connection of its own, so Qubes asks each time: `members 10` asks ten times.
 2. Done on 28 December. The board is testchan, its short name `trial`, its folder `~/freechan-admin/testchan`. Friends make their own keys, so
@@ -229,34 +229,32 @@ A stress test of the real network gets a board of its own, `stresschan`.
 
 ## On this computer, outside the repository
 
-**Our folders fill the home directory**, about 100 GB. We tidy up with the user after this file is written, so a folder that is named here and is gone was deleted on purpose.
-Make no new ones there that stay after a session.
+**All our work folders are in `~/freechan-work`** since the evening of 30 December. New boards and builds go there too, and are deleted at the end of the session. Make no new folder directly in
+the home folder. What old builds left there was deleted with the user's yes, except `keep/target` and `night2/lab/target`, so other tools need a build first. The paths in the scripts were changed too, but not every script was run again.
 
 - `~/freechan-private-notes.md`: what must not be public, with the state of our VPS and of the user's Raspberry Pi. Never copy it here.
 - `~/freechan-admin`: `testchan`, the folder of the board, and `programs`, whose `freechan-admin` was built on 30 December from `8ac3bc2`. **`testchan` is the only record of what was signed and which webUI was
   the last**, so the user should keep a copy. `freechan_test` is the folder of the old address, and only `programs.before-number` can publish there. Never admit or ban from that folder.
-  `freechan_test.before-move`, `freechan_test.before-new-id` and `programs.before-move` can go when the user agrees. The secret keys are in the user's vault. The forwarders of these keys were
+  The secret keys are in the user's vault. The forwarders of these keys were
   started by hand, so they are gone after a restart: put them into `rc.local` then.
-- `~/freechan-webui-work`: tools for tests. `. env.sh` sets the paths, `bin1` has Freenet 1.0.0 and `fdev`, `par.sh <packages>` runs
+- `~/freechan-work/webui-work`: tools for tests. `. env.sh` sets the paths, `bin1` has Freenet 1.0.0 and `fdev`, `par.sh <packages>` runs
   Rust tests side by side, and `commit.sh` commits what is staged in the way that `AGENTS.md` wants.
-- `~/freechan-voting`: the tests of voting and of staying logged in. `env.sh` sets the paths. Start the scripts with `sh`. The voting tests need a fresh
+- `~/freechan-work/voting`: the tests of voting and of staying logged in. `env.sh` sets the paths. Start the scripts with `sh`. The voting tests need a fresh
   board, or old votes make them fail. `ff.py` tries the login in a real Firefox. `moves.sh` runs only the moves, and `break.py` takes checks out of the
   voting code to see whether tests notice.
-- `~/freechan-move`: the rehearsal of the move, 1.6 GB. Everything there is stopped, and it can go when the user agrees.
 - `~/freechan-claudia`: Claude's own SkeletonKey for testchan, and `post.cjs`, which posts there and logs out again. Each post needs the user's yes.
-- `~/freechan-keep`: `allkeep.sh <name>` makes a fresh private test board in `~/freechan-keep/<name>` and runs every browser test on it (about 5 minutes, only
+- `~/freechan-work/keep`: `allkeep.sh <name>` makes a fresh private test board in `~/freechan-work/keep/<name>` and runs every browser test on it (about 5 minutes, only
   once at a time). `scale/` keeps a thread of any size with the real delegate, also from two tabs at once, on a network that `net.sh 1 start G`,
   `A` and `K` starts. `results/` has the logs. No board there is running. The boards `board` to `board9`, and `driver` with the trial delegate, can go when the
-  user agrees. So can `~/freechan-ban`, whose board is stopped, `~/freechan-review-keep` and `~/freechan-review-delegate-last`.
-- `~/freechan-night2`: the night to 30 December. `suite.sh <name> <projects>` starts a fresh private board in a network namespace of its own and runs a part of the browser
+  user agrees.
+- `~/freechan-work/night2`: the night to 30 December. `suite.sh <name> <projects>` starts a fresh private board in a network namespace of its own and runs a part of the browser
   tests there, so several run side by side. `ffnew.py` tries "New ID" in a real Firefox. `slownet.sh <name> <nodes> <delay>` times each step of a new thread on slow private nodes. `lab/` has the programs
   for that and for the vanity addresses. No board there is running.
-- `~/freechan-rehearsal`: the rehearsal. `net.sh` starts three private nodes, `use.cjs` plays the members. Can go after the trial.
-- `~/freechan-node-work`: the source of Freenet 1.0.0, and networks of 5 and 14 nodes. Keep it until after the trial.
-- `~/freechan-survey.md` and `~/freechan-survey-work`: keep them until the launch. The cards (`t_...`) are the notes of an earlier
+- `~/freechan-work/rehearsal`: the rehearsal. `net.sh` starts three private nodes, `use.cjs` plays the members. Can go after the trial.
+- `~/freechan-work/node-work`: the source of Freenet 1.0.0, and networks of 5 and 14 nodes. Keep it until after the trial.
+- `~/freechan-survey.md` and `~/freechan-work/survey-work`: keep them until the launch. The cards (`t_...`) are the notes of an earlier
   agent, in `watch/freenet-watch/kanban.db` there.
-- Can go when the user agrees: `~/freechan-review-voting`, `~/freechan-review-delegate`, `~/freechan-review-repairs`, `~/freechan-review-last`, `~/freechan-review-third`, `~/freechan-review-fourth`. After the trial
-  `~/freechan-night`, after the launch `~/freechan-ssh-work` and `~/freechan-audit-work`. The disk has 200 GB since 28 December.
+- Can go when the user agrees: after the trial `~/freechan-work/night`, after the launch `~/freechan-work/ssh-work` and `~/freechan-work/audit-work`. The disk has 200 GB since 28 December.
 
 Freenet runs here as a user service that updates itself, connected to the real network on port 7509. **Never test on that node.** Use
 copies of the programs, so that an update cannot change them halfway, and give every test node its own `--ws-api-port`.
