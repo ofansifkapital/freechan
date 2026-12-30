@@ -311,8 +311,8 @@ sends only what was public already.
 6. Open the front page and a few threads, and leave the tab open for two minutes. That carries them. Freenet
    needs a minute to be sure that a new box is not there yet.
 
-A page that is open loads the new webUI by itself, after a countdown. One where a member is logged in only says that there is a new
-version, until they click "Reload". Text that they have not sent is lost then.
+A page that is open loads the new webUI by itself, after a countdown, and whoever is logged in stays logged in. While something could be lost, such as
+text that is not sent, it only says that there is a new version, until the member sends it or clicks "Reload".
 
 The webUI stays at its address because its own box keeps its rules, `${board}/contracts/page.wasm`. `move` never
 replaces that file. The one in `contracts/built` is only for new boards.

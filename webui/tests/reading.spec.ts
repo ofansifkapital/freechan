@@ -23,7 +23,7 @@ test("one link after another opens, over the same connection", async ({ page, ap
     socket.on("close", () => connections.delete(socket));
   });
   await page.reload();
-  await expect(app.getByRole("button", { name: "Import ID" })).toBeVisible();
+  await expect(app.getByRole("button", { name: "import-id" })).toBeVisible();
   // Asking who is logged in takes a short one of its own.
   await expect(() => expect(connections.size).toBe(1)).toPass();
   const [first] = connections;

@@ -21,13 +21,13 @@ export const box = (app: FrameLocator) => app.getByRole("textbox", { name: "Skel
 
 /** The login belongs to the node, so tests that run at the same time share it. */
 export async function isLoggedIn(app: FrameLocator) {
-  await expect(button(app, "Import ID").or(button(app, "Log out"))).toBeVisible();
-  return button(app, "Log out").isVisible();
+  await expect(button(app, "import-id").or(button(app, "log-out"))).toBeVisible();
+  return button(app, "log-out").isVisible();
 }
 
 export async function login(app: FrameLocator, text = key) {
   if (await isLoggedIn(app)) return;
-  await button(app, "Import ID").click();
+  await button(app, "import-id").click();
   await box(app).fill(text);
   await button(app, "Import").click();
   // Another tab can log in first, and then the form is there, but behind the window.
@@ -36,9 +36,9 @@ export async function login(app: FrameLocator, text = key) {
 
 export async function logout(app: FrameLocator) {
   if (!(await isLoggedIn(app))) return;
-  await button(app, "Log out").click();
+  await button(app, "log-out").click();
   await button(app, "I have a copy, log out").click();
-  await expect(button(app, "Import ID")).toBeVisible();
+  await expect(button(app, "import-id")).toBeVisible();
 }
 
 /** As when the member comes back to this tab. A browser without a screen does not say so. */

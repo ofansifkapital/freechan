@@ -105,20 +105,35 @@ pub async fn deliver<P: Place>(
     place: &P,
     contents: &P::Held,
 ) -> Result<(), String> {
-    let (address, contents) = (place.address(board), pack(contents));
-    if node.update(address, contents.clone()).await.is_ok() {
+    if node
+        .update(place.address(board), pack(contents))
+        .await
+        .is_ok()
+    {
         return Ok(());
     }
+    make(node, board, code, place, contents).await
+}
+
+/// As `deliver`, for a box that is new: Freenet looks for one that it does not have before it
+/// changes it, and that takes seconds. If the box is there all the same, this adds to it.
+pub(crate) async fn make<P: Place>(
+    node: &mut Node,
+    board: &Board,
+    code: &impl AsyncFn(&'static str) -> Result<Vec<u8>, String>,
+    place: &P,
+    contents: &P::Held,
+) -> Result<(), String> {
     let code = code(P::PROGRAM).await?;
     let hash: CodeHash = *ContractCode::from(&code[..]).hash();
-    if hash != *address.code_hash() {
+    if hash != *place.address(board).code_hash() {
         return Err(format!(
             "the file of the contract \"{}\" is damaged",
             P::PROGRAM
         ));
     }
     let settings = pack(&place.settings(board));
-    node.put(contract(&code, settings), contents).await
+    node.put(contract(&code, settings), pack(contents)).await
 }
 
 /// The contents of a box, or of its newest predecessor if Freenet cannot find it. The older box

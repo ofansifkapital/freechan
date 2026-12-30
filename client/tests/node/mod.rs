@@ -43,6 +43,8 @@ pub struct Delegates {
     pub full: bool,
     /// Their notes cannot be read. Freenet says that there is none, and refuses to write over it.
     pub damaged: HashSet<DelegateKey>,
+    /// How often a box that nobody has should be changed. Freenet looks for it first, for seconds.
+    pub searches: usize,
     /// Boxes that Freenet goes on looking for.
     pub sought: HashSet<ContractInstanceId>,
 }
@@ -297,7 +299,10 @@ pub async fn node_with_delegates() -> (String, Store, Arc<Mutex<Delegates>>) {
                                             },
                                         ))
                                     }
-                                    None => Err("missing contract".to_string().into()),
+                                    None => {
+                                        known.lock().unwrap().searches += 1;
+                                        Err("missing contract".to_string().into())
+                                    }
                                 },
                                 _ => panic!("not expected"),
                             },

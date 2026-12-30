@@ -89,6 +89,13 @@ impl Keeping {
         self.todo.peek().get(&thread).and_then(|todo| todo.choice)
     }
 
+    /// Whether a click is not done yet, or files are on their way.
+    pub fn is_changing(self) -> bool {
+        let states = self.states.read();
+        let waits = |state: &State| matches!(state, State::Starting | State::LettingGo);
+        !self.busy.read().is_empty() || states.values().any(waits)
+    }
+
     /// The last click, if it is not done yet.
     fn clicked(self, thread: Id) -> Option<bool> {
         match self.states.peek().get(&thread) {

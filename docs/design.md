@@ -173,6 +173,8 @@ stays wrong by one, because an answer was lost and then
 - the member votes in another tab before this one tries again;
 - the thread has the vote, and the member never clicks on that post again.
 
+It also stays wrong when five tries have failed and the page then loads a new version, which it may do by itself.
+
 The votes in the threads are right all the same. Only the weight of a member comes from these counts, and there each voter
 counts once, however often they voted.
 
@@ -321,10 +323,10 @@ the same, and brings the ban there (tested).
 
 `client/src/send.rs` does this, for every client:
 
-1. The preview and the file, if there are any, each in its own box.
+1. The preview and the file, if there are any, each in its own box, at the same time.
 2. Read the front page, for the tags and the bans of the board. The bans go along to every box below.
 3. The post, to its thread. For a reply, look first whether the thread is there. For a new
-   thread, make the box.
+   thread, make the box at once.
 4. **Read the thread again.** A box does not say that it left a post out, and a refused post
    must not leave notes that lead nowhere. What is in the thread shows why: the member is banned
    or has too many replies, or the thread is closed or full.
@@ -333,8 +335,9 @@ the same, and brings the ban there (tested).
    in one delivery**: a small copy of the box that holds both. Sent one after the other, both
    are lost if the thread is too old to be listed.
 
-A box is changed first, and only made if that fails, because then nobody has it yet. Send one
-change at a time: an error does not say which change it is about.
+Any other box is changed first, and only made if that fails, because then nobody has it yet. Freenet looks for
+a box that it does not have for some seconds before it says no, so a box that is certainly new is made without asking. Send one
+change at a time on each connection: an error does not say which change it is about.
 
 Freenet cannot change several boxes as one step. When something fails, the same signed post is
 sent again to all of them. That is safe, because sending the same record twice changes nothing.
@@ -343,7 +346,7 @@ sent again to all of them. That is safe, because sending the same record twice c
 
 The webUI follows the box of the page that is open, and stops when the reader leaves it. So apart from what it keeps, the node
 keeps no more up to date than somebody looks at. Each change brings the whole box again. "Live: on" in the header turns this off and
-on. The tab forgets the choice when it closes, because Freenet lets a page keep nothing.
+on. The tab forgets the choice when it closes or loads a new version, because Freenet lets a page keep nothing.
 
 ## Moving to new contracts
 
@@ -369,8 +372,8 @@ River. `client/src/moved.rs` does it for every client:
 
 A page that was opened before the move still writes to the old boxes. `webui/src/version.rs` follows the box of the
 webUI itself. When that changes, it waits until the node serves another build, and offers to load it. As in River,
-a page that is seen counts down first, and one in the background loads by itself. A member's page only says so,
-because loading it again would lose what they are writing.
+a page that is seen counts down first, and one in the background loads by itself. The login stays. While something could be lost, the
+page only says that there is a new version: something is written or on its way, "Keep" is at work, or a window is open.
 
 Each build of the webUI is in a folder that is named after its contents. Freenet tells browsers nothing about how
 long they may keep a file, and they could mix an old program with a new page for days (read in the source, and seen
