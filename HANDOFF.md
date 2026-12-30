@@ -1,19 +1,18 @@
 # Handoff
 
-Written on commit: c3246b9
+Written on commit: c391c30
 Date: 30 December 2026
-Branch: claude/faster-threads
+Branch: claude/small-faults
 
-Done: sessions 1 to 12, new posts by themselves (14), staying logged in (15), faster new threads (16), keeping threads, "New ID", and the number beside the key of the webUI (21).
-**testchan, the trial board, has the new webUI since the evening of 30 December**, at the address that is new since that day. The user published it themselves. The old address shows the same
+Done: sessions 1 to 12, new posts by themselves (14), staying logged in (15), faster new threads (16), keeping threads, "New ID", the number beside the key of the webUI (21), and the small faults.
+**testchan, the trial board, has the webUI of commit c391c30 since the night of 30 December**, at the address that is new since that day. The user published it themselves. The old address shows the same
 board, with its old webUI. The user has not told their friends the new address yet, as far as we know.
 
-The order from here. The user agreed to it on 30 December, but had the small faults after the testing: ask whether they may come first.
+The order from here, as the user agreed on 30 December. Heavy work ends on 3 January.
 
-1. **Next session: the small faults** under "Left alone" and "Known and left alone", one at a time with the user. They are acceptable for the trial, but not for the launch. Heavy work ends on 3 January.
-2. Until 10 January, testing with friends on testchan. Not tried yet on the real network: a reply, a vote, a ban, a key that was made there and certified, and a move of a board that has posts to
+1. **Next session: testing with the first friend on testchan**, until 10 January. The user tells them the new address, and certifies their key. Not tried yet on the real network: a reply, a vote, a ban, a key that was made there and certified, and a move of a board that has posts to
    new contracts. Also not tried: a phone, Safari, and the user's Raspberry Pi, which is a 4.
-3. **The launch** (18). Before it, `freevain` must work. What its search needs is final now: `contracts/built/page.wasm`. The real page key comes from the user.
+2. **The launch** (18). Before it, `freevain` must work. What its search needs is final now: `contracts/built/page.wasm`. The real page key comes from the user.
 
 Help against floods (17) comes before the launch if there is time, or after it. After the launch: 13, 19, 20, and the line "Send this line to the person who invited you." becomes a
 link to our lobby on River.
@@ -63,7 +62,7 @@ Built on the same day. What it cannot do, and what the user decided about it:
 - **About four full threads with pictures fill the list of 4,096 subscriptions** that a node remembers, for all apps together. This comes from one
   delegate for each box. Keeping goes on beyond that, but after a restart the thread must be opened once. The user was told.
 
-Known and left alone:
+Known, and left alone for good (the user agreed on 30 December):
 
 - A post can name a box of up to 50 MB that is not ours. It is loaded once by whoever keeps the thread, up to 8 at a time, and then refused for good.
 - A file whose box is there but does not have the name in the post counts as "not found yet", and is asked for at each visit (assumed).
@@ -81,6 +80,22 @@ the delegate, tried it on a real node, and found it fit to be released as it is.
 tests that failed before, except for a click that could get lost (only read). Nobody else has read these last repairs. They do not touch the delegate.
 
 ## What the last sessions did
+
+**The small faults** (30 December, `claude/small-faults`). Went through every one with the user. **What this file still lists as "left alone" stays that way, also for the launch. Do not bring it up again.**
+The user's measure: freechan stays small, and a mistake of a member who pastes too much is not our problem. Repaired:
+
+- In "New ID", "I have saved it" unlocks only after a copy of the whole key, or a click on "Save as a file". One copied word was enough before.
+- "Copy it by hand", where a browser refuses to copy. It said "Press Ctrl+C".
+- **"Import ID" has one box, for the SkeletonKey: the secret key with the certificate below it.** "New ID" tells the member to put them together in one file. The second box is gone, and so is the window that offered
+  the whole key after an import in two parts. The empty box shows the outline of both parts, which was the user's idea.
+- Without a certificate, the page says to add it below the secret key, or else to ask for one. "Log out" asks for a copy with the certificate.
+- A test notices now if the page follows a login elsewhere while a post is on its way.
+
+Tested: 199 Rust tests and all 73 browser tests on private networks, and after the last two commits the client's Rust tests and the 15 browser tests of logging in. Contracts and delegates are the same files as before. A fresh agent
+read the changes before those two commits, tried them in Firefox and in Chromium as a phone, and found no way to lose or leak a key. It asked for the clearer words. Left alone: on a phone, a certificate that is pasted after the file was
+chosen can land inside the key, and the page calls the key damaged; "Cancel" and a new try help. No test covers "Copy it by hand".
+
+The user published it, and once more after the last change, and saw both. The copy from before is `testchan.before-small-faults`.
 
 **Faster new threads** (30 December, `claude/faster-threads`). The user answered seven questions, one at a time, before any code. Built:
 
@@ -127,8 +142,7 @@ Tested on private networks: 195 Rust tests, all 72 browser tests, and the steps 
 client (`16a1edb`), with the client's Rust tests and the 14 browser tests of logging in. Not tested: the real network, a phone, Safari.
 A fresh agent found no way for the key to leak, but whoever copied the public line lost the copied secret key. Now the member says "I have saved it" first, and the two are never
 shown together. The same agent read the repair, and found it fit for members. It also found that a damaged secret key showed the line of another one: repaired in `16a1edb`, which nobody
-else has read. Left alone, all small: a sentence after the certificate that names its first word makes it "damaged"; copying a few letters by hand also counts as a
-copy; and "Press Ctrl+C", shown when a browser refuses to copy, means nothing on a phone.
+else has read. Left alone: a sentence after the certificate that names its first word makes it "damaged".
 
 **Impostors** (`claude/impostors`): the admin bans them. In `docs/launch.md`, "The admin's duties".
 
@@ -198,14 +212,14 @@ A fresh agent reviewed these two removals. It found that a ban could miss a thre
 the banned member, on a board that never moved. Repaired, with a test in Rust and one in the browser that fail without the repair. After the repairs: 170 Rust tests, all 67 browser tests, and
 `fdev verify-merge` on 239 sets of copies of all three boxes. **The repair itself was not reviewed.**
 
-Left alone:
+Left alone for good, as the user agreed on 30 December:
 
 - After a move, a vote can take a minute or two to reach the reputation box, because Freenet needs about a minute to give up on a
   box that is missing. It goes on by itself.
 - A count in the reputation box can stay wrong by one when an answer is lost. `docs/design.md`, "Sending a vote", lists the cases.
 - When a node restarts, Freenet loads the page again, and unsent text is lost.
 - If the board drops an issuer, a member with a certificate from it looks logged out, and only the same key with a new certificate can log
-  in on that node. A change of the page alone can repair this.
+  in on that node. A change of the page alone can repair this. Our tools and guides never drop one (read): they add issuers, or ban them.
 - `certify` looks only in the list of the issuer that signs. So after an issuer key was stolen, a member can get a second certificate from
   the new one. That is on purpose: whoever the ban of the old issuer threw out by mistake needs it.
 - An import that fails after Escape has closed its window does not say why. The page goes on saying that nobody is logged in.
@@ -214,8 +228,6 @@ Left alone:
 - A member's first two ballots in one thread can have the same date, 0, if the first is slow. Then the older vote can win there (read, not
   tested). The page shows it, and a click corrects it. In the reputation box this is repaired.
 - When a member clicks twice on a vote within a second, "received" can disappear early. The vote is right.
-- No test notices if the page follows a login elsewhere while a post is on
-  its way.
 
 ## The trial
 
@@ -236,7 +248,7 @@ A stress test of the real network gets a board of its own, `stresschan`.
 the home folder. What old builds left there was deleted with the user's yes, except `keep/target` and `night2/lab/target`, so other tools need a build first. The paths in the scripts were changed too, but not every script was run again.
 
 - `~/freechan-private-notes.md`: what must not be public, with the state of our VPS and of the user's Raspberry Pi. Never copy it here.
-- `~/freechan-admin`: `testchan`, the folder of the board, and `programs`, whose `freechan-admin` was built on 30 December from `8ac3bc2`. It need not be built again for the last session. `testchan.before-faster-threads` is the copy from before the last webUI, and can go when the user agrees. **`testchan` is the only record of what was signed and which webUI was
+- `~/freechan-admin`: `testchan`, the folder of the board, and `programs`, whose `freechan-admin` was built on 30 December from `8ac3bc2`. It need not be built again for the last two sessions. `testchan.before-faster-threads` and `testchan.before-small-faults` are copies from before the last two sessions, and can go when the user agrees. **`testchan` is the only record of what was signed and which webUI was
   the last**, so the user should keep a copy. `freechan_test` is the folder of the old address, and only `programs.before-number` can publish there. Never admit or ban from that folder.
   The secret keys are in the user's vault. The forwarders of these keys were
   started by hand, so they are gone after a restart: put them into `rc.local` then.
@@ -254,12 +266,13 @@ the home folder. What old builds left there was deleted with the user's yes, exc
   tests there, so several run side by side. `ffnew.py` tries "New ID" in a real Firefox. `slownet.sh <name> <nodes> <delay>` times each step of a new thread on slow private nodes. `lab/` has the programs
   for that and for the vanity addresses. No board there is running.
 - `~/freechan-work/speed`: `bin` has Freenet 1.0.2. `suite.sh <name> <projects>` is the newer one of `night2`, with that Freenet: the whole set took 5 minutes as four boards side by side, `reading login`, `keep live`, `writing`,
-  and `node move`. `timing.rs` and `slownet.sh` time new threads with the client's own code, on slow private nodes. Both need a build first.
+  and `node move`. It refuses a board that is there already: before, the tests then ran on the old page, and passed.
+  `in.sh <command>` runs something in a private network that stays, for one board and many tries. `timing.rs` and `slownet.sh` time new threads with the client's own code, on slow private nodes. Both need a build first.
 - `~/freechan-work/rehearsal`: the rehearsal. `net.sh` starts three private nodes, `use.cjs` plays the members. Can go after the trial.
 - `~/freechan-work/node-work`: the source of Freenet 1.0.0, and networks of 5 and 14 nodes. Keep it until after the trial.
 - `~/freechan-survey.md` and `~/freechan-work/survey-work`: keep them until the launch. The cards (`t_...`) are the notes of an earlier
   agent, in `watch/freenet-watch/kanban.db` there.
-- Can go when the user agrees: after the trial `~/freechan-work/night`, after the launch `~/freechan-work/ssh-work` and `~/freechan-work/audit-work`. `target` in this repository has 27 GB of build output, and can go too. The disk has 200 GB since 28 December.
+- Can go when the user agrees: after the trial `~/freechan-work/night`, after the launch `~/freechan-work/ssh-work` and `~/freechan-work/audit-work`. `target` in this repository has build output, and can go too. The disk has 200 GB since 28 December.
 
 Freenet runs here as a user service that updates itself, connected to the real network on port 7509. **Never test on that node.** Use
 copies of the programs, so that an update cannot change them halfway, and give every test node its own `--ws-api-port`.
@@ -381,5 +394,6 @@ What the documents do not say already.
 - Commands for the user have full paths, show what they did, and do not change `PATH`.
 - Explain formats with a small real example, and call things by one name: the *source* is the text we write; a *contract file* is the built
   rules; a *box* is a contract file with its settings and contents; a *list* is the front page or a tag page.
-- The smaller problems are acceptable for the trial, but not for the launch.
+- Do not repair what is rare, loses nothing and needs more code. A mistake of the member is not our problem.
+- A SkeletonKey is one thing: the secret key with the certificate below it, in one text.
 - The dates are aims, not deadlines. Do the work well, and see when it is ready.

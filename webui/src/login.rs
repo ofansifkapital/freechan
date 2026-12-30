@@ -107,7 +107,7 @@ fn LogOut(done: EventHandler<()>) -> Element {
     };
     rsx! {
         h2 { "Log out" }
-        p { "This removes your SkeletonKey from your Freenet node, and logs out all your tabs. Do you have a copy of it? Without one, you can never write as this member again. \"Export ID\" gives you one. What you wrote here and did not send is lost too." }
+        p { "This removes your SkeletonKey from your Freenet node, and logs out all your tabs. Do you have a copy of it, with the certificate below the secret key? Without one, you can never write as this member again. \"Export ID\" gives you one. What you wrote here and did not send is lost too." }
         if let Some(wrong) = &*wrong.read() {
             p { role: "alert", "{wrong}" }
         }
@@ -154,53 +154,42 @@ fn New(done: EventHandler<()>) -> Element {
         } else {
             p { "Send this line to the person who invited you. It is not secret, but whoever sees it knows your name here." }
             Text { label: "Public key", text: public_text(&id, &own).trim_end(), done }
-            p { "You get a certificate back. Then click \"Import ID\", and bring your secret key and the certificate." }
+            p { "You get a certificate back. Add it below your secret key, in the same file. Together they are your SkeletonKey. Then click \"Import ID\"." }
         }
     }
 }
+
+const OUTLINE: &str = "-----BEGIN OPENSSH PRIVATE KEY-----
+...
+-----END OPENSSH PRIVATE KEY-----
+-----BEGIN SKELETONKEY CERTIFICATE-----
+ssh-ed25519-cert-v01@openssh.com AAAA...
+-----END SKELETONKEY CERTIFICATE-----";
 
 #[component]
 fn Import(board: Board, done: EventHandler<()>) -> Element {
     let session = use_context::<Session>();
     let waits = use_signal(|| false);
     let mut text = use_signal(String::new);
-    let mut certificate = use_signal(String::new);
-    // Of two parts.
-    let mut whole = use_signal(|| None::<String>);
     let mut wrong = use_signal(|| None::<String>);
     let import = move |_| {
-        let (board, parts) = (board.clone(), format!("{text}\n{certificate}"));
-        let was_whole = certificate.peek().trim().is_empty();
-        let ended = move |()| {
-            if whole.peek().is_none() {
-                done.call(())
-            }
-        };
-        finish(waits, wrong, EventHandler::new(ended), async move {
-            let member = Member::read(&parts, &board)?;
+        let (board, text) = (board.clone(), text());
+        finish(waits, wrong, done, async move {
+            let member = Member::read(&text, &board)?;
             key_holder().await?.keep(&member).await?;
             session.log_in(member.pass(), board);
-            if let (false, Ok(mut whole)) = (was_whole, whole.try_write()) {
-                *whole = Some(member.export());
-            }
             Ok(())
         })
     };
-    if let Some(text) = whole() {
-        return rsx! {
-            h2 { "You are logged in" }
-            Key { text, done }
-        };
-    }
     rsx! {
         h2 { "Import ID" }
-        p { "Paste your SkeletonKey or your secret key here, or choose the file you keep it in. It stays in your Freenet node until you log out. Everyone who uses this computer can write as you until then." }
+        p { "Paste your SkeletonKey here, or choose the file you keep it in. It stays in your Freenet node until you log out. Everyone who uses this computer can write as you until then." }
         // Some browsers send text to a server to check its spelling.
         textarea {
             aria_label: "SkeletonKey",
             spellcheck: false,
             autocomplete: "off",
-            placeholder: "-----BEGIN OPENSSH PRIVATE KEY-----",
+            placeholder: OUTLINE,
             value: "{text}",
             oninput: move |event| text.set(event.value()),
         }
@@ -218,16 +207,6 @@ fn Import(board: Board, done: EventHandler<()>) -> Element {
                     }
                 }
             },
-        }
-        p { "If you got the certificate alone, paste it here:" }
-        textarea {
-            class: "short",
-            aria_label: "Certificate",
-            spellcheck: false,
-            autocomplete: "off",
-            placeholder: "ssh-ed25519-cert-v01@openssh.com",
-            value: "{certificate}",
-            oninput: move |event| certificate.set(event.value()),
         }
         if let Some(wrong) = &*wrong.read() {
             p { role: "alert", "{wrong}" }
@@ -250,7 +229,10 @@ fn Export(board: Board, done: EventHandler<()>) -> Element {
     rsx! {
         h2 { "Export ID" }
         match &*key.read() {
-            Some(Ok(text)) => rsx! { Key { text: text.clone(), done } },
+            Some(Ok(text)) => rsx! {
+                p { "This is your SkeletonKey. Whoever has it can write in your name, so show it to nobody. Keep a copy in a safe place: nobody can give you a lost one again." }
+                Text { label: "SkeletonKey", text: text.clone(), file: "skeletonkey.txt", done }
+            },
             other => rsx! {
                 if let Some(Err(why)) = other {
                     p { role: "alert", "{why}" }
@@ -262,14 +244,6 @@ fn Export(board: Board, done: EventHandler<()>) -> Element {
                 }
             },
         }
-    }
-}
-
-#[component]
-fn Key(text: String, done: EventHandler<()>) -> Element {
-    rsx! {
-        p { "This is your SkeletonKey. Whoever has it can write in your name, so show it to nobody. Keep a copy in a safe place: nobody can give you a lost one again." }
-        Text { label: "SkeletonKey", text, file: "skeletonkey.txt", done }
     }
 }
 
@@ -304,8 +278,16 @@ fn Text(
             // Freenet's page wrapper blocks the newer way.
             let document = document.unchecked_ref::<web_sys::HtmlDocument>();
             let done = document.exec_command("copy").unwrap_or(false);
-            copied.set(if done { "Copied" } else { "Press Ctrl+C" });
+            copied.set(if done { "Copied" } else { "Copy it by hand" });
         }
+    };
+    // Part of a key is no copy of it.
+    let all = move || {
+        shown.peek().as_ref().is_some_and(|shown| {
+            let (start, end) = (shown.selection_start(), shown.selection_end());
+            let text = shown.value().trim_end().len() as u32;
+            start == Ok(Some(0)) && end.is_ok_and(|end| end >= Some(text))
+        })
     };
     rsx! {
         textarea {
@@ -315,7 +297,7 @@ fn Text(
             spellcheck: false,
             autocomplete: "off",
             value: "{text}",
-            oncopy: move |_| taken.call(()),
+            oncopy: move |_| if all() { taken.call(()) },
             onmounted: move |event| shown.set(Some(event.data().as_web_event().unchecked_into())),
         }
         p { class: "buttons",

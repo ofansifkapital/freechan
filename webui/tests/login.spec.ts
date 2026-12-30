@@ -69,7 +69,7 @@ test("a member stays logged in, and only a yes to Freenet's question gives the k
   await expect(app.getByRole("dialog")).toHaveCount(0);
 
   await button(app, "log-out").click();
-  await expect(app.getByRole("dialog")).toContainText("Do you have a copy of it?");
+  await expect(app.getByRole("dialog")).toContainText("Do you have a copy of it, with the certificate below the secret key?");
   await button(app, "Cancel").click();
   await expect(button(app, "log-out")).toBeVisible();
   await logout(app);
@@ -157,6 +157,53 @@ test("what is written comes back when a member was logged out in another tab, bu
   await expect(app.locator(".compose")).toBeVisible();
   await expect(field(app, "Text")).toHaveValue("");
   await expect(field(app, "Link to a file")).toHaveValue("");
+});
+
+test("a page follows a login in another tab only when its post is not on its way any more", async ({ page, app }) => {
+  // What is opened while this is true never gets through. The page looks who is logged in on others.
+  let holds = false;
+  let answers = 0;
+  const held: (() => void)[] = [];
+  await page.routeWebSocket(/contract.command/, (socket) => {
+    if (holds) return void held.push(() => socket.close());
+    const node = socket.connectToServer();
+    socket.onMessage((message) => node.send(message));
+    node.onMessage((message) => {
+      answers++;
+      socket.send(message);
+    });
+  });
+  await page.reload();
+  await login(app);
+  const mine = await app.locator(".login .author").textContent();
+  // Only the page's own looks bring answers then.
+  await button(app, "live:on").click();
+  await start(app, "On its way");
+  const tab = await page.context().newPage();
+  await tab.goto(page.url());
+
+  holds = true;
+  await button(app, "Send").click();
+  await expect(app.getByText("Sending the post ...")).toBeVisible();
+  await expect.poll(() => held.length).toBeGreaterThan(0);
+  holds = false;
+  await logout(inside(tab));
+  await login(inside(tab), second);
+  const theirs = await inside(tab).locator(".login .author").textContent();
+  expect(theirs).not.toBe(mine);
+
+  const before = answers;
+  await back(page);
+  await expect.poll(() => answers).toBeGreaterThan(before);
+  await page.waitForTimeout(1000);
+  await expect(app.locator(".login .author")).toHaveText(mine!);
+  await expect(app.getByText("Sending the post ...")).toBeVisible();
+
+  for (const close of held) close();
+  await expect(app.getByText("Sending the post ...")).toHaveCount(0);
+  await expect(field(app, "Title")).toHaveValue("On its way");
+  await back(page);
+  await expect(app.locator(".login .author")).toHaveText(theirs!);
 });
 
 test("while a key is on its way, nothing pretends to stop it", async ({ page, app }) => {
@@ -252,14 +299,14 @@ test("a new member makes a key here, and gets in with it and its certificate", a
   await page.reload();
   const alert = app.getByRole("alert");
   const bring = async (certificate: string) => {
-    await app.getByLabel("Certificate").fill(certificate);
+    await box(app).fill(secret + certificate);
     await button(app, "Import").click();
   };
   await button(app, "import-id").click();
   await app.getByLabel("File with your SkeletonKey").setInputFiles(await saved.path());
   await expect(box(app)).toHaveValue(secret);
   await bring("");
-  await expect(alert).toContainText(`send this line to the person who invited you: ${open}`);
+  await expect(alert).toContainText(`If you have it, add it below your secret key. If not, send this line to the person who invited you: ${open}`);
   const programs = `${process.env.CARGO_TARGET_DIR ?? "../../target"}/x86_64-unknown-linux-gnu/debug`;
   const { stdout: certificate } = await promisify(execFile)(`${programs}/freechan-admin`, ["certify", folder, open]);
   await bring(second.slice(second.indexOf("-----BEGIN SKELETONKEY")));
@@ -268,13 +315,6 @@ test("a new member makes a key here, and gets in with it and its certificate", a
   await expect(alert).toContainText("damaged");
   await expect(app.locator(".login .author")).toHaveCount(0);
   await bring(certificate);
-  await expect(app.getByRole("dialog")).toContainText("You are logged in");
-  await expect(app.locator(".login .author")).toHaveText(mine);
-  const whole = await box(app).inputValue();
-  expect(whole).toBe(secret + certificate);
-  await button(app, "Close").click();
-  await logout(app);
-  await login(app, whole);
   await expect(app.locator(".login .author")).toHaveText(mine);
   await expect(app.getByRole("dialog")).toHaveCount(0);
 });
@@ -286,7 +326,11 @@ test("a new key can also be copied, with the button or by hand", async ({ page, 
     await button(app, "Take this name").click();
     await expect(save).toBeDisabled();
     if (byHand) {
-      await app.getByLabel("Secret key").click();
+      // One word is not a copy.
+      await app.getByLabel("Secret key").dblclick();
+      await page.keyboard.press("Control+C");
+      await page.waitForTimeout(500);
+      await expect(save).toBeDisabled();
       await page.keyboard.press("Control+A");
       await page.keyboard.press("Control+C");
     } else {
