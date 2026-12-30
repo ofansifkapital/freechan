@@ -48,7 +48,7 @@ impl Vault {
         vault
     }
 
-    /// What `freechan-admin` says, after a yes.
+    /// What `freechan-admin` says, after a yes. A failure comes with what it asked before.
     fn admin(&self, args: &[&str]) -> Result<String, String> {
         let mut run = Command::new(env!("CARGO_BIN_EXE_freechan-admin"));
         let run = run
@@ -64,7 +64,7 @@ impl Vault {
         let done = run.wait_with_output().unwrap();
         match done.status.success() {
             true => Ok(String::from_utf8(done.stdout).unwrap()),
-            false => Err(String::from_utf8(done.stderr).unwrap()),
+            false => Err(String::from_utf8([done.stdout, done.stderr].concat()).unwrap()),
         }
     }
 
@@ -327,9 +327,12 @@ fn a_board_starts_only_with_the_number_of_its_webui() {
     let address = *freechan_client::contract(b"page", settings).key().id();
     let shown = start().unwrap();
     assert!(shown.contains(&address.to_string()), "{shown}");
-    // The folder of the board has all that the next webUI needs.
-    fs::remove_file(vault.folder.join("b/page.number")).unwrap();
+    // It says where the next webUI goes, before anything is signed. There is no agent here.
     vault.write("b/page.tar.xz", "webui");
+    let shown = vault.admin(&["page", "b"]).unwrap_err();
+    assert!(shown.contains(&address.to_string()), "{shown}");
+    fs::remove_file(vault.folder.join("b/page.version")).unwrap();
+    fs::remove_file(vault.folder.join("b/page.number")).unwrap();
     assert!(vault
         .admin(&["page", "b"])
         .unwrap_err()

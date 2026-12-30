@@ -966,9 +966,7 @@ async fn run() -> Result<(), String> {
         ["page", folder] => {
             let folder = Folder::open(folder)?;
             let archive = bytes(&folder.path.join("page.tar.xz"))?;
-            // Before anything is signed, that all of its box is there.
-            folder.website()?;
-            ask(&words::page(&archive))?;
+            ask(&words::page(folder.website()?.key().id(), &archive))?;
             let version = next_version(&folder.path.join("page.version"), now())?;
             let agent = folder.agent("page")?;
             let page = Page::sign(version, archive, |bytes| agent.sign_bytes(bytes))?;
@@ -1170,6 +1168,8 @@ mod tests {
         let file = std::env::temp_dir().join(format!("freechan-version-{}", std::process::id()));
         let _ = fs::remove_file(&file);
         let versions = [1_000, 10, 10, 2_000].map(|now| next_version(&file, now).unwrap());
+        fs::write(&file, "damaged").unwrap();
+        assert!(next_version(&file, 3_000).is_err());
         fs::remove_file(&file).unwrap();
         assert_eq!(versions, [1_000, 1_001, 1_002, 2_000]);
     }

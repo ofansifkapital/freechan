@@ -16,7 +16,8 @@ and Qubes asks you. `docs/keys.md` says why. Started without anything, it prints
 
 ## The keys
 
-Nobody can replace them, so keep a copy that is also offline.
+Nobody can replace them, so keep a copy that is also offline. Make new ones for each board, also for a test: a webUI that is signed for
+one address is valid at every address of the same page key.
 
 | Key | What someone with it can do |
 | --- | --- |
@@ -81,7 +82,8 @@ Nothing before step 7 reaches Freenet, so until then every mistake can be undone
        "<name>" "<motto>" <short name>
    ```
 
-   It prints the address that the webUI will have. If you searched for a word, look for it there, before you go on.
+   It prints the address that the webUI will have. If you searched for a word, look for it there, before you go on. If it is not
+   there, one of the three things in step 3 is not the one that the search had. Repair that, delete `${board}/board.json`, and do this step again.
 5. **Connect the agents.** If your vault does not start an agent for each folder by itself already, add this
    to its `/rw/config/rc.local`, and restart it:
 
@@ -142,7 +144,8 @@ Anyone can put a copy of the webUI at an address of their own, and let it steal 
 does not stop them: with a good graphics card, another address with the same word takes minutes. So tell members:
 
 - Before you paste your SkeletonKey, compare **the word and the five characters after it** with the address that you were given, also
-  which letters are capitals. To get all of that right would take a thousand such cards hundreds of years (calculated, for a word of seven letters).
+  which letters are capitals. To get all of that right would take a thousand such cards hundreds of years (calculated, for a word of seven letters). If the address starts with a
+  digit or a capital from A to H, compare eight characters after the word: such addresses are easier to find.
 - Your node remembers your login. If a page that you use suddenly asks for "Import ID", look at the address first.
 
 ## Letting members in
@@ -334,7 +337,8 @@ SkeletonKey first.
    echo <number> > ${board}/page.number
    ```
 
-3. Build the webUI, and send it. The address that it prints at the end is the new one:
+3. Build the webUI, and send it. Before you type `yes`, compare the address in the question: it must be the new one, with your word
+   if you searched for one. Once sent, nobody can take it back:
 
    ```
    tools/build.sh page ${board}
@@ -343,7 +347,7 @@ SkeletonKey first.
 
 4. Open the new address, and look for a thread that you know.
 
-The old address goes on showing the board, with its last webUI. That one does not learn of a new issuer or new contracts. A folder
+The old address goes on showing the board, with the webUI that it has. That one does not learn of a new issuer or new contracts. A folder
 from before `page.number` needs the `freechan-admin` of that time to publish there again.
 
 ## When the issuer key is stolen
@@ -382,7 +386,7 @@ key of an issuer, that key was stolen too.
    ssh-keygen -l -f ${board}/issuer.pub
    ```
 
-   Then approve it, and build and send the webUI, as in steps 5 and 7 above.
+   Then approve it, and build and send the webUI, as in steps 6 and 8 above.
 
 If the list lacked someone, add their line and do step 3 again. The newest list counts, but posts that were
 deleted come back only when someone sends them again.
