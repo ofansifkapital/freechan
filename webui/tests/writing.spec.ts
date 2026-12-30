@@ -5,6 +5,21 @@ const pictures = "../../tools/pictures";
 const alert = (app: FrameLocator) => app.locator(".compose").getByRole("alert");
 const unique = (what: string) => `${what} ${Date.now()} ${Math.random()}`;
 
+/** What the form says while it sends, until the post is there. */
+async function sending(app: FrameLocator) {
+  const form = app.locator(".compose");
+  await form.evaluate((form) => {
+    const said: string[] = ((window as any).said = []);
+    new MutationObserver(() => {
+      const now = form.querySelector("[role=status]")?.textContent;
+      if (now && now !== said.at(-1)) said.push(now);
+    }).observe(form, { childList: true, characterData: true, subtree: true });
+  });
+  await button(app, "Send").click();
+  await expect(app.locator("article.wanted")).toBeVisible();
+  return app.locator("body").evaluate(() => (window as any).said as string[]);
+}
+
 async function open(app: FrameLocator, number: number) {
   await app.locator("article").nth(number).locator("h2 a").click();
   await expect(app.locator("article.post").first()).toBeVisible();
@@ -58,8 +73,10 @@ test("a new thread is on the front page and on its tag pages", async ({ page, ap
   await field(app, "craft").check();
   await field(app, "File").setInputFiles(`${pictures}/video.webm`);
   await expect(app.locator(".compose").getByAltText("Preview")).toBeVisible();
-  await button(app, "Send").click();
+  expect(await sending(app)).toEqual(["Sending the file ...", "Sending the post ..."]);
   await expect(app.locator("h1")).toHaveText(title);
+  await field(app, "Text").fill("Without a file");
+  expect(await sending(app)).toEqual(["Sending the post ..."]);
   await app.locator("article.post img").hover();
   await expect(app.locator("video.hover")).toBeVisible();
   const other = await elsewhere(page);

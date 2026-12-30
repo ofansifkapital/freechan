@@ -321,7 +321,7 @@ the same, and brings the ban there (tested).
 
 `client/src/send.rs` does this, for every client:
 
-1. The preview and the file, if there are any, each in its own box.
+1. The preview and the file, if there are any, each in its own box, at the same time.
 2. Read the front page, for the tags and the bans of the board. The bans go along to every box below.
 3. The post, to its thread. For a reply, look first whether the thread is there. For a new
    thread, make the box at once.

@@ -9,6 +9,7 @@ use crate::{
 use dioxus::{core::spawn_forever, prelude::*};
 use freechan_client::*;
 use freechan_common::v2::{Attachment, File, PostRef, PostV2, MAX_NICKNAME, MAX_TITLE_V2};
+use futures::future::try_join;
 use gloo_timers::future::TimeoutFuture;
 use std::{cell::Cell, collections::HashMap, future::Future, rc::Rc};
 use wasm_bindgen::JsCast;
@@ -419,10 +420,14 @@ fn with_address(preview: Option<Vec<u8>>) -> Result<Option<Preview>, String> {
     Ok(Some((Rc::new(preview), address)))
 }
 
+const SENDS_FILE: &str = "Sending the file ...";
+const SENDS_POST: &str = "Sending the post ...";
+
 fn submit(session: Session, shown: Shown, board: Board, thread: Option<Id>) {
     session.change(thread, |w| {
         w.draft.nickname = session.nickname.peek().clone();
-        (w.busy, w.wrong) = (Some("Sending ..."), None);
+        let file = w.file.is_some() && w.signed.is_none();
+        (w.busy, w.wrong) = (Some(if file { SENDS_FILE } else { SENDS_POST }), None);
     });
     spawn_forever(async move {
         match send_writing(session, shown, &board, thread).await {
@@ -467,13 +472,15 @@ async fn send_writing(
             // First without the file, so that no file is sent for a post that cannot be.
             draft.body(&by.pass, thread, &known, crate::now())?;
             if let Some(file) = file {
-                draft.attachment = Some(attach(&mut node, file).await?);
+                draft.attachment = Some(attach(file).await?);
             }
             let body = draft.body(&by.pass, thread, &known, crate::now())?;
             by.sign_post(body).await?
         }
     };
-    session.change(thread, |w| w.signed = Some(post.clone()));
+    session.change(thread, |w| {
+        (w.busy, w.signed) = (Some(SENDS_POST), Some(post.clone()));
+    });
 
     send(&mut node, board, code, &post).await?;
     let post_id = post.post_id();
@@ -483,16 +490,27 @@ async fn send_writing(
     })
 }
 
-async fn attach(node: &mut Node, file: Picked) -> Result<Attachment, String> {
-    let preview = match &file.preview {
-        Some((bytes, _)) => Some(send_file(node, bytes, "preview.webp").await?),
-        None => None,
+/// Sends the file and its preview at the same time.
+async fn attach(file: Picked) -> Result<Attachment, String> {
+    let preview = async {
+        Ok(match &file.preview {
+            Some((bytes, _)) => Some(send_alone(bytes, "preview.webp").await?),
+            None => None,
+        })
     };
-    let file = match file.file {
-        Source::New(bytes, name) => send_file(node, &bytes, name).await?,
-        Source::Old(file) => file,
+    let file = async {
+        match &file.file {
+            Source::New(bytes, name) => send_alone(bytes, name).await,
+            Source::Old(file) => Ok(file.clone()),
+        }
     };
+    let (preview, file) = try_join(preview, file).await?;
     Ok(Attachment { file, preview })
+}
+
+/// An error does not say which change it is about, so each file has a connection of its own.
+async fn send_alone(file: &[u8], name: &str) -> Result<File, String> {
+    send_file(&mut Node::connect(&server()).await?, file, name).await
 }
 
 /// What `>>` can mean: the posts of this thread, and then those of the others that were read.
