@@ -169,9 +169,11 @@ Rules that hold in both boxes:
 that changed. If the second step fails, the webUI tries again, and then once more with the next vote. A connection can break
 when a ballot has arrived and its answer has not, so `Tally` remembers what went out last. In three cases a count
 stays wrong by one, because an answer was lost and then
-- the page closes or loads again, which it may do by itself when the box has refused the vote five times, or the member logs out;
+- the page closes or loads again, or the member logs out;
 - the member votes in another tab before this one tries again;
 - the thread has the vote, and the member never clicks on that post again.
+
+It also stays wrong when five tries have failed and the page then loads a new version, which it may do by itself.
 
 The votes in the threads are right all the same. Only the weight of a member comes from these counts, and there each voter
 counts once, however often they voted.
