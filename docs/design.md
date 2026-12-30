@@ -169,7 +169,7 @@ Rules that hold in both boxes:
 that changed. If the second step fails, the webUI tries again, and then once more with the next vote. A connection can break
 when a ballot has arrived and its answer has not, so `Tally` remembers what went out last. In three cases a count
 stays wrong by one, because an answer was lost and then
-- the page closes or loads again, or the member logs out;
+- the page closes or loads again, which it may do by itself when the box has refused the vote five times, or the member logs out;
 - the member votes in another tab before this one tries again;
 - the thread has the vote, and the member never clicks on that post again.
 
@@ -344,7 +344,7 @@ sent again to all of them. That is safe, because sending the same record twice c
 
 The webUI follows the box of the page that is open, and stops when the reader leaves it. So apart from what it keeps, the node
 keeps no more up to date than somebody looks at. Each change brings the whole box again. "Live: on" in the header turns this off and
-on. The tab forgets the choice when it closes, because Freenet lets a page keep nothing.
+on. The tab forgets the choice when it closes or loads a new version, because Freenet lets a page keep nothing.
 
 ## Moving to new contracts
 
@@ -370,8 +370,8 @@ River. `client/src/moved.rs` does it for every client:
 
 A page that was opened before the move still writes to the old boxes. `webui/src/version.rs` follows the box of the
 webUI itself. When that changes, it waits until the node serves another build, and offers to load it. As in River,
-a page that is seen counts down first, and one in the background loads by itself. A member's page only says so,
-because loading it again would lose what they are writing.
+a page that is seen counts down first, and one in the background loads by itself. The login stays. While something could be lost, the
+page only says that there is a new version: something is written or on its way, "Keep" is at work, or a window is open.
 
 Each build of the webUI is in a folder that is named after its contents. Freenet tells browsers nothing about how
 long they may keep a file, and they could mix an old program with a new page for days (read in the source, and seen

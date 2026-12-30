@@ -133,6 +133,13 @@ test("a page waits with a new version while something could be lost, and when it
       sent.forEach((message) => node.send(message));
     });
   });
+  // The picture is read only to keep it: nobody looks at it here.
+  let picture = () => {};
+  const held = new Promise<void>((go) => (picture = go));
+  await page.route(/image\.avif$/, async (route) => {
+    await held;
+    await route.continue();
+  });
   await page.goto(url);
   const app = inside(page);
   await login(app);
@@ -153,12 +160,21 @@ test("a page waits with a new version while something could be lost, and when it
   // With nothing unsent, it would load although a member is logged in.
   const soon = () => expect(banner(app)).toContainText("Loading it in");
   const waits = () => expect(banner(app)).toContainText("please reload");
+  // The page looks once a second.
+  const look = () => page.waitForTimeout(2500);
+  await field(app, "File").setInputFiles("../../tools/pictures/moving.avif");
+  await expect(app.locator(".compose").getByAltText("Preview")).toBeVisible();
   await button(app, "Send").click();
   await expect(app.locator("article.wanted")).toBeVisible();
   await soon();
   await field(app, "Text").fill("More");
   await waits();
   await field(app, "Text").fill("");
+  await soon();
+  // What was refused is not a loss.
+  await button(app, "Send").click();
+  await expect(app.locator(".compose").getByRole("alert")).toHaveText("Write something first.");
+  await look();
   await soon();
   await button(app, "export-id").click();
   await waits();
@@ -172,6 +188,11 @@ test("a page waits with a new version while something could be lost, and when it
   waiting = undefined;
   go.forEach((send) => send());
   await expect(button(app, "Kept")).toBeVisible();
+  await expect(app.locator(".keep")).toContainText("of 2 files");
+  await look();
+  await waits();
+  picture();
+  await expect(app.locator(".keep")).not.toContainText("files");
   await soon();
   await button(app, "Not now").click();
   await expect(banner(app)).toContainText("please reload");

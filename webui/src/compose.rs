@@ -173,8 +173,13 @@ impl Session {
 
     /// Whether something is not sent yet. Another tab may have logged out since.
     pub fn is_writing(self) -> bool {
-        let empty = Writing::default();
-        self.writings.read().values().any(|w| *w != empty)
+        let unsent = |w: &Writing| {
+            // Neither is lost: why the last try failed, and the name, which has a field of its own.
+            let mut w = w.clone();
+            (w.wrong, w.draft.nickname) = Default::default();
+            w != Writing::default()
+        };
+        self.writings.read().values().any(unsent)
     }
 
     /// Whether something is on its way.
