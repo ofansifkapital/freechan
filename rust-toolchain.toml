@@ -2,5 +2,5 @@
 # Another compiler version builds different contracts, which get new addresses.
 channel = "1.94.1"
 components = ["rustfmt", "clippy"]
-# The last two are for `annals`.
-targets = ["wasm32-unknown-unknown", "aarch64-unknown-linux-musl", "x86_64-unknown-linux-musl"]
+# The last one is for `freechan-admin`.
+targets = ["wasm32-unknown-unknown", "x86_64-unknown-linux-musl"]

@@ -1,6 +1,6 @@
 //! Works with the programs of OpenSSH, on throwaway keys in agents of their own.
 
-use freechan_client::{certificate_text, name};
+use freechan_client::{certificate_text, name, public_text, secret_text};
 use freechan_common::ssh::envelope;
 use freechan_common::Admin;
 use freechan_tools::{agent::*, testing::*, *};
@@ -188,6 +188,18 @@ fn openssh_reads_our_certificates_and_skeletonkeys() {
         "-Y", "verify", "-f", "signers", "-I", "member", "-n", "a", "-s", "text.sig",
     ];
     vault.run("ssh-keygen", &verify, "some text");
+}
+
+#[test]
+fn openssh_reads_a_new_key_before_it_has_a_certificate() {
+    let vault = Vault::new("new", &[]);
+    let new = new_key();
+    assert!(new != new_key());
+    vault.write("new", secret_text(&new));
+    let file = vault.folder.join("new");
+    fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
+    let line = vault.run("ssh-keygen", &["-y", "-f", "new"], "");
+    assert_eq!(public_text(&public(&new), "freechan"), line);
 }
 
 #[test]

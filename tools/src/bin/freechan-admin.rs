@@ -2,8 +2,8 @@
 //! that needs it, and reads each again. It never sees a secret key of the board.
 
 use freechan_client::{
-    certificate_text, day, deliver, from_hex, gather, hex, lists_with, name, open, read, Board,
-    Contracts, Gathered, List, Member, Node, Place, ReputationBox, Route, ThreadBox,
+    certificate_text, day, deliver, from_hex, gather, hex, lists_with, name, open, public_text,
+    read, Board, Contracts, Gathered, List, Member, Node, Place, ReputationBox, Route, ThreadBox,
 };
 use freechan_common::{ssh::midnight, v2::*, Approval, ByAdmin, Credential, Id, Issuer};
 use freechan_index::IndexState;
@@ -11,7 +11,7 @@ use freechan_page::Page;
 use freechan_reputation::ReputationState;
 use freechan_thread_shard::ThreadShardState;
 use freechan_tools::{
-    agent::{public_key, public_text, read_public, Agent},
+    agent::{public_key, read_public, Agent},
     by_admin, certify, end, new_key, now, public, words, Signs, UNSIGNED,
 };
 use freenet_stdlib::prelude::{ContractCode, ContractInstanceId, WrappedContract};
@@ -976,9 +976,8 @@ async fn run() -> Result<(), String> {
             copy_contracts(from, &folder.path)?;
             folder.save()?;
             println!("done, and nothing is on Freenet yet. Next:");
-            println!("  1. give the new freechan-annals and {path}/board.json to every computer that runs it");
-            println!("  2. tools/build.sh page {path}");
-            println!("  3. freechan-admin page {path}");
+            println!("  1. tools/build.sh page {path}");
+            println!("  2. freechan-admin page {path}");
             Ok(())
         }
         ["send", folder, ref files @ ..] if !files.is_empty() => {

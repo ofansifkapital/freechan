@@ -1,4 +1,6 @@
+import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { promisify } from "node:util";
 import type { Page } from "@playwright/test";
 import { back, box, button, expect, field, folder, inside, key, login, logout, second, start, test } from "./board";
 
@@ -199,6 +201,106 @@ test("a key can come from a file", async ({ app }) => {
   await expect(box(app)).toHaveValue(key);
   await button(app, "Import").click();
   await expect(app.locator(".login .author")).toHaveText(name);
+});
+
+test("a new member makes a key here, and gets in with it and its certificate", async ({ page, app }) => {
+  const sent: string[] = [];
+  page.on("request", (request) => sent.push(request.url() + (request.postData() ?? "")));
+  page.on("websocket", (socket) =>
+    socket.on("framesent", ({ payload }) => sent.push(Buffer.from(payload).toString("latin1"))));
+  await page.reload();
+  await button(app, "New ID").click();
+  const shown = app.getByRole("dialog").locator(".author");
+  await expect(shown).toHaveText(name);
+  const first = await shown.textContent();
+  await button(app, "Another name").click();
+  await expect(shown).not.toHaveText(first!);
+  const mine = (await shown.textContent())!;
+  expect(mine).toMatch(name);
+  await button(app, "Take this name").click();
+  await expect(app.getByRole("dialog")).toContainText(mine);
+  // The page goes on only when the key is saved.
+  const line = app.getByLabel("Public key");
+  await expect(app.getByLabel("Secret key")).toBeVisible();
+  await expect(line).toHaveCount(0);
+  await expect(button(app, "I have saved it")).toBeDisabled();
+  const saving = page.waitForEvent("download");
+  await app.getByRole("link", { name: "Save as a file" }).click();
+  const saved = await saving;
+  expect(saved.suggestedFilename()).toBe(`${mine}.txt`);
+  const secret = readFileSync(await saved.path(), "utf8");
+  expect(secret).toBe(await app.getByLabel("Secret key").inputValue());
+  await button(app, "I have saved it").click();
+  // Now nobody can send the wrong one.
+  await expect(app.getByLabel("Secret key")).toHaveCount(0);
+  await expect(app.getByRole("dialog")).toContainText("Send this line to the person who invited you.");
+  const open = await line.inputValue();
+  expect(open).toMatch(/^ssh-ed25519 AAAA\S+ [a-z]+\.[0-9a-f]{6}$/);
+  expect(open.endsWith(` ${mine}`)).toBe(true);
+  // Nothing of the secret left the page.
+  const bytes = Buffer.from(/KEY-----\n([^-]*)-----END/.exec(secret)![1], "base64");
+  const from = bytes.indexOf(Buffer.from([0, 0, 0, 64])) + 4;
+  expect(from).toBeGreaterThan(4);
+  const half = bytes.subarray(from, from + 32);
+  expect(sent.length).toBeGreaterThan(0);
+  const inText = secret.split("\n").filter((part) => part.length === 70);
+  expect(inText.length).toBeGreaterThan(3);
+  const forms = [...inText, ...inText.map(encodeURIComponent), half.toString("latin1"), half.toString("hex"), half.toString("base64")];
+  expect(sent.filter((text) => forms.some((form) => text.includes(form)))).toEqual([]);
+
+  // Days can pass until the certificate comes.
+  await page.reload();
+  const alert = app.getByRole("alert");
+  const bring = async (certificate: string) => {
+    await app.getByLabel("Certificate").fill(certificate);
+    await button(app, "Import").click();
+  };
+  await button(app, "Import ID").click();
+  await app.getByLabel("File with your SkeletonKey").setInputFiles(await saved.path());
+  await expect(box(app)).toHaveValue(secret);
+  await bring("");
+  await expect(alert).toContainText(`send this line to the person who invited you: ${open}`);
+  const programs = `${process.env.CARGO_TARGET_DIR ?? "../../target"}/x86_64-unknown-linux-gnu/debug`;
+  const { stdout: certificate } = await promisify(execFile)(`${programs}/freechan-admin`, ["certify", folder, open]);
+  await bring(second.slice(second.indexOf("-----BEGIN SKELETONKEY")));
+  await expect(alert).toContainText("belongs to another key");
+  await bring(certificate.replace(/AAAA.{200}/, (part) => part.slice(0, -9) + "AAAAAAAAA"));
+  await expect(alert).toContainText("damaged");
+  await expect(app.locator(".login .author")).toHaveCount(0);
+  await bring(certificate);
+  await expect(app.getByRole("dialog")).toContainText("You are logged in");
+  await expect(app.locator(".login .author")).toHaveText(mine);
+  const whole = await box(app).inputValue();
+  expect(whole).toBe(secret + certificate);
+  await button(app, "Close").click();
+  await logout(app);
+  await login(app, whole);
+  await expect(app.locator(".login .author")).toHaveText(mine);
+  await expect(app.getByRole("dialog")).toHaveCount(0);
+});
+
+test("a new key can also be copied, with the button or by hand", async ({ page, app }) => {
+  const save = button(app, "I have saved it");
+  for (const byHand of [false, true]) {
+    await button(app, "New ID").click();
+    await button(app, "Take this name").click();
+    await expect(save).toBeDisabled();
+    if (byHand) {
+      await app.getByLabel("Secret key").click();
+      await page.keyboard.press("Control+A");
+      await page.keyboard.press("Control+C");
+    } else {
+      await button(app, "Copy").click();
+      await expect(button(app, "Copied")).toBeVisible();
+    }
+    const secret = await app.getByLabel("Secret key").inputValue();
+    await save.click();
+    await button(app, "Close").click();
+    await button(app, "Import ID").click();
+    await box(app).press("Control+V");
+    await expect(box(app)).toHaveValue(secret);
+    await button(app, "Cancel").click();
+  }
 });
 
 test("a wrong key does not log in, and says why", async ({ app }) => {

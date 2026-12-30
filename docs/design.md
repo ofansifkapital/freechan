@@ -43,7 +43,7 @@ whole webUI, and an agent takes at most 256 KB (tested). Ours has the signature 
 Freenet's format for websites, so a node serves it in the same way. **It must never change after the
 launch**, or everyone needs a new address.
 
-A **SkeletonKey** is the member key with its certificate, as a text that `ssh-keygen` reads too.
+A **SkeletonKey** is the member key with its certificate, as a text that `ssh-keygen` reads too. "New ID" makes the key.
 "Import ID" takes it and "Export ID" gives it back. In between, `skeletonkey-delegate` (`delegates/`) keeps it in the member's
 own node and signs. `docs/keys.md`, "Staying logged in", says what that protects from and what not. The page itself knows only the certificate. It asks the
 delegate who is logged in when it opens, and again whenever the member comes back to the tab, because another tab may have
@@ -260,23 +260,13 @@ seemed sensible and nobody has tested another.
 | Before a page says that Freenet is still looking for a thread | 5 s | in `Searching` | |
 | Characters of a post's ID | 8 shown, 16 in links and in `>>` of the reply button | | a post whose ID starts with the same 8 can be made in under an hour |
 
-**In `freechan-annals`.** These can change at any time.
-
-| What | Number | Name | Why |
-| --- | --- | --- | --- |
-| Questions open at the same time | 16 in each of three lines: likely there, perhaps missing, files | `PLACES` | Freenet searches 60 s for a missing box, and that must not hold up the others |
-| Boxes for each connection | 400 | `BOXES_PER_CONNECTION` | Freenet allows 500 |
-| Asking again for lists and threads that were not there | every 5 minutes | `RETRY` | the node may have had no connection yet |
-| Asking again for everything | each hour | `RETRIES_IN_A_ROUND` | a busy node drops news |
-| Starting from nothing | each day | `LIFE` | forgets the files of banned members and of hidden posts |
-| Wait for one answer | 120 s | `PATIENCE` | |
-
 ## Keeping the board
 
-**A thread lives as long as somebody keeps it.** No server has to: the button "Keep" in a thread makes the reader's
-own node keep it, with its pictures, videos and previews, also when the browser is closed. It needs no
-SkeletonKey. Nobody keeps a thread without a click, not even one that they started. Everyone keeps the front page, the tag
-pages, the reputation box and the webUI by themselves.
+**A thread lives as long as somebody keeps it.** A node that is merely switched on does not help, because it holds what nobody subscribes to
+only while it has room: of 14 nodes on a private network with few connections, seven had none of ten new threads (tested). No server has to
+keep one: the button "Keep" in a thread makes the reader's own node keep it, with its pictures, videos and previews, also when the browser
+is closed. It needs no SkeletonKey. Nobody keeps a thread without a click, not even one that they started. Everyone keeps the front page,
+the tag pages, the reputation box and the webUI by themselves.
 
 - **`freechan-delegate` does one thing.** It subscribes to the box in its settings, and holds a note for the page that
   set it up. No other page can read or change that. A note is replaced only by whoever knows the one that is there, so
@@ -304,39 +294,14 @@ pages, the reputation box and the webUI by themselves.
   with a picture in each post. More than that work too, but only until the node restarts, and then the next visit to the thread
   repairs it. At the limit, a new one takes the place of one of the delegate that has the most, which can belong to another app, or is
   not remembered if none has more than one.
-- The user can give Freenet more room than 5 GB: `max-hosting-disk` in its `config.toml`, in bytes.
+- **A node renews only about 2,000 subscriptions in time** (read in the source of Freenet 1.0.0). With more, news may come late. That this
+  also counts for those of delegates is assumed.
+- The user can give Freenet more room than 5 GB: `max-hosting-disk` in its `config.toml`, in bytes. It still takes at most half of the disk space
+  that is free or already its own, unless `hosting-disk-pct = 0.5` is raised too (read in the source).
 
 Measured on a private network with Freenet 1.0.0, by a program outside the browser: a thread with 500 pictures of 100 KB and
 their previews, in 1,001 boxes, was kept in 67 s. A second visit, which checks them all, took 1.8 s. After a restart the node had all boxes, and
 came back to 663 of the 1,001 subscriptions within two minutes. Letting go of all took 8 s.
-
-### `freechan-annals`
-
-It is not installed anywhere, and goes away when no board needs it any more.
-
-A Freenet node keeps a box up to date only while somebody follows it through that node. It keeps
-one that nobody follows only while it has room to spare, and gives up followed ones last. So a
-thread that nobody reads can vanish when its members switch off their computers, and a node that is
-merely switched on does not help: of 14 nodes on a private network with few connections, seven had
-none of ten new threads (tested).
-
-`tools/src/bin/freechan-annals.rs` runs beside an always-on node and follows the reputation box, the
-lists, and from them each thread and attached file. It starts from nothing each day, so it lets go of a thread
-that has fallen off the lists. In the same test, its node had all
-ten, with their replies and files. It needs no keys and only the settings of the board, so it is no
-central server: anyone can run one, and the board goes on without it.
-`tools/freechan-annals.service` starts it on Linux.
-
-- After a move it follows the older boxes too, because they hold what nobody has opened since.
-- It does not follow the files of hidden posts and banned members. Those that it followed before,
-  it forgets within a day. Freenet then throws them away when it needs the room, not at once.
-- A member can attach the address of anything on Freenet. `freechan-annals` lets go of what is
-  larger than a file may be, but it does not limit their number. So watch the number of files in its
-  log, and ban who floods it.
-- One node keeps about 2,000 followed boxes up to date (read in the source of Freenet 1.0.0). More
-  than that still stay on the node, but news may come late.
-- Freenet gives all boxes together 5 GB at most, and at most half of the disk. A node for a large
-  board needs `--max-hosting-disk`.
 
 ## Old threads
 

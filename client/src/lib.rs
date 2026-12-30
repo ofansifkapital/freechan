@@ -26,12 +26,14 @@ pub use keep::{Keeper, Progress};
 pub use list::{
     ago, best_and_newest, day, known, listing, posts, Author, Line, List, Listing, Row,
 };
-pub use member::{certificate_text, Member, Pass, Signer};
+pub use member::{
+    certificate_text, new_key, public, public_text, secret_text, Member, Pass, Signer,
+};
 pub use moved::{carry, deliver, gather, open, Gathered, Place, ReputationBox, ThreadBox};
 pub use name::name;
 pub use node::{read, Node};
 pub use route::{from_hex, hex, short, Route};
 pub use send::{left_out, lists_with, nickname, send, send_file, Draft};
 pub use text::{plain, quoted, read_text, Piece, TextLine};
-pub use thread::{is_full, thread_page, Body, Post, ThreadPage};
+pub use thread::{thread_page, Body, Post, ThreadPage};
 pub use vote::{judge, scores, vote, weights, Score, Tally, Weights};

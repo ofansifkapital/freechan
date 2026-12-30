@@ -132,16 +132,22 @@ freechan-admin certify ${board} "ssh-ed25519 AAAA..."   for a key that they made
 freechan-admin members ${board} 10                      whole SkeletonKeys, in ${board}/skeletonkeys
 ```
 
-Qubes asks once for each member. `certify` is better, because then you never have their secret. A member makes
-the key like this, on Linux or macOS. Without `-C ""` it would name their account and their computer:
+Qubes asks once for each member. `certify` is better, because then you never have their secret:
+
+1. In the webUI, the member clicks "New ID", takes a name, saves the secret key, and sends you one line:
+   `ssh-ed25519 AAAA... zhoosughzuul.c6de3d`
+2. Put that line in quotes after `certify`. It prints a certificate in a frame, with the member's name. Compare
+   the name with the one in the line, which anyone could have changed.
+3. Send them the whole certificate. They click "Import ID", and bring the secret key and the certificate.
+
+On Linux or macOS, a member can also make the key without the webUI. Without `-C ""` it would name their account and
+their computer. `freechan` is the secret key, and the line for you is in `freechan.pub`:
 
 ```
 ssh-keygen -t ed25519 -N "" -C "" -f freechan
 ```
 
-This makes two files. `freechan` is their secret key, and stays with them. They send you `freechan.pub`: put its
-one line in quotes after `certify`, which prints a certificate in a frame, with the member's name. The
-member puts all of it below their secret key, and that text is their SkeletonKey:
+The secret key with the certificate below it is their SkeletonKey:
 
 ```
 -----BEGIN OPENSSH PRIVATE KEY-----
@@ -188,6 +194,9 @@ work, and a board needs an admin who looks in often:
   keys together can fill the front page. With old dates, they can push honest replies out of a thread.
 - **Ban those keys, soon.** A ban removes what they wrote. It does not bring back the replies that they pushed out: those are
   gone, unless some copy still has them.
+- **Ban impostors.** That is whoever takes the chosen name of a known member, or has searched for a key with the same word in its
+  name, such as `zhoosughzuul`. Such a search takes only hours. So look at the last six characters too: in `zhoosughzuul.c6de3d` and
+  `zhoosughzuul.41b09f` they differ, so these are two members. To get those right as well would take hundreds of years (calculated).
 - **When a thread must go from sight**, such as one with a forbidden picture: copy its link, ban the author, then `hide` its first post.
   A ban alone takes the thread off the lists only if nobody else replied, and whoever has the link still sees it. `hide` takes one post at a time.
 - **If it goes on, raise the price of a SkeletonKey, or stop issuing them.** This is the real defence, because each attack

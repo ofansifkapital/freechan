@@ -6,6 +6,7 @@ pub mod words;
 
 use ed25519_dalek::{Signer, SigningKey};
 use freechan_client::Member;
+pub use freechan_client::{new_key, public};
 use freechan_common::{ssh::envelope, v2::*, *};
 use freenet_stdlib::prelude::*;
 use serde::Serialize;
@@ -26,15 +27,6 @@ pub fn end(result: Result<(), String>) -> ExitCode {
 pub fn now() -> i64 {
     let past = std::time::UNIX_EPOCH.elapsed();
     past.expect("a clock after 1970").as_secs() as i64
-}
-
-/// From the random numbers of the system.
-pub fn new_key() -> SigningKey {
-    SigningKey::generate(&mut rand_core::OsRng)
-}
-
-pub fn public(key: &SigningKey) -> Id {
-    key.verifying_key().to_bytes().into()
 }
 
 /// Until the signature is known.

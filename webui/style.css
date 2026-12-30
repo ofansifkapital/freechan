@@ -41,6 +41,7 @@ dialog { width: 600px; max-width: calc(100vw - 16px); margin: auto; padding: 16p
 dialog::backdrop { background: #0008; }
 dialog > * { margin-bottom: 12px; }
 dialog textarea { width: 100%; height: 220px; font: 12px/1.4 monospace; }
+dialog textarea.short { height: 64px; }
 dialog [role="alert"] { font-weight: bold; }
 main { max-width: 800px; margin: 0 auto; padding: 0 8px; }
 h1 { font-size: 30px; font-weight: 200; margin: 20px 0; }

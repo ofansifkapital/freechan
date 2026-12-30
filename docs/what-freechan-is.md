@@ -62,5 +62,3 @@ too.
   member's replies there and brings the ban, but other programs may still show them until then.
 - The website design allows posting. It has to become read-only, in plain HTML that works
   without JavaScript.
-- The webUI cannot make a key yet. A member who does not want the admin to see the secret part makes it
-  with `ssh-keygen`. We want the member's own browser to do that.

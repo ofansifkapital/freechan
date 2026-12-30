@@ -2,16 +2,20 @@
 
 use crate::{
     compose::{key_holder, Session},
+    now,
     thread::By,
     window,
 };
 use dioxus::{core::spawn_forever, prelude::*, web::WebEventExt};
-use freechan_client::{Author, Board, Id, Member, Signer};
+use freechan_client::{
+    name, new_key, public, public_text, secret_text, Author, Board, Id, Member, Signer,
+};
 use std::future::Future;
 use wasm_bindgen::JsCast;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Open {
+    New,
     Import,
     Export,
     LogOut,
@@ -35,6 +39,7 @@ pub fn Login(board: Board) -> Element {
                 button { onclick: move |_| open.set(Some(Open::Export)), "Export ID" }
                 button { disabled: session.busy(), onclick: move |_| open.set(Some(Open::LogOut)), "Log out" }
             } else if *session.known.read() {
+                button { onclick: move |_| open.set(Some(Open::New)), "New ID" }
                 button { onclick: move |_| open.set(Some(Open::Import)), "Import ID" }
             }
         }
@@ -47,6 +52,7 @@ pub fn Login(board: Board) -> Element {
                 },
                 oncancel: move |_| open.set(None),
                 match what {
+                    Open::New => rsx! { New { done } },
                     Open::Import => rsx! { Import { board, done } },
                     Open::Export => rsx! { Export { board, done } },
                     Open::LogOut => rsx! { LogOut { done } },
@@ -112,24 +118,83 @@ fn LogOut(done: EventHandler<()>) -> Element {
     }
 }
 
+/// Makes a key. freechan does not keep it: the member brings it back with the certificate.
+#[component]
+fn New(done: EventHandler<()>) -> Element {
+    let mut key = use_signal(new_key);
+    let mut taken = use_signal(|| false);
+    // The member took a copy, and then said that it is safe.
+    let mut copied = use_signal(|| false);
+    let mut saved = use_signal(|| false);
+    let id = public(&key.read());
+    let own = name(&id);
+    rsx! {
+        h2 { "New ID" }
+        if !taken() {
+            p { "Your browser has made a key, and this name comes from it:" }
+            p { By { author: Author { id, nickname: None, since: now() } } }
+            p { "It will stand next to everything you write. You can make another key until you like the name." }
+            p { class: "buttons",
+                button { onclick: move |_| done.call(()), "Cancel" }
+                button { onclick: move |_| key.set(new_key()), "Another name" }
+                button { onclick: move |_| taken.set(true), "Take this name" }
+            }
+        } else if !saved() {
+            p { "This is the secret key of {own}. Whoever has it can write in your name, so show it to nobody. Save it now, in a safe place: this page does not keep it, and nobody can give you a lost one again. If you copy it, paste it there before you go on. If you save it as a file, look whether the file is there." }
+            Text {
+                label: "Secret key",
+                text: secret_text(&key.read()),
+                file: "{own}.txt",
+                done,
+                taken: move |()| copied.set(true),
+            }
+            p { class: "buttons",
+                button { disabled: !copied(), onclick: move |_| saved.set(true), "I have saved it" }
+            }
+        } else {
+            p { "Send this line to the person who invited you. It is not secret, but whoever sees it knows your name here." }
+            Text { label: "Public key", text: public_text(&id, &own).trim_end(), done }
+            p { "You get a certificate back. Then click \"Import ID\", and bring your secret key and the certificate." }
+        }
+    }
+}
+
 #[component]
 fn Import(board: Board, done: EventHandler<()>) -> Element {
     let session = use_context::<Session>();
     let waits = use_signal(|| false);
     let mut text = use_signal(String::new);
+    let mut certificate = use_signal(String::new);
+    // Of two parts.
+    let mut whole = use_signal(|| None::<String>);
     let mut wrong = use_signal(|| None::<String>);
     let import = move |_| {
-        let (board, text) = (board.clone(), text.peek().clone());
-        finish(waits, wrong, done, async move {
-            let member = Member::read(&text, &board)?;
+        let (board, parts) = (board.clone(), format!("{text}\n{certificate}"));
+        let was_whole = certificate.peek().trim().is_empty();
+        let ended = move |()| {
+            if whole.peek().is_none() {
+                done.call(())
+            }
+        };
+        finish(waits, wrong, EventHandler::new(ended), async move {
+            let member = Member::read(&parts, &board)?;
             key_holder().await?.keep(&member).await?;
             session.log_in(member.pass(), board);
+            if let (false, Ok(mut whole)) = (was_whole, whole.try_write()) {
+                *whole = Some(member.export());
+            }
             Ok(())
         })
     };
+    if let Some(text) = whole() {
+        return rsx! {
+            h2 { "You are logged in" }
+            Key { text, done }
+        };
+    }
     rsx! {
         h2 { "Import ID" }
-        p { "Paste your SkeletonKey here, or choose the file you keep it in. It stays in your Freenet node until you log out. Everyone who uses this computer can write as you until then." }
+        p { "Paste your SkeletonKey or your secret key here, or choose the file you keep it in. It stays in your Freenet node until you log out. Everyone who uses this computer can write as you until then." }
         // Some browsers send text to a server to check its spelling.
         textarea {
             aria_label: "SkeletonKey",
@@ -153,6 +218,16 @@ fn Import(board: Board, done: EventHandler<()>) -> Element {
                     }
                 }
             },
+        }
+        p { "If you got the certificate alone, paste it here:" }
+        textarea {
+            class: "short",
+            aria_label: "Certificate",
+            spellcheck: false,
+            autocomplete: "off",
+            placeholder: "ssh-ed25519-cert-v01@openssh.com",
+            value: "{certificate}",
+            oninput: move |event| certificate.set(event.value()),
         }
         if let Some(wrong) = &*wrong.read() {
             p { role: "alert", "{wrong}" }
@@ -192,44 +267,69 @@ fn Export(board: Board, done: EventHandler<()>) -> Element {
 
 #[component]
 fn Key(text: String, done: EventHandler<()>) -> Element {
-    let mut copied = use_signal(|| false);
+    rsx! {
+        p { "This is your SkeletonKey. Whoever has it can write in your name, so show it to nobody. Keep a copy in a safe place: nobody can give you a lost one again." }
+        Text { label: "SkeletonKey", text, file: "skeletonkey.txt", done }
+    }
+}
+
+/// A text to take along: to copy, and with the name of a `file` also to save. `taken` hears of it.
+#[component]
+fn Text(
+    label: String,
+    text: String,
+    file: Option<String>,
+    done: EventHandler<()>,
+    #[props(default)] taken: EventHandler<()>,
+) -> Element {
+    let mut copied = use_signal(|| "Copy");
     // Not the text itself as the address: browsers keep the addresses of downloads.
-    let file = use_hook(|| {
+    let address = use_hook(|| {
         let parts = js_sys::Array::of1(&text.as_str().into());
         web_sys::Blob::new_with_str_sequence(&parts)
             .and_then(|blob| web_sys::Url::create_object_url_with_blob(&blob))
             .unwrap_or_default()
     });
     use_drop({
-        let file = file.clone();
+        let address = address.clone();
         move || {
-            let _ = web_sys::Url::revoke_object_url(&file);
+            let _ = web_sys::Url::revoke_object_url(&address);
         }
     });
+    let mut shown = use_signal(|| None::<web_sys::HtmlTextAreaElement>);
     let copy = move |_| {
         let document = window().document().expect("a page has a document");
-        let shown = document.get_element_by_id("skeletonkey");
-        if let Some(shown) = shown {
-            shown
-                .unchecked_ref::<web_sys::HtmlTextAreaElement>()
-                .select();
+        if let Some(shown) = &*shown.peek() {
+            shown.select();
             // Freenet's page wrapper blocks the newer way.
             let document = document.unchecked_ref::<web_sys::HtmlDocument>();
-            copied.set(document.exec_command("copy").unwrap_or(false));
+            let done = document.exec_command("copy").unwrap_or(false);
+            copied.set(if done { "Copied" } else { "Press Ctrl+C" });
         }
     };
     rsx! {
-        p { "This is your SkeletonKey. Whoever has it can write in your name, so show it to nobody. Keep a copy in a safe place: nobody can give you a lost one again." }
-        textarea { id: "skeletonkey", aria_label: "SkeletonKey", readonly: true, spellcheck: false, autocomplete: "off", value: "{text}" }
+        textarea {
+            class: if file.is_none() { "short" },
+            aria_label: label,
+            readonly: true,
+            spellcheck: false,
+            autocomplete: "off",
+            value: "{text}",
+            oncopy: move |_| taken.call(()),
+            onmounted: move |event| shown.set(Some(event.data().as_web_event().unchecked_into())),
+        }
         p { class: "buttons",
             button { onclick: move |_| done.call(()), "Close" }
-            a {
-                href: "{file}",
-                download: "skeletonkey.txt",
-                "data-freenet-no-intercept": "true",
-                "Save as a file"
+            if let Some(file) = &file {
+                a {
+                    href: "{address}",
+                    download: "{file}",
+                    "data-freenet-no-intercept": "true",
+                    onclick: move |_| taken.call(()),
+                    "Save as a file"
+                }
             }
-            button { onclick: copy, if copied() { "Copied" } else { "Copy" } }
+            button { onclick: copy, "{copied}" }
         }
     }
 }
