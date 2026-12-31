@@ -205,8 +205,8 @@ Someone else, such as a bot on another computer, can admit members with an issue
 
 3. Give the other computer a small folder. From `${board}`: `admin.pub`, `page.pub`, `node` and `board.json`. Its own:
    `issuer.pub`, and `issuer.agent`, the socket of an `ssh-agent` that has the key.
-4. There, `freechan-admin certify <folder> "ssh-ed25519 AAAA..."` now works, without a Freenet node. (Tested, but
-   `tools/build.sh` does not build `freechan-admin` for a Raspberry Pi yet.)
+4. There, `freechan-admin certify <folder> "ssh-ed25519 AAAA..."` now works, without a Freenet node. (Tested.) For a
+   Raspberry Pi, `tools/build.sh tools` makes a `freechan-admin` too, in `raspberry-pi`. (Tested in an emulator only.)
 5. Copy its `issued` often, and keep the older copies too. After a theft, that list says who stays.
 
 ## The admin's duties
