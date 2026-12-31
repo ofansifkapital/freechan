@@ -1,6 +1,6 @@
 # Handoff
 
-Written on commit: d64dc45
+Written on commit: d9c0e6a
 Date: 31 December 2026
 Branch: claude/skellybot
 
@@ -84,12 +84,14 @@ tests that failed before, except for a click that could get lost (only read). No
 
 ## What the last sessions did
 
-**Skellybot, only signing** (31 December, in the night, while the user slept). It is in a repository of its own, `~/.local/gits/skellybot`, on the branch `claude/signing`. It has no `master` and no remote yet: the user
-decides both. Its `README.md` says what it answers, and how to set it up. Here, only `tools/build.sh` changed: `tools` also builds `raspberry-pi/freechan-admin`. The one for a PC is the same file as before.
+**Skellybot, only signing** (31 December, in the night, while the user slept). It is in a repository of its own, `~/.local/gits/skellybot`. The user merged it into `master` there and
+pushed it to their server and to GitHub. Its branches and remotes work as freechan's do. Its `README.md` says what it answers, and how to set it up. Here, only `tools/build.sh` changed: `tools` also builds `raspberry-pi/freechan-admin`. The one for a PC is the same file as before.
 
-The user decided what it does. Claude chose the rest, and the user has not seen it yet:
+The user decided what it does. Claude chose the rest, and the user agreed to it on 31 December:
 
 - It looks at the room every 10 seconds, instead of using River's stream of new messages, which can go silent without stopping (riverjabber found this). So it also answers what was written while it was off.
+  **To check on the Pi:** a look does not subscribe to the room, and by Freenet's source only a subscription promises that the node's copy stays fresh. So measure there how long answers take, and what the looks cost
+  the Pi. If answers come late, run `riverctl message stream --subscribe` beside the looks, as riverjabber does. The stream alone is not enough: the fault is still in the source of `riverctl` 0.2.37.
 - A secret key gets the warning in any message, also without `/skellybot` in front.
 - An answered message is never answered again, also after an edit. The help says to write a new one.
 - If the bot lost a certificate, it says to make a new key. If it cannot sign, it says to tell the admin, and that key does not count.
