@@ -1,24 +1,24 @@
 # Handoff
 
-Written on commit: d9c0e6a
+Written on commit: 4ddfdf6
 Date: 31 December 2026
-Branch: claude/skellybot
+Branch: claude/first-friend
 
-Done: sessions 1 to 12, new posts by themselves (14), staying logged in (15), faster new threads (16), keeping threads, "New ID", the number beside the key of the webUI (21), the small faults, and skellybot, only signing (19).
+Done: sessions 1 to 12, new posts by themselves (14), staying logged in (15), faster new threads (16), keeping threads, "New ID", the number beside the key of the webUI (21), the small faults, skellybot, only signing (19), and the first friend on testchan, played by the user.
 **testchan, the trial board, has the webUI of commit c391c30 since the night of 30 December**, at the address that is new since that day. The user published it themselves. The old address shows the same
 board, with its old webUI. The user has not told their friends the new address yet, as far as we know.
 
 The order from here, as the user agreed on 30 December. Heavy work ends on 3 January.
 
-1. **Next session: the user plays the first friend on testchan**, on their other node, with a key that they certify by hand. Not tried yet on the real network: a reply, a vote, a ban (on a spare
-   key), a key that was made there and certified, and a move of a board that has posts to new contracts. Also not tried: a phone, Safari, and the user's Raspberry Pi, which is a 4.
-2. **The user sets up skellybot on their Raspberry Pi**, with its `README.md`, so that friends can get their certificates from it. This needs a public room on River, an approval of the bot's issuer key, and testchan's
-   webUI once more. It was built and tried on private networks only.
-3. Until 10 January, real friends use testchan. Only repairs and small changes. `freevain` gets ready.
-4. **The launch** (18). Before it, `freevain` must work. What its search needs is final now: `contracts/built/page.wasm`. The real page key comes from the user.
+1. **Next session: the user sets up skellybot on their Raspberry Pi**, a 4, with its `README.md`, so that friends can get their certificates from it. This needs a public room on River, an approval of the bot's issuer
+   key, and testchan's webUI once more. It was built and tried on private networks only. "Skellybot, only signing" below says what to measure there.
+2. Until 10 January, real friends use testchan. Only repairs and small changes. `freevain` gets ready.
+3. **The launch** (18). Before it, `freevain` must work. What its search needs is final now: `contracts/built/page.wasm`. The real page key comes from the user.
 
 Help against floods (17) comes before the launch if there is time, or after it. After the launch: 13, the payments of 19, 20, and the line "Send this line to the person who invited you." becomes a
 link to our lobby on River.
+
+Still not tried on the real network: a move of a board that has posts to new contracts, a phone, Safari, a Raspberry Pi, and a logged-in page that loads a new webUI by itself. The next new webUI shows the last one.
 
 ## What must not change, and how to work
 
@@ -84,6 +84,21 @@ tests that failed before, except for a click that could get lost (only read). No
 
 ## What the last sessions did
 
+**The first friend** (31 December, `claude/first-friend`). The user played a friend on testchan, on the real network, and did every step themselves, in Firefox at two nodes. All of it worked, and no fault was found:
+
+- The new address loads through their other node.
+- A key made there with "New ID", saved as a file, certified by hand here, and brought back with "Import ID". The login stays after a reload.
+- A reply, and a vote that was given, taken back and given again. The page that was open at the other node showed each by itself, without a reload.
+- A second, spare key, made and certified at this node. It wrote a reply and voted, and then the user banned it. The ban reached all eight boxes. Its reply and its vote went from both pages, the
+  other member's stayed, and the page refused its next reply with "This key is banned."
+
+Times, as the user judged them: the reply and most votes came at once. Taking the vote back took nearly 10 s, once. We do not know why, and did not look further. The whole ban took about 60 s, with two threads and four tags.
+
+Before the ban, Claude ran the same command up to its question on a copy of the board's folder without the `.agent` links, so that nothing could be signed. That is a good way to check a link. **A link without the second part after
+`#/p/` means the first post, and a ban with it hits whoever started the thread.** The question names the member, so read it.
+
+The banned key was logged out here, and the user deleted its file. No code changed. `docs/launch.md` no longer says that there is no `freechan-admin` for a Raspberry Pi.
+
 **Skellybot, only signing** (31 December, in the night, while the user slept). It is in a repository of its own, `~/.local/gits/skellybot`. The user merged it into `master` there and
 pushed it to their server and to GitHub. Its branches and remotes work as freechan's do. Its `README.md` says what it answers, and how to set it up. Here, only `tools/build.sh` changed: `tools` also builds `raspberry-pi/freechan-admin`. The one for a PC is the same file as before.
 
@@ -107,8 +122,6 @@ cost everybody who was waiting their answer. Both are repaired, and the agent re
 bot then says to make a new one; and whoever sends the public key of the admin gets "I cannot sign at the moment", which is a false alarm.
 
 Left alone: somebody who writes `/skellybot` again and again gets an answer each time, and a River room keeps only its last 100 messages (by default). The user bans such people by hand.
-`docs/launch.md`, "A second issuer", still says that `tools/build.sh` does not build for a Raspberry Pi. That is no longer true, but the user had said to change nothing else here. Repair it in the next session.
-
 **The small faults** (30 December, `claude/small-faults`). Went through every one with the user. **What this file still lists as "left alone" stays that way, also for the launch. Do not bring it up again.**
 The user's measure: freechan stays small, and a mistake of a member who pastes too much is not our problem. Repaired:
 
@@ -156,12 +169,12 @@ replies travel both ways, and a login belongs to one address. A clean build give
 A fresh agent read and tried the contract, and found nothing to change in it. It found three mistakes in the documents and in `freechan-admin`, which are repaired (`8ac3bc2`). Nobody else has read that repair.
 Left alone: a webUI that is signed for one number is valid at every number of the same key. Harmless, says the review, but each board needs a page key of its own.
 
-**Then the user moved testchan themselves**, one command at a time, with the number 0, and saw the thread and the tags at the new address. They do not want a word in testchan's address. Not checked: the new address
-through their other node, and "Import ID" and "Keep" there.
+**Then the user moved testchan themselves**, one command at a time, with the number 0, and saw the thread and the tags at the new address. They do not want a word in testchan's address. "Keep" was not
+tried there.
 
 **"New ID" on testchan** (30 December). The user typed every command: a copy of the board's folder, `tools/build.sh page`, and `freechan-admin page`. The contracts, both delegates and
 `board.json` in the new webUI are the same files as before, and the address stayed. The user's own node gives out exactly the file that was built. Their other node showed the new webUI too. There the user
-made keys with "New ID" and "Another name", and saw the board as before. Not tried yet on the real network: a key made there, certified and brought back with "Import ID". That comes with the first friend.
+made keys with "New ID" and "Another name", and saw the board as before.
 
 **"New ID"** (`claude/new-id`). `docs/keys.md`, "The SkeletonKey", and `docs/launch.md`, "Letting members in". Decided by the user: people may make another key until they like the
 name, and for now the page says "Send this line to the person who invited you." Making a key and writing it as a text is in `client/src/member.rs` now, for every client.
@@ -191,8 +204,6 @@ explains the button "Keep". Sending it with a picture took 28 s: 16 says why. Th
 
 Seen by the user, and left as it is: a front page that stays open gets new posts, but no new votes, and its times ("7m ago") stand still until
 something on the page changes.
-
-Not tested on the real network: a reply, a vote, a ban, and a move of a board that has posts.
 
 **Shell variables in braces.** Both scripts in `tools/` follow the user's rule now. They make the same files as before.
 
