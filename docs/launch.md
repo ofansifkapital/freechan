@@ -8,7 +8,7 @@ programs for all boards. Choose a name for the folder, and begin with this line 
 page, `${board}` is that folder:
 
 ```
-board=~/freechan-admin/freechan_test
+board=~/freechan-admin/testchan
 ```
 
 `freechan-admin` never sees a key of the board. For each signature it asks an `ssh-agent` in the vault,
@@ -206,7 +206,7 @@ Someone else, such as a bot on another computer, can admit members with an issue
 3. Give the other computer a small folder. From `${board}`: `admin.pub`, `page.pub`, `node` and `board.json`. Its own:
    `issuer.pub`, and `issuer.agent`, the socket of an `ssh-agent` that has the key.
 4. There, `freechan-admin certify <folder> "ssh-ed25519 AAAA..."` now works, without a Freenet node. (Tested.) For a
-   Raspberry Pi, `tools/build.sh tools` makes a `freechan-admin` too, in `raspberry-pi`. (Tested in an emulator only.)
+   Raspberry Pi, `tools/build.sh tools` makes a `freechan-admin` too, in `raspberry-pi`. (Tested on a Raspberry Pi 4.)
 5. Copy its `issued` often, and keep the older copies too. After a theft, that list says who stays.
 
 ## The admin's duties
