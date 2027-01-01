@@ -166,11 +166,11 @@ fn New(board: Board, done: EventHandler<()>) -> Element {
                 p {
                     "1. Open "
                     Room { link: room }
-                    ", and send this line there. It is not secret."
+                    ", and send the line below there. It is not secret, but everyone there can see that it belongs to your name on this board, {own}."
                 }
-                Text { label: "Line to send", text: board.request(&id), done }
-                p { "2. River then asks for a display name, and suggests a random one. Best keep that one: everyone in the room can see that it belongs to your name on this board, {own}." }
+                p { "2. If River asks for a display name, best keep the random one that it suggests." }
                 p { "3. The bot answers with a certificate. {TOGETHER}" }
+                Text { label: "Line to send", text: board.request(&id), done }
             } else {
                 p { "Now you need a certificate. Send this line to the admin of this board. It is not secret, but whoever sees it knows your name here." }
                 Text { label: "Line to send", text: board.request(&id), done }
