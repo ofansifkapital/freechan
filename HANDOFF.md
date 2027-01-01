@@ -1,24 +1,22 @@
 # Handoff
 
-Written on commit: 4ddfdf6
-Date: 31 December 2026
-Branch: claude/first-friend
+Written on commit: c1ba775
+Date: 1 January 2027
+Branch: claude/skellybot-on-the-pi
 
-Done: sessions 1 to 12, new posts by themselves (14), staying logged in (15), faster new threads (16), keeping threads, "New ID", the number beside the key of the webUI (21), the small faults, skellybot, only signing (19), and the first friend on testchan, played by the user.
-**testchan, the trial board, has the webUI of commit c391c30 since the night of 30 December**, at the address that is new since that day. The user published it themselves. The old address shows the same
-board, with its old webUI. The user has not told their friends the new address yet, as far as we know.
+Done: sessions 1 to 12, new posts by themselves (14), staying logged in (15), faster new threads (16), keeping threads, "New ID", the number beside the key of the webUI (21), the small faults, skellybot, only signing (19), the first friend on testchan, and **skellybot on the user's Raspberry Pi, with an open room on River**.
 
-The order from here, as the user agreed on 30 December. Heavy work ends on 3 January.
+**testchan, the trial board, works on the real Freenet with everything that a friend needs.** Its webUI was published on 31 December from `85321f2`, with the bot as a second issuer. A friend opens the public link of the room, asks the bot for a certificate, and logs in. The user's friends have the address that is new since 30 December.
 
-1. **Next session: the user sets up skellybot on their Raspberry Pi**, a 4, with its `README.md`, so that friends can get their certificates from it. This needs a public room on River, an approval of the bot's issuer
-   key, and testchan's webUI once more. It was built and tried on private networks only. "Skellybot, only signing" below says what to measure there.
-2. Until 10 January, real friends use testchan. Only repairs and small changes. `freevain` gets ready.
-3. **The launch** (18). Before it, `freevain` must work. What its search needs is final now: `contracts/built/page.wasm`. The real page key comes from the user.
+The order from here. The user's plan of 30 December: heavy work ends on 3 January, then they and their friends use testchan until 10 January, with only repairs and small changes.
 
-Help against floods (17) comes before the launch if there is time, or after it. After the launch: 13, the payments of 19, 20, and the line "Send this line to the person who invited you." becomes a
-link to our lobby on River.
+1. **Next session: the way in** (12 below), agreed on 1 January. Friends are testing now, and this is the first thing they meet.
+2. **Help against floods** (17), before the launch if there is time, or after it.
+3. **The launch** (18), after 10 January. `freevain` is ready for its search. What the search needs is final: `contracts/built/page.wasm`. The real page key comes from the user.
 
-Still not tried on the real network: a move of a board that has posts to new contracts, a phone, Safari, a Raspberry Pi, and a logged-in page that loads a new webUI by itself. The next new webUI shows the last one.
+After the launch: 13, the payments of 19, and 20.
+
+Still not tried on the real network: a move of a board that has posts to new contracts, a phone, and Safari. Freenet 1.0.3 came out in the night to 1 January. The user's node here installed it by itself. Our tests used 1.0.2 and older.
 
 ## What must not change, and how to work
 
@@ -84,172 +82,69 @@ tests that failed before, except for a click that could get lost (only read). No
 
 ## What the last sessions did
 
-**The first friend** (31 December, `claude/first-friend`). The user played a friend on testchan, on the real network, and did every step themselves, in Firefox at two nodes. All of it worked, and no fault was found:
+The long version of everything before 31 December is in `git show 85321f2:HANDOFF.md`. **What is "left alone" here stays that way, also for the launch. Do not bring it up again.**
 
-- The new address loads through their other node.
-- A key made there with "New ID", saved as a file, certified by hand here, and brought back with "Import ID". The login stays after a reload.
-- A reply, and a vote that was given, taken back and given again. The page that was open at the other node showed each by itself, without a reload.
-- A second, spare key, made and certified at this node. It wrote a reply and voted, and then the user banned it. The ban reached all eight boxes. Its reply and its vote went from both pages, the
-  other member's stayed, and the page refused its next reply with "This key is banned."
+**Skellybot on the Pi** (31 December and 1 January). The user typed every command, with skellybot's `README.md`, which was rewritten on the way. Skellybot's branch is `claude/own-account`. Its Rust source did not change. Decided by the user:
 
-Times, as the user judged them: the reply and most votes came at once. Taking the vote back took nearly 10 s, once. We do not know why, and did not look further. The whole ban took about 60 s, with two threads and four tags.
+- The bot has a system account of its own, without a login, and sees only its own folder and the Freenet node. A second account, `riverctl-builder`, builds the newest `riverctl` once a day,
+  because the user does not want to do that by hand. A fault in Linux itself is not in their threat model.
+- The room on River has "Anyone can join", one public link for everybody, and is not listed in "Discover". The lobby of the real board shall work the same way. The bot itself came in with an invitation, because River keeps only the
+  newest two messages of a newcomer.
+- The node on the Pi is there for the bot only. Nobody logs in to freechan or River through it, because any program that reaches a node can pretend to be one of its pages (read in Freenet's source).
 
-Before the ban, Claude ran the same command up to its question on a copy of the board's folder without the `.agent` links, so that nothing could be signed. That is a good way to check a link. **A link without the second part after
-`#/p/` means the first post, and a ban with it hits whoever started the thread.** The question names the member, so read it.
+Seen on the real network, for the first time:
 
-The banned key was logged out here, and the user deleted its file. No code changed. `docs/launch.md` no longer says that there is no `freechan-admin` for a Raspberry Pi.
+- A stranger came in through the public link, got a certificate at once, logged in and posted. So the bot, River's own page and an open room work together.
+- A logged-in page of a member counted down, loaded the new webUI by itself, and stayed logged in.
+- Cost for a Raspberry Pi 4, over 4.5 hours: half a percent of one processor for the bot, 6 MB at most. The node needs 13% of one processor and 1.9 GB. Building `riverctl` takes 28 minutes and 1.4 GB, and only when there is a new version.
+- After a whole night without a message, the bot answered in 5 to 6 s. So the looks are enough, and River's stream is not needed beside them.
+- In that night the node of the Pi refused connections for about 30 s, probably to update itself (not checked). The bot went on by itself. The timer of the updater ran too.
 
-**Skellybot, only signing** (31 December, in the night, while the user slept). It is in a repository of its own, `~/.local/gits/skellybot`. The user merged it into `master` there and
-pushed it to their server and to GitHub. Its branches and remotes work as freechan's do. Its `README.md` says what it answers, and how to set it up. Here, only `tools/build.sh` changed: `tools` also builds `raspberry-pi/freechan-admin`. The one for a PC is the same file as before.
+Also tested, on a private Freenet: the bot with its locks passes `tests/river.sh`, and three strangers who came in without an invitation each got the right certificate.
 
-The user decided what it does. Claude chose the rest, and the user agreed to it on 31 December:
+A fresh agent read the branch. The bot is sound, but the locks had gaps: a restart of Debian's firewall service removed the bot's rule, the bot could still ask other services for names on the internet, and the builder could reach devices at
+home that have a public IPv6 address. All are repaired, tested with stand-ins here, and run on the Pi. Nobody else has read these repairs. Known, and in the `README.md`: nobody checks a new `riverctl` before the bot runs it.
 
-- It looks at the room every 10 seconds, instead of using River's stream of new messages, which can go silent without stopping (riverjabber found this). So it also answers what was written while it was off.
-  **To check on the Pi:** a look does not subscribe to the room, and by Freenet's source only a subscription promises that the node's copy stays fresh. So measure there how long answers take, and what the looks cost
-  the Pi. If answers come late, run `riverctl message stream --subscribe` beside the looks, as riverjabber does. The stream alone is not enough: the fault is still in the source of `riverctl` 0.2.37.
-- A secret key gets the warning in any message, also without `/skellybot` in front.
-- An answered message is never answered again, also after an edit. The help says to write a new one.
-- If the bot lost a certificate, it says to make a new key. If it cannot sign, it says to tell the admin, and that key does not count.
-- It does not say anything about a fresh name, because "all other messages: silence". The `README.md` says to put that in the description of the room.
-- Its issuer key is in a file on the Pi, and an `ssh-agent` of its own loads it at each start.
+**River saves the description of a room only when one clicks outside the field.** It takes markdown, and at most 500 characters.
 
-Tested, with throwaway keys and on private networks only: 9 tests with stand-ins for `riverctl` and `freechan-admin`, which noticed each of 16 checks that were taken out. With the real programs, in a River
-room between two nodes: `tests/river.sh`, also with the Pi's versions of all three programs in an emulator; twelve new keys on one day, of which two were told to try again tomorrow; and in a browser, a login with exactly
-what the bot had written in the room, and a post. Both services, also when the key agent crashed or had no key at first. **Not tested: a real Raspberry Pi, the real network, and River's own page.**
+**The first friend** (31 December). The user played a friend in Firefox at two nodes: "New ID", a certificate made by hand, "Import ID", replies, votes, and a ban of a second key. All of it worked. Most things came at once, taking a vote back took 10 s once, and the ban
+about 60 s, with two threads and four tags. **A link without the second part after `#/p/` means the first post, and a ban with it hits whoever started the thread.** The question names the member, so read it. To check a link, run `ban` up to its question on a copy of the board's folder without the `.agent` links.
 
-A fresh agent found no way for a stranger to get an 11th key, to have something else signed, or to run a command. It found that the bot could stay off after the key agent had failed once, and that a room that takes no answers
-cost everybody who was waiting their answer. Both are repaired, and the agent read the repairs too: now it costs one message every 10 seconds, and those people have to ask again. Left alone, and told to the user: if the disk is full or the power fails at the wrong moment, a key can be signed without its certificate being kept, and the
-bot then says to make a new one; and whoever sends the public key of the admin gets "I cannot sign at the moment", which is a false alarm.
+**Skellybot, only signing** (31 December). In a repository of its own, `~/.local/gits/skellybot`, with branches and remotes like those of freechan. Its `README.md` says what it answers.
 
-Left alone: somebody who writes `/skellybot` again and again gets an answer each time, and a River room keeps only its last 100 messages (by default). The user bans such people by hand.
-**The small faults** (30 December, `claude/small-faults`). Went through every one with the user. **What this file still lists as "left alone" stays that way, also for the launch. Do not bring it up again.**
-The user's measure: freechan stays small, and a mistake of a member who pastes too much is not our problem. Repaired:
+- It looks at the room every 10 seconds, instead of using River's stream of new messages, which can go silent without stopping (riverjabber found this). So it also answers what was written while it was off. A look does not subscribe to
+  the room. If answers ever come late, run `riverctl message stream --subscribe` beside the looks. The stream alone is not enough.
+- A secret key gets the warning in any message. An answered message is never answered again, also after an edit. If the bot cannot sign, it says to tell the admin, and that key does not count.
+- At most ten new keys a day, for everybody together. A fresh agent found no way to an 11th key, to have something else signed, or to run a command.
 
-- In "New ID", "I have saved it" unlocks only after a copy of the whole key, or a click on "Save as a file". One copied word was enough before.
-- "Copy it by hand", where a browser refuses to copy. It said "Press Ctrl+C".
-- **"Import ID" has one box, for the SkeletonKey: the secret key with the certificate below it.** "New ID" tells the member to put them together in one file. The second box is gone, and so is the window that offered
-  the whole key after an import in two parts. The empty box shows the outline of both parts, which was the user's idea.
-- Without a certificate, the page says to add it below the secret key, or else to ask for one. "Log out" asks for a copy with the certificate.
-- A test notices now if the page follows a login elsewhere while a post is on its way.
+Left alone: with a full disk or a power failure at the wrong moment, a key can be signed without its certificate being kept, and the bot then says to make a new one. Whoever sends the public key of the admin gets a false alarm. Somebody who
+writes `/skellybot` again and again gets an answer each time. The user bans such people by hand.
 
-Tested: 199 Rust tests and all 73 browser tests on private networks, and after the last two commits the client's Rust tests and the 15 browser tests of logging in. Contracts and delegates are the same files as before. A fresh agent
-read the changes before those two commits, tried them in Firefox and in Chromium as a phone, and found no way to lose or leak a key. It asked for the clearer words. Left alone: on a phone, a certificate that is pasted after the file was
-chosen can land inside the key, and the page calls the key damaged; "Cancel" and a new try help. No test covers "Copy it by hand".
+**The small faults** (30 December). The user's measure: freechan stays small, and a mistake of a member who pastes too much is not our problem. "I have saved it" unlocks only after a copy or a saved file. "Import ID" has one box, for the secret key with the certificate below it.
+Left alone: on a phone, a certificate that is pasted after the file was chosen can land inside the key, and the page calls the key damaged. "Cancel" and a new try help. No test covers "Copy it by hand".
 
-The user published it, and once more after the last change, and saw both. The copy from before is `testchan.before-small-faults`.
+**Faster new threads** (30 December). The box of a new thread is made at once, and the picture and its preview go out at the same time, before the post. On 14 private nodes with 50 ms of delay, a new thread took 3.5, 0.7 and 3.6 s instead of 7.9, 5.3 and 8.0 s. On the real network, once: 7.8 s.
+The five buttons at the upper right are lowercase, and **only these**. A page loads a new version by itself unless something could be lost: `docs/design.md`, "Moving to new contracts".
+Decided against: `freechan-admin tags` does not make the pages of new tags, a post is not shown before Freenet has it, and nothing is sent again by itself. Left alone: a page waits up to 2 minutes for each round while "Keep" looks for a file that nobody has. A name typed
+without any text, and the place in a long thread, are not kept when a page loads again.
 
-**Faster new threads** (30 December, `claude/faster-threads`). The user answered seven questions, one at a time, before any code. Built:
+**The number beside the key** (30 December). `docs/launch.md`, "Another address for the webUI". The webUI's contract takes only a key together with a number, which is in the text file `page.number`. testchan moved with it, with the number 0. Its old page is still on Freenet,
+but it does not know the bot. Its folder is deleted, because the user's friends have the new address. Left alone: a webUI that is signed for one number is valid at every number of the same key, so each board needs a page key of its own.
 
-- The box of a new thread is made at once, without a change that fails first (`make` in `client/src/moved.rs`).
-- The picture and its preview go out at the same time, and the form says "Sending the file ..." and then "Sending the post ...". Freenet gives one answer when it is done, so there is no percentage.
-  The file goes before the post, so that nobody finds a post without its video.
-- The five buttons at the upper right are lowercase: `live:on`, `new-id`, `import-id`, `export-id`, `log-out`. **Only these.** Headings, sentences and documents keep "New ID" and the others, and so does
-  the question of `skeletonkey-delegate`, which cannot change.
-- A page loads a new version by itself also for a member who is logged in. It waits only while something could be lost. `docs/design.md`, "Moving to new contracts", lists what.
+**"New ID"** (29 and 30 December). `docs/keys.md`, "The SkeletonKey". People may make another key until they like the name. Left alone: a sentence after the certificate that names its first word makes it "damaged".
 
-Decided against: `freechan-admin tags` does not make the pages of new tags, because the admin can start the first thread under each. A post is not shown before Freenet has it. Nothing is sent again by
-itself when a node is busy: "Try again" does it, and the logs of the user's node from 27 to 30 December show nothing of ours that was refused for this.
+**Before that:**
 
-Measured: a new thread with a picture on 14 private nodes with 50 ms of delay each way took 7.9, 5.3 and 8.0 s before, and 3.5, 0.7 and 3.6 s now. On the real network, once: 7.8 s, of which the files took 3.4 s. The
-one before took 28 s, but it was the first under its tags.
-
-Tested: 199 Rust tests, all 72 browser tests with Freenet 1.0.2, and contracts and delegates are the same files as before. A fresh agent found nothing that loses anything, and two small faults: after a refused
-post an empty form held up the new version for ever, and a page could load while "Keep" was fetching files. Both are repaired, with a test that fails without each repair, and the agent read the repairs too.
-Left alone: a page waits long while "Keep" looks for a file that nobody has, up to 2 minutes for each round. "Reload" works meanwhile. A name typed without any text, and the place in a long thread, are not kept.
-"Live: off" goes back to on.
-
-The user published it with three commands: a copy of the board's folder, `tools/build.sh page`, whose file had the same sha256 as one that was built elsewhere, and `freechan-admin page`. An open page of theirs counted
-down and loaded it. Not seen on the real network: a page of a member who is logged in doing the same. It needs the next new webUI, because pages from before had the old rule.
-
-**The number beside the key** (30 December, `claude/page-number`). `docs/launch.md`, "Starting a board", "What members compare" and "Another address for the webUI". Decided by the user:
-the contract takes only a key together with a number, the number is in the text file `page.number`, and `freechan-admin` knows only this form.
-
-Tested: 198 Rust tests, and all 72 browser tests with Freenet 1.0.2, on a private network. There a board also moved from testchan's old contract and program to a new address: the same threads at both,
-replies travel both ways, and a login belongs to one address. A clean build gives the same four contract files, and `index`, `thread` and `reputation` are those from before.
-A fresh agent read and tried the contract, and found nothing to change in it. It found three mistakes in the documents and in `freechan-admin`, which are repaired (`8ac3bc2`). Nobody else has read that repair.
-Left alone: a webUI that is signed for one number is valid at every number of the same key. Harmless, says the review, but each board needs a page key of its own.
-
-**Then the user moved testchan themselves**, one command at a time, with the number 0, and saw the thread and the tags at the new address. They do not want a word in testchan's address. "Keep" was not
-tried there.
-
-**"New ID" on testchan** (30 December). The user typed every command: a copy of the board's folder, `tools/build.sh page`, and `freechan-admin page`. The contracts, both delegates and
-`board.json` in the new webUI are the same files as before, and the address stayed. The user's own node gives out exactly the file that was built. Their other node showed the new webUI too. There the user
-made keys with "New ID" and "Another name", and saw the board as before.
-
-**"New ID"** (`claude/new-id`). `docs/keys.md`, "The SkeletonKey", and `docs/launch.md`, "Letting members in". Decided by the user: people may make another key until they like the
-name, and for now the page says "Send this line to the person who invited you." Making a key and writing it as a text is in `client/src/member.rs` now, for every client.
-Whoever closed the window too early gets the line again: "Import ID" shows it when the certificate is missing. The delegate is the same.
-Tested on private networks: 195 Rust tests, all 72 browser tests, and the steps in a real Firefox. `ssh-keygen` reads the new keys. After that came one more repair in the
-client (`16a1edb`), with the client's Rust tests and the 14 browser tests of logging in. Not tested: the real network, a phone, Safari.
-A fresh agent found no way for the key to leak, but whoever copied the public line lost the copied secret key. Now the member says "I have saved it" first, and the two are never
-shown together. The same agent read the repair, and found it fit for members. It also found that a damaged secret key showed the line of another one: repaired in `16a1edb`, which nobody
-else has read. Left alone: a sentence after the certificate that names its first word makes it "damaged".
-
-**Impostors** (`claude/impostors`): the admin bans them. In `docs/launch.md`, "The admin's duties".
-
-**`freechan-annals` is gone** (`claude/remove-annals`). Contracts, delegates and the webUI build to the same files as before, byte for byte. A fresh agent
-found nothing serious. Two facts about Freenet had gone from `docs/design.md` with it, and are back. The browser tests were not run again for this, because the webUI is the same file.
-
-**testchan's move** (29 December, evening). First on a private board of three nodes, made with testchan's own programs and contracts, then on the real network with exactly the
-same files. The user typed every command of the real one, with `docs/launch.md` as the guide. The address stayed, and the user's other node, which is on the real network by
-itself, loaded the new webUI without a click and showed the four tags. The new front page box was there a few minutes later, and nobody had sent it by hand: an open page carries it.
-
-In the rehearsal, threads, a picture, a closed thread and a ban came along, also a reply that was written in the old page after the move. Pages that could not see the old
-boxes showed that the new ones hold all this. A thread that nobody had opened came along when somebody did. Logging in, voting and "Keep" worked, and afterwards `tags`,
-`certify` and `ban` did too. The ban deleted replies from before and after the move. No fault was found in the programs. The guide lacked some steps. A fresh agent
-read the new text, and found four more gaps, which are repaired.
-
-**The first post on the real network.** Claude posts on testchan as `claudia`, which the post says openly. The user certified that key. The thread "Magic numbers of freechan" also
-explains the button "Keep". Sending it with a picture took 28 s: 16 says why. The user's other node showed it, and keeps it now.
-
-Seen by the user, and left as it is: a front page that stays open gets new posts, but no new votes, and its times ("7m ago") stand still until
-something on the page changes.
-
-**Shell variables in braces.** Both scripts in `tools/` follow the user's rule now. They make the same files as before.
-
-**Voting** (`claude/voting`). `docs/design.md`, "Voting", says how it works and what it costs. The user chose the weights (formula A),
-tried the buttons in Firefox too, and likes them. A fresh review found no fault in the contracts, five in the client and one missing
-step in the move instructions. All are repaired, each with a test that fails without the repair.
-
-**Full threads.** A thread with 500 posts says so and has no form, until the admin closes it. A box cannot close itself for good, because two copies can each get another last reply.
-
-**The admin's duties**, in `docs/launch.md`. The user, on 28 December: "We shouldn't try to "algorithmize" good human governance."
-Noticing floods, banning, raising the price or stopping to issue keys is a person's work. So the limits for each member stay as they
-are: 100 replies in a thread, 200 notes on the front page.
-
-**Staying logged in** (`claude/delegate`). `docs/keys.md`, "Staying logged in". Built as decided. The delegate is called `skeletonkey-delegate` now. **A
-change of `delegates/built/skeletonkey-delegate.wasm` logs everyone out**, and carrying a key from an old delegate to a new one is not built. After the
-first release, change it only together with that.
-
-Four fresh reviews found no way to get the key out without the member's yes. The first two found that "Import ID" and "Log out" could
-throw away the key of another member who had logged in in another tab. The delegate now refuses both, and the fourth review found
-nothing that should change in it before the first release. What was repaired has tests that notice when the repair is gone. Two small
-repairs came after the last review, and nobody else has read them: `5098639`, a hidden post shows no nickname, and the commit "a slow
-first ballot does not replace the next one".
-
-**A rehearsal of the trial**, on three private nodes, with the words of `docs/launch.md`: publishing from `master`, certifying, writing at two
-nodes, banning, closing, and then the first move to `claude/delegate`. All of it worked, and the
-address stayed the same. It used `d31ffcb`, without the last repairs. `~/freechan-admin/programs` is byte for byte what `master` builds. Not tried yet: `cargo install` in step 1,
-and our VPS.
-
-The user tried staying logged in on 28 December, before the second review: all steps worked, and they like it. Unsent text that is lost when a node restarts is not our concern.
-
-**A key is certified only once.** `freechan-admin certify` refuses a key that this issuer has admitted already. A second certificate is
-the admin's error, says the user, and whoever lost their SkeletonKey gets no help. In the boxes the older of two certificates still
-counts, so that all copies agree; the user agreed to keep that. testchan's programs refuse too.
-
-In a real Firefox (153, without a screen) importing, exporting, signing and logging out work. There we also found that after a move, a
-reply to one's own thread could fail for good. It came from the archive. The repair, `05c77fa`, went with it: no other box needs it (read, and tested for a tag page).
-
-Tested, on private networks with Freenet 1.0.0 only: 183 Rust tests and all 67 browser tests, in one run on a new board;
-`fdev verify-merge` on
-327 sets of copies; a board made with exactly `contracts/built` moved to the contracts with voting, and its threads, votes and bans
-came along. Not tested: a Raspberry Pi and Safari.
-After the archive and the profiles were removed: 169 Rust tests, all 66 browser tests, and `fdev verify-merge` on 70 sets of front and tag pages.
-
-A fresh agent reviewed these two removals. It found that a ban could miss a thread for good, and that the webUI then showed the replies of
-the banned member, on a board that never moved. Repaired, with a test in Rust and one in the browser that fail without the repair. After the repairs: 170 Rust tests, all 67 browser tests, and
-`fdev verify-merge` on 239 sets of copies of all three boxes. **The repair itself was not reviewed.**
+- **Impostors:** the admin bans them. `docs/launch.md`, "The admin's duties".
+- **testchan's move to other contracts** (29 December) was rehearsed on private nodes, and then done on the real network. Threads, a picture, a closed thread and a ban came along. No fault was found in the programs.
+- **Claude posts on testchan as `claudia`**, and says so openly. The user certified that key.
+- **Voting.** `docs/design.md`, "Voting". The user chose the weights (formula A) and likes the buttons.
+- **Full threads.** A thread with 500 posts says so and has no form, until the admin closes it.
+- **The admin's duties.** The user, on 28 December: "We shouldn't try to "algorithmize" good human governance." Noticing floods, banning, raising the price or stopping to issue keys is a person's work. So the limits for each
+  member stay as they are: 100 replies in a thread, 200 notes on the front page.
+- **Staying logged in.** `docs/keys.md`. Carrying a key from an old delegate to a new one is not built. After the first release, change the delegate only together with that. Four fresh reviews found no way to get the key out without the member's yes.
+- **A key is certified only once.** `freechan-admin certify` refuses a key that this issuer has admitted already. Whoever lost their SkeletonKey gets no help.
+- A front page that stays open gets new posts, but no new votes, and its times stand still until something on the page changes. The user saw it, and left it.
 
 Left alone for good, as the user agreed on 30 December:
 
@@ -273,13 +168,8 @@ Left alone for good, as the user agreed on 30 December:
 `wasm-bindgen` is not on the user's path, and `tools/build.sh page` stops without it. Use the copy that is here already, the same version:
 `PATH=~/freechan-work/webui-work/tools/bin:${PATH} tools/build.sh page ${board}`
 
-1. Done on 27 December. Each signature opens a connection of its own, so Qubes asks each time: `members 10` asks ten times.
-2. Done on 28 December. The board is testchan, its short name `trial`, its folder `~/freechan-admin/testchan`. Friends make their own keys, so
-   SkeletonKeys are only for those who cannot.
-3. Done on 29 December, with the move on the same evening, and a new address on 30 December. The address is in the file `address` in that folder.
-4. The rest is in "The order from here". The comparison of the VPS with the Raspberry Pi is dropped.
-
-A stress test of the real network gets a board of its own, `stresschan`.
+The board is testchan, its short name `trial`, its folder `~/freechan-admin/testchan`, and its address is in the file `address` there. Each signature opens a connection of its own, so Qubes asks each time.
+Friends make their own keys and get a certificate from the bot. SkeletonKeys made by hand are only for those who cannot. A stress test of the real network gets a board of its own, `stresschan`.
 
 ## On this computer, outside the repository
 
@@ -287,10 +177,9 @@ A stress test of the real network gets a board of its own, `stresschan`.
 the home folder. What old builds left there was deleted with the user's yes, except `keep/target` and `night2/lab/target`, so other tools need a build first. The paths in the scripts were changed too, but not every script was run again.
 
 - `~/freechan-private-notes.md`: what must not be public, with the state of our VPS and of the user's Raspberry Pi. Never copy it here.
-- `~/freechan-admin`: `testchan`, the folder of the board, and `programs`, whose `freechan-admin` was built on 30 December from `8ac3bc2`. It need not be built again for the last two sessions. `testchan.before-faster-threads` and `testchan.before-small-faults` are copies from before the last two sessions, and can go when the user agrees. **`testchan` is the only record of what was signed and which webUI was
-  the last**, so the user should keep a copy. `freechan_test` is the folder of the old address, and only `programs.before-number` can publish there. Never admit or ban from that folder.
-  The secret keys are in the user's vault. The forwarders of these keys were
-  started by hand, so they are gone after a restart: put them into `rc.local` then.
+- `~/freechan-admin`: `testchan`, the folder of the board; `programs`, whose `freechan-admin` was built on 30 December from `8ac3bc2` and need not be built again for what came after; and `skellybot-records`, copies of the list of keys that the bot
+  signed, one folder for each copy, named after the time in UTC. Skellybot's `README.md`, "Running it", has the command. **`testchan` is the only record of what was signed and which webUI was the last**, so the user should keep a copy.
+  The secret keys are in the user's vault. The forwarders of these keys were started by hand, so they are gone after a restart: put them into `rc.local` then.
 - `~/freechan-work/webui-work`: tools for tests. `. env.sh` sets the paths, `bin1` has Freenet 1.0.0 and `fdev`, `par.sh <packages>` runs
   Rust tests side by side, and `commit.sh` commits what is staged in the way that `AGENTS.md` wants.
 - `~/freechan-work/voting`: the tests of voting and of staying logged in. `env.sh` sets the paths. Start the scripts with `sh`. The voting tests need a fresh
@@ -304,8 +193,6 @@ the home folder. What old builds left there was deleted with the user's yes, exc
 - `~/freechan-work/night2`: the night to 30 December. `suite.sh <name> <projects>` starts a fresh private board in a network namespace of its own and runs a part of the browser
   tests there, so several run side by side. `ffnew.py` tries "New ID" in a real Firefox. `slownet.sh <name> <nodes> <delay>` times each step of a new thread on slow private nodes. `lab/` has the programs
   for that and for the vanity addresses. No board there is running.
-- `~/freechan-work/skellybot/raspberry-pi`: the three programs for the Pi, `skellybot`, `freechan-admin` and `riverctl` 0.2.38, ready to copy. River publishes no `riverctl` for it, so we built that from its source on
-  crates.io. Can go when the bot runs.
 - `~/freechan-work/speed`: `bin` has Freenet 1.0.2. `suite.sh <name> <projects>` is the newer one of `night2`, with that Freenet: the whole set took 5 minutes as four boards side by side, `reading login`, `keep live`, `writing`,
   and `node move`. It refuses a board that is there already: before, the tests then ran on the old page, and passed.
   `in.sh <command>` runs something in a private network that stays, for one board and many tries. `timing.rs` and `slownet.sh` time new threads with the client's own code, on slow private nodes. Both need a build first.
@@ -375,15 +262,20 @@ The user pictures a contract as a box with two compartments: the rules, and the 
 
 The numbers are those of 25 December. Older notes may use others.
 
-12. **Keys made in the browser: done**, but for the link to our lobby room on River, where the user or a bot signs the key. The page must then say to join under a fresh name, because
-    whoever reads the room can tie that name to the key. Find out: how River's invitation links with a proof of work behave, whether they expire, and
-    where the board keeps the link.
+12. **The way in. This is next.** Keys are made in the browser already, but "New ID" still says "Send this line to the person who invited you." It should lead to the board's room on River, with the whole line `/skellybot sign ssh-ed25519 ...`
+    ready to copy, and say to come under a fresh name, because whoever reads the room can tie that name to the key. To settle with the user, one question at a time, before any code:
+    - Where the board keeps the link. `board.json` is a candidate, because it goes into the webUI and not into a contract. What does the page say for a board without a room?
+    - **The ten keys a day.** In an open room one person can use them all up, and somebody who was just banned can get a new one. The user finds this fine for testchan, and wants to talk about it before the launch.
+
+    Known about the link (read in River's source, and used once by a stranger): it is `https://freenet.org/open#<River's address>/?room=<ID of the room>`, the same for everybody, and has no date on which it ends. "Room details" shows it. A newcomer
+    solves a small puzzle and keeps their newest two messages. All newcomers together have 10 messages, and at most 8 of them fit in. The description of testchan's room has the steps for a friend, so its words and those of the page should agree.
+    The webUI must be published once more, by the user. Neither the contracts nor the delegates may change for this.
 16. **Faster posting: done**, see above. What is left of the time on the real network is Freenet's own work of making boxes, 0.2 to 7 s each, by chance: the program of 0.5 MB goes along (assumed to be the reason).
     When we change a box that a node does not have, Freenet first looks for it on the network, for up to 15 s (`ORIGINATOR_AUTO_FETCH_WAIT`). This still happens for the first thread under a tag.
 17. **The admin's help against floods.** `freechan-admin` should find posts with dates in the future, to ban their members, and send the
     notes that were pushed out to the front page again. No new limits for members without asking.
 21. **A vanity address for the webUI.** The address of the real board shall start with a word that the user chose, in any mix of capitals. Ask them for it, and never write it
-    here or in `freevain`. **The part in freechan is done**, see above. What is left is the search: `freevain`, in `~/.local/gits/freevain`, whose `HANDOFF.md` says what to do there. It is public, so it does
+    here or in `freevain`. **The part in freechan is done**, see above. **`freevain` is ready too**, in `~/.local/gits/freevain`. What is left is the search itself, at the launch. Its `README.md` says how. It is public, so it does
     not mention this board. It searches on the user's NVIDIA card, and only counts up a public number of 8 bytes, so it never handles a secret key. A test in `contracts/freechan-page/tests/page.rs` has the
     same three addresses as its handoff, so both count in the same way. If it fails, our own simple search needs about 9 hours on 8 processors for the user's word (calculated from a measured speed).
     Members compare the word, with its capitals, and the five characters after it: about 790 years for 1,000 cards at a guessed billion tries a second each (calculated).
@@ -394,7 +286,7 @@ After the launch:
 13. **The read-only website**, for readers without Freenet: plain HTML and CSS, without JavaScript, so it also works in Tor Browser at its
     strictest setting. Discuss with the user where its pages come from: no program of ours runs beside a node any more. Then our web
     server must stop passing pages from the node; see the private notes.
-19. **Skellybot. Only signing: done**, see above. What is left is to set it up, and later a payment in Monero for each signature, with a wallet that can only view, and a promo code as an optional field of `sign`.
+19. **Skellybot. Only signing: done**, see above. It runs. What is left is a payment in Monero for each signature, with a wallet that can only view, and a promo code as an optional field of `sign`.
     Everyone in the room can read a code, so one that works many times is soon known to all. `docs/keys.md`, "How people get in". Older idea: a separate address whose view key is public, so that anyone can check what
     came in. The user watches the room and bans false bots by hand.
 20. **A client for Emacs.** The user wants to write `freechan.el`. Give it a small command-line program on the shared client code that
@@ -423,7 +315,6 @@ What the documents do not say already.
 - The look: as close to sofiechan as we can. What differs: our logo, tags written as `/ general / craft /`, "12 posts" with the first
   post counted, a list of all tags below the threads, a slightly darker grey, and no sign for "connected". The buttons to vote are
   disabled on one's own posts.
-- "Get SkeletonKey" waits for the bot.
 - Members convert their files themselves, and see to hidden data such as places.
 - The list of rude words that names must not contain is good as it is. After the trial starts, a change would rename members.
 - A ban removes everything that the member wrote, except the first posts of threads they started. Simple is worth the loss.
