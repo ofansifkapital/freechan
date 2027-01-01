@@ -1,6 +1,6 @@
 //! What a client must know about a board to find its boxes.
 
-use crate::List;
+use crate::{name, public_text, List};
 use freechan_common::{v2::pack, Issuer};
 use freechan_index::{IndexParams, Page};
 use freechan_reputation::ReputationParams;
@@ -21,6 +21,9 @@ pub struct Board {
     pub admin: Id,
     /// Who may admit members. A box does not need to know: each post proves it.
     pub issuers: Vec<Issuer>,
+    /// The public link of the room on River where a bot certifies keys.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room: Option<String>,
     pub contracts: Contracts,
     /// Those that the board had before, the newest first. What nobody has opened since a move is
     /// still in their boxes.
@@ -51,6 +54,12 @@ impl Board {
             earlier: vec![],
             ..self.clone()
         })
+    }
+
+    /// What a new member sends to get a certificate: to the bot in the room, or else to the admin.
+    pub fn request(&self, member: &Id) -> String {
+        let command = self.room.as_ref().map_or("", |_| "/skellybot sign ");
+        format!("{command}{}", public_text(member, &name(member)).trim_end())
     }
 
     pub fn index_params(&self, page: Page) -> IndexParams {

@@ -137,7 +137,7 @@ it, they would refuse the file. A `-cert.pub` file for OpenSSH has only the line
 A new member needs the issuer once:
 
 1. The member's browser, with "New ID", or `ssh-keygen`, makes the key. The secret half stays with the member.
-2. The public half goes to the admin, who signs it.
+2. The public half goes to the bot in the board's room on River, which signs it, or to the admin if the board has no room.
 3. The certificate comes back.
 
 "New ID" takes its random numbers from the browser. Members may make another key until they like the name. The page
@@ -225,12 +225,12 @@ out the replies of others for good.
 No blind signatures: a shop that takes Monero and keeps no names learns nothing that is worth hiding
 from it.
 
-- **At first, by hand**, for example in a chat room on River: someone sends a public key, and gets a
+- **In a chat room on River**, whose link is in the settings of the board: someone sends a public key, and a bot sends the
   certificate back. Neither is secret. But a member's name is worked out from the public key, so whoever
-  reads the room can link the two.
-- **After the launch, an idea:** a bot in that room does the same for a payment in Monero. It holds an
-  issuer key and a view key, never the admin key or one that can spend. Members must be able to tell it
-  from a false bot that posts its own address.
+  reads the room can link the two. River suggests a random name there, and "New ID" says to keep it.
+- **By hand**, from the admin, for friends.
+- **Not built yet:** the bot does it for a payment in Monero. It then holds an issuer key and a view key, never the admin key or
+  one that can spend. Members must be able to tell it from a false bot that posts its own address.
 - **SkeletonKeys made in advance**, for a shop to hand out, also work. But their secrets have been on
   other computers, so they must never be used to log in anywhere.
 

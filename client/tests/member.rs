@@ -112,7 +112,14 @@ fn a_wrong_key_is_refused_with_a_reason() {
     let line = public_text(&id, &name(&id));
     let missing = error(key);
     assert!(missing.contains("certificate is missing") && missing.contains(line.trim_end()));
+    assert!(missing.contains("to the admin") && !missing.contains("/skellybot"));
     assert!(error(&format!("{key}{line}")).contains("certificate is missing"));
+    // In a room, a bot reads the line.
+    let room = Some("https://freenet.org/open#River/?room=Room".to_string());
+    let with_room = Board { room, ..board() };
+    let missing = Member::read(key, &with_room).err().unwrap();
+    assert!(missing.contains("open https://freenet.org/open#River/?room=Room and send"));
+    assert!(missing.ends_with(&format!(": /skellybot sign {}", line.trim_end())));
     assert!(error(&text[..key.len() + 200]).contains("damaged"));
     assert!(error(&text.replace("b3BlbnNz", "b3BlbnNx")).contains("secret part"));
     // One wrong letter anywhere never makes the key of somebody else.

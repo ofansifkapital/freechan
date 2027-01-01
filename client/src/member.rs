@@ -176,7 +176,7 @@ impl Member {
             ));
         };
         let key = read_secret(secret)?;
-        let certificate = read_certificate(text, &public(&key))?;
+        let certificate = read_certificate(text, &public(&key), board)?;
         Self::new(&key.to_bytes().into(), Pass::read(&certificate, board)?)
     }
 
@@ -263,10 +263,14 @@ pub fn certificate_text(certificate: &Certificate, issuer: &Id, member: &Id) -> 
 }
 
 /// Finds the bytes of the last certificate in a text. Without one, this member needs one.
-fn read_certificate(text: &str, member: &Id) -> Result<Vec<u8>, String> {
+fn read_certificate(text: &str, member: &Id, board: &Board) -> Result<Vec<u8>, String> {
     let (_, after) = text.rsplit_once(CERTIFICATE).ok_or_else(|| {
-        let line = public_text(member, &name(member));
-        format!("The certificate is missing. It starts with {CERTIFICATE}. If you have it, add it below your secret key. If not, send this line to the person who invited you: {line}")
+        let to = match &board.room {
+            Some(room) => format!("open {room} and send this line there"),
+            None => "send this line to the admin of this board".into(),
+        };
+        let line = board.request(member);
+        format!("The certificate is missing. It starts with {CERTIFICATE}. If you have it, add it below your secret key. If not, {to}: {line}")
     })?;
     // A comment can follow.
     let certificate: String = unfold(after).chars().take(LENGTH).collect();
