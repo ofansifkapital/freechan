@@ -4,6 +4,7 @@ members = [
     "contracts/freechan-thread-shard",
     "contracts/freechan-index",
     "contracts/freechan-reputation",
+    "contracts/freechan-profile",
     "contracts/freechan-page",
     "delegates/freechan-delegate",
     "delegates/skeletonkey-delegate",
