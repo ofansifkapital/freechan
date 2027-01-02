@@ -157,7 +157,7 @@ async fn read_until_lost(
         }
 
         let mut wants = stream::select(&mut *wanted, &mut carried);
-        let (address, contents) = match select(pin!(node.answer()), wants.next()).await {
+        let (address, contents, changed) = match select(pin!(node.answer()), wants.next()).await {
             Either::Left((answer, _)) => answer?,
             Either::Right((next, _)) => {
                 want = Some(next.ok_or("the page is closed")?);
@@ -167,8 +167,9 @@ async fn read_until_lost(
         if own == Some(address) {
             *shown.versions.write() += 1;
         } else {
-            // When a reader leaves at once, Freenet can take the end of following before its start.
-            if pages.followed != Some(address) {
+            // When a reader leaves at once, Freenet can take the end of following before its start. Only for a
+            // change, or the same could happen to a page that was read before and that the reader opens now.
+            if changed && pages.followed != Some(address) {
                 node.unfollow(&address).await?;
             }
             pages.answer(address, contents.as_deref());

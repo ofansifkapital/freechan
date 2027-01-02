@@ -99,3 +99,30 @@ test("a page that the reader has left is not sent any more", async ({ page }) =>
   await page.waitForTimeout(3000);
   expect(received).toBe(after);
 });
+
+/** If Freenet takes the end of a subscription after the start of the next one, the page hears nothing more. */
+test("a page ends no subscription that it never began", async ({ page }) => {
+  const [begun, ended] = [new Set<string>(), [] as string[]];
+  const all: string[] = [];
+  page.on("websocket", (socket) =>
+    socket.on("framesent", (frame) => {
+      const sent = Buffer.from(frame.payload as Buffer);
+      const [kind, box] = [sent.toString("hex", 0, 8), sent.toString("hex", 8, 40)];
+      if (kind === "0100000002000000") {
+        all.push(box);
+        if (sent[41]) begun.add(box);
+      }
+      if (kind === "0100000004000000") ended.push(box);
+    }),
+  );
+  await page.goto(url);
+  const app = inside(page);
+  await open(app, 35);
+  await app.getByRole("link", { name: "front page" }).click();
+  await expect(app.locator("article h2").first()).toBeVisible();
+  await page.waitForTimeout(1500);
+  expect(all.length).toBeGreaterThan(40);
+  // The front page and the thread, each when the reader left it.
+  expect(new Set(ended).size).toBe(2);
+  expect(ended.filter((box) => !begun.has(box))).toEqual([]);
+});
