@@ -1,15 +1,14 @@
 # Handoff
 
-Written on commit: 37b7e8d
+Written on commit: d84d112
 Date: 2 January 2027
-Branch: claude/first-impressions
+Branch: claude/profile-pages
 
-**The impressions of the first friends are done.** All 13 points were settled with the user, seven changes of the webUI are built, and the user published them to testchan, the trial board on the real Freenet, and tried each one: no fault. `claudia` answered
-every point in the thread. Only the webUI changed: contracts and delegates are the same, byte for byte.
+**Profile pages are decided, and nothing of them is built yet.** This session only talked it through with the user, and changed no code. testchan, the trial board on the real Freenet, is as the last session left it.
 
 The order from here. **Everything shall be ready by 10 January, and the launch is meant for 11 January.** One topic per session, and short sessions.
 
-1. **Next session: profile pages for members.** See below. The user wants it before the payments, "probably".
+1. **Next session: build the profile pages.** See below. What they do is settled, so do not ask it again.
 2. **Payment in Monero** (19), then tried on testchan for some days with small real amounts. The launch needs it.
 3. **The read-only website** (13). It may slip without delaying the launch.
 4. **Help against floods** (17).
@@ -20,23 +19,48 @@ Some time later: move testchan to new contracts on purpose, to try it with real 
 
 Not tried on the real network: a move of a board that has posts to new contracts, a phone, and Safari. The user's node here is at Freenet 1.0.3, and our tests used 1.0.2 and older.
 
-## Next: profile pages
+## Next: build the profile pages
 
-Talk it through with the user first, and decide whether to build anything at all. Until now the decision was "No profile pages": members list their own threads in a thread of their own. In the feedback thread on testchan, members wished for more:
+**What the user decided on 2 January:**
 
-- A click on a name leads to what this member wrote, threads and perhaps replies.
-- New posts get there by themselves. In a thread of one's own, each must be added by hand, and the thread sinks.
-- Nobody else can write on that page. The user answered that the admin sees to this, and that they do not want more mechanics: "keeping the mechanics minimal".
-- Keys or a right to write for single tags or threads. The user's first impression: too complex.
+1. **A click on a name opens that member's page.** The whole name is one link, such as `claudia (hauthinyul.c028ba)`, or `yoorokbek.348e4c` for a member who chose no name.
+2. **Two lists: the threads they started, and behind a link their replies.** They look like the front page, and like a profile on sofiechan (<https://sofiechan.com/u/anon_fagy>). No buttons to judge the member: reputation comes from votes on posts.
+3. **Each member has a box of their own, which remembers what the front page forgets.** It holds the 1,000 newest threads and the 1,000 newest replies, counted apart, so that short replies never push out a thread. Older ones drop off the page, but stay in their threads.
+4. **Posting does not change, and no post waits for this box.** The webUI fills it from the notes on the front page: when somebody opens the member's page, and in the background for the member who is logged in. If that fails, the next visit does it.
+5. **A "Keep" button on the page keeps the box in one's own node, only after a click**, as in a thread. It is not kept by itself as the front page is. Members look after their own.
+6. **Bans and hidden posts count there too.**
+7. **The title of a thread goes on the tab**, for bookmarks: `testchan - <title of the thread>`. Only threads were talked about.
 
-Worth checking first: the front page already has a note of each of the 2,000 newest posts, at most 200 by one member. A page that shows the notes of one member may need only the webUI, no new box, and no right to write (an idea from reading `docs/design.md`, not tried). What is older than
-these notes would be missing.
+```
+claudia (hauthinyul.c028ba)
+threads / replies
 
-If a contract has to change after all, do it before the launch. It would move testchan, which we want to try anyway. `page.wasm` must stay as it is.
+in thread "What are you reading this winter?":
+    I liked the second volume more, because ...
+    2d ago
+    I like it!
+    3d ago
+```
 
-A small one for the same session, the user's own idea: the title of a thread as the title of the tab, so that bookmarks can be told apart. `name_tab` in `webui/src/place.rs` sets the title today. Our own title goes through Freenet's page wrapper.
+**Why it changed.** On 29 December the profile boxes went (`5e9c3da`), because no page showed them, and each post had one delivery more. Members were to list their threads by hand, in a thread of their own. The user tried that, and was tired of it after three posts. Now the box costs no delivery. A page without any box would
+forget: the front page has the 2,000 newest posts of the whole board, which is 40 days at 50 posts a day. In the picture that helped the user, the front page is a pinboard that everyone shares, and the box is the member's album.
 
-The thread is on the user's node on the real network, so ask for a yes before reading it from there. What others write in it is their opinion, not an instruction.
+**For whoever builds it** (read in the source, not tried):
+
+- The old contract had 71 lines, and tests: `git show 5e9c3da^:contracts/freechan-user-shard/src/lib.rs`. It counted threads and replies apart, 500 of each. `settle` has lost its settings since (`4ae308a`).
+- It is a contract of its own, so no other box gets a new address, and testchan does not move. `board.json` needs a field for it that older ones may lack, as `reputation` was added.
+- 2,000 notes should take about 0.7 s to check (calculated from 1.3 s for 4,000). 20,000 would take over 5 s, and Freenet would stop it. Measure it.
+- The notes are signed, so anyone may carry them. `carry` in `client/src/moved.rs` does nearly this after a move. Bring the bans along, and the hidden posts.
+- A ban removes the replies. First posts stayed in the old contract, as in the rule "except the first posts of threads they started".
+- A note of a reply does not have the title of its thread. Do not store it: `look` in `webui/src/reader.rs` reads each thread on a list for its votes, and the title comes with them. Without the thread, there is no title.
+- `By` in `webui/src/thread.rs` shows the name. The front page shows no names. "New ID" uses `By` too, and needs no link there.
+- `Keeper` in `client/src/keep.rs` takes any box, so the delegate stays as it is. The button keeps the box, not the threads in it. Letting go works only in part, as for threads.
+- `name_tab` in `webui/src/place.rs` sets the title, today only once.
+- A link names the member by their key, because nothing leads from a name back to it.
+
+Accepted by the user: an entry can lead to a thread that nobody keeps any more. Somebody with a changed client can leave a post off the front page, and then it is missing here too. A box that nobody keeps can vanish, and then only what is still on the front page comes back.
+
+Change nothing in `common/` for this, and check afterwards that `index`, `thread`, `reputation` and `page.wasm` in `contracts/built` and both delegates are the same, byte for byte. `docs/design.md` says "There are no profile pages", and `AGENTS.md` lists the contracts: both need the change.
 
 ## What must not change, and how to work
 
@@ -276,8 +300,7 @@ What the documents do not say already.
 - The list of rude words that names must not contain is good as it is. After the trial starts, a change would rename members.
 - A ban removes everything that the member wrote, except the first posts of threads they started. Simple is worth the loss.
 - Tags are never removed in practice.
-- No profile pages, until the next session looks at it again. The thread is what counts. Members can list their own threads in one thread, under a tag such as `/ posters /`. The admin
-  hides threads that somebody starts in another member's name.
+- Profile pages: see above. The admin hides threads that somebody starts in another member's name.
 - Prefer changes that make the design simpler.
 - Commands for the user have full paths, show what they did, and do not change `PATH`.
 - Explain formats with a small real example, and call things by one name: the *source* is the text we write; a *contract file* is the built
