@@ -32,8 +32,8 @@ pub use member::{
 pub use moved::{carry, deliver, gather, open, Gathered, Place, ReputationBox, ThreadBox};
 pub use name::name;
 pub use node::{read, Node};
-pub use route::{from_hex, hex, short, Route};
+pub use route::{from_hex, hex, long, short, Route};
 pub use send::{left_out, lists_with, nickname, send, send_file, Draft};
-pub use text::{plain, quoted, read_text, Piece, TextLine};
+pub use text::{plain, quote, quoted, read_text, Piece, TextLine};
 pub use thread::{thread_page, Body, Post, ThreadPage};
 pub use vote::{judge, scores, vote, weights, Score, Tally, Weights};

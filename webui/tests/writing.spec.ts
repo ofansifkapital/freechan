@@ -66,6 +66,39 @@ test("a reply arrives with its quote, name and picture, also on the other node",
   await expect(app.locator("article .reply", { hasText: text })).toContainText(/>>[0-9a-f]{8}\s/);
 });
 
+test("a reply takes along what is selected in its post, and nothing of the posts around it", async ({ page, app }) => {
+  await login(app);
+  await page.goto(url + links[1]);
+  const posts = app.locator("main article.post");
+  const [before, answer] = [posts.nth(2), posts.nth(3)];
+  await expect(answer.locator(".text p")).toHaveCount(3);
+  const reply = (post: typeof answer) => post.getByRole("button", { name: "reply", exact: true });
+  const number = (post: typeof answer) => post.getAttribute("id");
+  const text = field(app, "Text");
+
+  // With the mouse, and across the end of the post.
+  await answer.locator(".text p").nth(2).dblclick({ position: { x: 5, y: 8 } });
+  await reply(answer).click();
+  await expect(text).toHaveValue(`>>${await number(answer)}\n> An\n`);
+  await answer.scrollIntoViewIfNeeded();
+  const from = (await before.locator(".text p").first().boundingBox())!;
+  const to = (await answer.locator(".text p").nth(1).boundingBox())!;
+  await page.mouse.move(from.x + from.width - 2, from.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width - 2, to.y + 8, { steps: 5 });
+  await page.mouse.up();
+  await reply(answer).click();
+  // The page shows 8 characters of the number. Someone can make another post that starts with the same.
+  await expect(text).toHaveValue(`>>${await number(answer)}\n> An\n>>${await number(answer)}\n> >>${await number(before)}\n> > a quote\n`);
+
+  // Selected in another post: only the number, as without a selection.
+  await text.fill("");
+  await answer.locator(".text p").nth(2).dblclick({ position: { x: 5, y: 8 } });
+  await reply(posts.first()).click();
+  await expect(text).toHaveValue(`>>${await number(posts.first())}\n`);
+  await text.fill("");
+});
+
 test("a new thread is on the front page and on its tag pages", async ({ page, app }) => {
   await login(app);
   const title = unique("A new thread");

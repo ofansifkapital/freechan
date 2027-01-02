@@ -179,8 +179,11 @@ impl Session {
         self.votes.busy() || self.writings.read().values().any(|w| w.busy.is_some())
     }
 
-    /// Adds a quote of this post to the reply.
-    pub fn quote(self, post: &PostRef) {
+    /// Adds a quote of this post to the reply, with the lines that the member has selected in it.
+    /// `names` holds the posts that it names itself.
+    pub fn quote(self, post: &PostRef, names: &[PostRef]) {
+        let number = long(&post.post_id);
+        let lines = selected(&number);
         self.change(Some(post.thread_id), |writing| {
             if writing.signed.is_some() || writing.busy.is_some() {
                 return;
@@ -189,9 +192,8 @@ impl Session {
             if !text.is_empty() && !text.ends_with('\n') {
                 text.push('\n');
             }
-            // Longer than what a page shows: with 8 characters, someone could make another post
-            // that starts the same.
-            *text += &format!(">>{}\n", hex(&post.post_id[..8]));
+            *text += &format!(">>{number}\n");
+            text.extend(lines.iter().map(|line| quote(line, names)));
         });
         let form = window()
             .document()
@@ -205,6 +207,48 @@ impl Session {
     fn change(mut self, thread: Option<Id>, change: impl FnOnce(&mut Writing)) {
         change(self.writings.write().entry(thread).or_default());
     }
+}
+
+/// The part of each line in the text of this post that is selected. What is selected around the post
+/// does not count: it has other authors.
+fn selected(post: &str) -> Vec<String> {
+    let find = || {
+        let selection = window().get_selection().ok()??;
+        let range = selection.get_range_at(0).ok()?;
+        // Or the next click would take the same again.
+        selection.remove_all_ranges().ok()?;
+        let document = window().document()?;
+        let lines = document.query_selector_all(&format!("[id='{post}'] .text p"));
+        Some((range, document, lines.ok()?))
+    };
+    let Some((range, document, lines)) = find() else {
+        return vec![];
+    };
+    let part = |line: web_sys::Node| {
+        if !range.intersects_node(&line).ok()? {
+            return None;
+        }
+        let part = document.create_range().ok()?;
+        part.select_node_contents(&line).ok()?;
+        let compare = |ends| range.compare_boundary_points(ends, &part).ok();
+        let (start, end) = (
+            compare(web_sys::Range::START_TO_START)?,
+            compare(web_sys::Range::END_TO_END)?,
+        );
+        if start > 0 {
+            let (node, at) = (range.start_container(), range.start_offset());
+            part.set_start(&node.ok()?, at.ok()?).ok()?;
+        }
+        if end < 0 {
+            let (node, at) = (range.end_container(), range.end_offset());
+            part.set_end(&node.ok()?, at.ok()?).ok()?;
+        }
+        let text = String::from(part.to_string());
+        (!text.trim().is_empty()).then(|| text.trim_end().into())
+    };
+    (0..lines.length())
+        .filter_map(|at| part(lines.item(at)?))
+        .collect()
 }
 
 /// Without `thread`, it starts a new one.

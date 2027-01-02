@@ -98,6 +98,12 @@ pub fn short(id: &Id) -> String {
     hex(&id[..4])
 }
 
+/// How a link and a reply write an ID. With only what `short` gives, someone could make another post
+/// that starts the same.
+pub fn long(id: &Id) -> String {
+    hex(&id[..8])
+}
+
 pub fn from_hex<const N: usize>(text: &str) -> Option<[u8; N]> {
     if text.len() != 2 * N || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
