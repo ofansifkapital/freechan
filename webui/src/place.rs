@@ -26,7 +26,7 @@ pub fn follow(shown: Shown, reader: Coroutine<Want>, hover: Hover) -> Signal<Opt
             reader.send(Want::Page(route));
         }
         listen("hashchange", move |_| {
-            if let Some(Route::List { .. }) = &*route.peek() {
+            if let Some(Route::List { .. } | Route::Member { .. }) = &*route.peek() {
                 left.set((
                     route.peek().clone(),
                     window().scroll_y().unwrap_or_default(),
@@ -64,12 +64,20 @@ pub fn follow(shown: Shown, reader: Coroutine<Want>, hover: Hover) -> Signal<Opt
 
     // Once the page is there, go to the right place on it.
     use_effect(move || {
+        let before = || {
+            let (left, place) = &*left.peek();
+            (None, if *left == *route.read() { *place } else { 0.0 })
+        };
         let (post, down) = match &*route.read() {
             Some(Route::List { list, .. })
                 if matches!(shown.lists.read().get(list), Some(Lookup::Found(_))) =>
             {
-                let (left, place) = &*left.peek();
-                (None, if *left == *route.read() { *place } else { 0.0 })
+                before()
+            }
+            Some(Route::Member { member, .. })
+                if matches!(shown.members.read().get(member), Some(Lookup::Found(_))) =>
+            {
+                before()
             }
             Some(Route::Thread { thread, post })
                 if matches!(shown.threads.read().get(thread), Some(Lookup::Found(_))) =>

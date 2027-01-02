@@ -9,6 +9,12 @@ use std::fmt::{self, Display, Write};
 pub enum Route {
     /// The pages count from 1.
     List { list: List, page: usize },
+    /// What a member wrote: the threads they started, or their replies.
+    Member {
+        member: Id,
+        replies: bool,
+        page: usize,
+    },
     /// The form for a new thread.
     New,
     /// `post` is the start of a post's ID, long enough that nobody can make another post
@@ -21,6 +27,15 @@ impl Route {
         list: List::Front,
         page: 1,
     };
+
+    /// Another page of the same list.
+    pub fn at_page(&self, number: usize) -> Self {
+        let mut route = self.clone();
+        if let Self::List { page, .. } | Self::Member { page, .. } = &mut route {
+            *page = number;
+        }
+        route
+    }
 
     pub fn to_post(post: &PostRef) -> Self {
         Self::Thread {
@@ -40,6 +55,11 @@ impl Route {
         match parts {
             [] | [""] => list(List::Front),
             ["t", tag] if valid_tag(tag) => list(List::Tag(tag.to_string())),
+            ["u", member, rest @ ..] if matches!(rest, [] | ["replies"]) => Some(Self::Member {
+                member: Id::new(from_hex(member)?),
+                replies: !rest.is_empty(),
+                page,
+            }),
             _ if page > 1 => None,
             ["new"] => Some(Self::New),
             ["p", thread] => Some(Self::Thread {
@@ -65,6 +85,20 @@ impl Display for Route {
                 }
                 if *page > 1 {
                     write!(f, "page/{page}")?;
+                }
+                Ok(())
+            }
+            Self::Member {
+                member,
+                replies,
+                page,
+            } => {
+                write!(f, "#/u/{}", hex(&member[..]))?;
+                if *replies {
+                    f.write_str("/replies")?;
+                }
+                if *page > 1 {
+                    write!(f, "/page/{page}")?;
                 }
                 Ok(())
             }

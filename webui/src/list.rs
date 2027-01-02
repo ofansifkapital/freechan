@@ -1,7 +1,6 @@
 //! The lists of threads: the front page, and the page of a tag.
 
 use crate::hover::{Hoverable, Under};
-use crate::reader::Lookup;
 use crate::vote::{Buttons, Fold, Folded, Votes};
 use crate::{attachment::Attached, compose::Session, Go, Heading, Note, Tags, Time};
 use dioxus::prelude::*;
@@ -14,10 +13,10 @@ const THREADS_ON_A_PAGE: usize = 40;
 /// Milliseconds until a post shows. Without them, one would jump up wherever the mouse goes.
 const REST: u32 = 500;
 
-/// The threads on this page of a list.
-pub fn on_page(threads: &[Row], page: usize) -> impl Iterator<Item = &Row> {
+/// The threads on this page of a list, or the replies.
+pub fn on_page<T>(all: &[T], page: usize) -> impl Iterator<Item = &T> {
     let skip = THREADS_ON_A_PAGE.saturating_mul(page - 1);
-    threads.iter().skip(skip).take(THREADS_ON_A_PAGE)
+    all.iter().skip(skip).take(THREADS_ON_A_PAGE)
 }
 
 /// `found` is `None` if the box does not exist: then nobody has put a thread in it.
@@ -26,13 +25,8 @@ pub fn Threads(board: Board, list: List, found: Option<Listing>, page: usize) ->
     let shown = use_context::<crate::reader::Shown>();
     let session = use_context::<Session>();
     let threads = found.unwrap_or_default().threads;
-    let pages = threads.len().div_ceil(THREADS_ON_A_PAGE);
     let here = on_page(&threads, page).cloned();
     let me = session.member.read().as_ref().map(|pass| pass.member);
-    let read = |thread: Id| match shown.threads.read().get(&thread) {
-        Some(Lookup::Found(page)) => Some(page.clone()),
-        _ => None,
-    };
     let all = shown.tags().into_iter().map(|(tag, _)| tag).collect();
     rsx! {
         Title { board: board.name.clone(), list: list.clone() }
@@ -40,14 +34,12 @@ pub fn Threads(board: Board, list: List, found: Option<Listing>, page: usize) ->
             p { class: "new", Go { to: Route::New, "+ new thread" } }
         }
         for row in here {
-            Entry { key: "{hex(&row.thread[..])}", page: read(row.thread), row, me }
+            Entry { key: "{hex(&row.thread[..])}", page: shown.thread(row.thread), row, me }
         }
         if threads.is_empty() {
             Note { text: "No threads yet." }
-        } else if page > pages {
-            Note { text: "There is no page {page}." }
         }
-        Pages { list, page, pages }
+        Pages { route: Route::List { list, page }, page, count: threads.len() }
         nav { Tags { tags: all } }
     }
 }
@@ -66,7 +58,7 @@ fn to_thread(thread: Id) -> Route {
 }
 
 /// What the buttons of a post need. Without the thread, there are no numbers yet.
-fn judged(page: Option<&ThreadPage>, post: &Id, me: Option<Id>) -> (Score, Option<bool>, bool) {
+pub fn judged(page: Option<&ThreadPage>, post: &Id, me: Option<Id>) -> (Score, Option<bool>, bool) {
     let score = page.and_then(|page| page.find(&post[..]));
     let own = score.is_some_and(|post| me == Some(post.author.id));
     let vote = page.and_then(|page| page.vote(&me?, post));
@@ -75,7 +67,7 @@ fn judged(page: Option<&ThreadPage>, post: &Id, me: Option<Id>) -> (Score, Optio
 
 /// `page` is `None` until the thread was read.
 #[component]
-fn Entry(row: Row, page: Option<ThreadPage>, me: Option<Id>) -> Element {
+pub fn Entry(row: Row, page: Option<ThreadPage>, me: Option<Id>) -> Element {
     let votes = use_context::<Votes>();
     let open = use_signal(|| false);
     let thread = to_thread(row.thread);
@@ -88,6 +80,7 @@ fn Entry(row: Row, page: Option<ThreadPage>, me: Option<Id>) -> Element {
     let own = own || me == Some(row.author.id);
     let buttons = rsx! { Buttons { at, score, there, own } };
     let lines = best_and_newest(&row, page.as_ref());
+    let count = row.posts.or(page.as_ref().map(|page| page.posts.len()));
     rsx! {
         article {
             if folded && !open() {
@@ -105,8 +98,10 @@ fn Entry(row: Row, page: Option<ThreadPage>, me: Option<Id>) -> Element {
                 p { class: "meta",
                     "posted "
                     Time { at: row.posted }
-                    " with "
-                    Go { to: thread, "{posts(row.posts)}" }
+                    if let Some(count) = count {
+                        " with "
+                        Go { to: thread, "{posts(count)}" }
+                    }
                     " "
                     {buttons}
                     " "
@@ -131,7 +126,7 @@ fn Entry(row: Row, page: Option<ThreadPage>, me: Option<Id>) -> Element {
 
 /// `judged` is the score, the vote of the reader, and whether they wrote it.
 #[component]
-fn Reply(line: Line, thread: Id, judged: (Score, Option<bool>, bool)) -> Element {
+pub fn Reply(line: Line, thread: Id, judged: (Score, Option<bool>, bool)) -> Element {
     let votes = use_context::<Votes>();
     let open = use_signal(|| false);
     let (score, there, own) = judged;
@@ -163,25 +158,29 @@ fn Reply(line: Line, thread: Id, judged: (Score, Option<bool>, bool)) -> Element
     }
 }
 
-/// The word "freechan", with an "e" for each page.
+/// The word "freechan", with an "e" for each page. `count` is the length of the whole list, and
+/// `route` the page of it that is open.
 #[component]
-fn Pages(list: List, page: usize, pages: usize) -> Element {
-    if pages < 2 {
-        return rsx! {};
-    }
+pub fn Pages(route: Route, page: usize, count: usize) -> Element {
+    let pages = count.div_ceil(THREADS_ON_A_PAGE);
     rsx! {
-        nav { class: "pages", "aria-label": "Pages",
-            "fr"
-            for number in 1..=pages {
-                if number == page {
-                    span { "aria-current": "page", title: "page {number}", "e" }
-                } else {
-                    Go { to: Route::List { list: list.clone(), page: number },
-                        span { title: "page {number}", "e" }
+        if count > 0 && page > pages {
+            Note { text: "There is no page {page}." }
+        }
+        if pages > 1 {
+            nav { class: "pages", "aria-label": "Pages",
+                "fr"
+                for number in 1..=pages {
+                    if number == page {
+                        span { "aria-current": "page", title: "page {number}", "e" }
+                    } else {
+                        Go { to: route.at_page(number),
+                            span { title: "page {number}", "e" }
+                        }
                     }
                 }
+                "chan"
             }
-            "chan"
         }
     }
 }

@@ -1,6 +1,6 @@
 import type { WebSocket } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import { expect, inside, boardName, links, motto, test, url } from "./board";
+import { boardName, expect, inside, links, motto, test, url } from "./board";
 
 const novels = "Reading thread: long novels";
 const maps = "Maps drawn by hand";

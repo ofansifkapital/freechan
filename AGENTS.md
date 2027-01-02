@@ -90,7 +90,7 @@ Our history before 25 December 2026 is private. Never bring its commits in here;
 ## The code
 
 - `contracts/`: the programs that run on Freenet, in Rust. One holds a thread, one the
-  front page or a tag page, one what members think of each other's posts, and one the webUI. The one for files is not ours, and is in `client/`.
+  front page or a tag page, one the newest posts of a member, one what members think of each other's posts, and one the webUI. The one for files is not ours, and is in `client/`.
 - `common/`: what the contracts share.
 - `delegates/`: programs in a member's own Freenet node. `freechan-delegate` keeps one box there. It is small on purpose, and **must
   never change after its release**, or everyone's kept threads are forgotten. `skeletonkey-delegate` keeps them logged in. `delegates/built/` holds the

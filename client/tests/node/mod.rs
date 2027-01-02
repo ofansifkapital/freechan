@@ -7,6 +7,7 @@ use freechan_client::*;
 use freechan_common::v2::{is_valid, updated};
 use freechan_delegate::{hear, Act, CHANGED, DONE, FAILED, NOTE, NO_NOTE};
 use freechan_index::IndexState;
+use freechan_profile::ProfileState;
 use freechan_reputation::ReputationState;
 use freechan_thread_shard::ThreadShardState;
 use freechan_tools::testing::board;
@@ -164,6 +165,8 @@ fn update(program: &[u8], settings: &[u8], state: &[u8], new: &[u8]) -> Result<V
         updated::<IndexState>(settings, state, it)
     } else if program.starts_with(b"thread") {
         updated::<ThreadShardState>(settings, state, it)
+    } else if program.starts_with(b"profile") {
+        updated::<ProfileState>(settings, state, it)
     } else {
         updated::<ReputationState>(settings, state, it)
     }
@@ -171,7 +174,7 @@ fn update(program: &[u8], settings: &[u8], state: &[u8], new: &[u8]) -> Result<V
 
 /// A box of a file, or of something that is not ours at all.
 fn is_file(program: &[u8]) -> bool {
-    let ours = [&b"index"[..], b"thread", b"reputation"];
+    let ours = [&b"index"[..], b"thread", b"reputation", b"profile"];
     !ours.iter().any(|name| program.starts_with(name))
 }
 
@@ -183,6 +186,8 @@ fn check(program: &[u8], settings: &[u8], new: &[u8]) -> Result<(), String> {
         is_valid::<IndexState>(settings, new)
     } else if program.starts_with(b"thread") {
         is_valid::<ThreadShardState>(settings, new)
+    } else if program.starts_with(b"profile") {
+        is_valid::<ProfileState>(settings, new)
     } else {
         is_valid::<ReputationState>(settings, new)
     }
@@ -324,13 +329,15 @@ pub fn contracts(version: &str) -> Contracts {
         index: hash("index"),
         thread: hash("thread"),
         reputation: Some(hash("reputation")),
+        profile: Some(hash("profile")),
     }
 }
-/// From before the reputation box.
+/// From before the reputation box and the profiles.
 pub fn old_board() -> Board {
     Board {
         contracts: Contracts {
             reputation: None,
+            profile: None,
             ..contracts("1")
         },
         ..board()

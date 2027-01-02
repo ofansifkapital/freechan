@@ -48,7 +48,7 @@ export const back = (tab: Page) =>
 export const field = (app: FrameLocator, name: string) => app.locator(".compose").getByLabel(name, { exact: true });
 
 export async function start(app: FrameLocator, title: string) {
-  await app.getByRole("link", { name: "front page" }).click();
+  await logo(app).click();
   await app.getByRole("link", { name: "+ new thread" }).click();
   await field(app, "Title").fill(title);
   await field(app, "books").check();
@@ -68,6 +68,26 @@ export function kept(): string[] {
   });
   const all = noted.map((name) => readFileSync(`${data}/delegates/${name}`));
   return all.filter((settings) => settings.length > 100).map((settings) => settings.toString("hex", 37, 69));
+}
+
+/** What a page shows that cannot find the front page, so all of it comes from the box of the member. */
+export async function boxOnly(page: Page, link: string) {
+  const other = await page.context().newPage();
+  await other.addInitScript(() =>
+    document.addEventListener("readystatechange", () => {
+      const board = document.getElementById("board");
+      if (!board?.textContent) return;
+      const all = JSON.parse(board.textContent);
+      all.contracts.index = all.contracts.thread;
+      board.textContent = JSON.stringify(all);
+    }),
+  );
+  await other.goto(url + link);
+  await expect(inside(other).locator("main article, main .note").first()).toBeVisible();
+  await expect(inside(other).getByText("Loading")).toHaveCount(0, { timeout: 90_000 });
+  const text = await inside(other).locator("main").innerText();
+  await other.close();
+  return text;
 }
 
 /** The app, open on the front page. Errors in the browser fail the test. */

@@ -3,6 +3,7 @@
 use crate::{name, public_text, List};
 use freechan_common::{v2::pack, Issuer};
 use freechan_index::{IndexParams, Page};
+use freechan_profile::ProfileParams;
 use freechan_reputation::ReputationParams;
 use freechan_thread_shard::ThreadShardParams;
 use freenet_stdlib::prelude::{ContractKey, Parameters};
@@ -39,6 +40,9 @@ pub struct Contracts {
     /// `None` before boards had this box.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reputation: Option<String>,
+    /// `None` before members had this box.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
 }
 
 impl Board {
@@ -82,6 +86,14 @@ impl Board {
         ReputationParams {
             admin_pubkey: self.admin,
             board_tag: self.tag.clone(),
+        }
+    }
+
+    pub fn profile_params(&self, member: Id) -> ProfileParams {
+        ProfileParams {
+            admin_pubkey: self.admin,
+            board_tag: self.tag.clone(),
+            member,
         }
     }
 

@@ -3,7 +3,8 @@
 
 use freechan_client::{
     certificate_text, day, deliver, from_hex, gather, hex, lists_with, name, open, public_text,
-    read, Board, Contracts, Gathered, List, Member, Node, Place, ReputationBox, Route, ThreadBox,
+    read, Board, Contracts, Gathered, List, Member, Node, Place, ProfileBox, ReputationBox, Route,
+    ThreadBox,
 };
 use freechan_common::{ssh::midnight, v2::*, Approval, ByAdmin, Credential, Id, Issuer};
 use freechan_index::IndexState;
@@ -34,8 +35,10 @@ const USAGE: &str = "usage:
   freechan-admin members <folder> <number>            makes whole SkeletonKeys, to hand out
   freechan-admin tags <folder> <tag>...               adds tags to those that the board has
   freechan-admin remove-tag <folder> <tag>            removes one
-  freechan-admin hide <folder> <link> <reason>        hides a post
-  freechan-admin ban <folder> <link> <reason>         bans the author of a post
+  freechan-admin hide <folder> <link> <reason> [<member>]
+      hides a post. <member> is the link of its author's page, for a post that only this page still shows
+  freechan-admin ban <folder> <link> <reason> [<member>]
+      bans the author of a post
   freechan-admin ban-issuer <folder> <issuer.pub> <members to keep> <reason>
       after an issuer key was stolen. <members to keep> is a file like those in <folder>/issued
   freechan-admin close <folder> <link>                closes a thread, and keeps the replies it has now
@@ -47,7 +50,7 @@ The agent that has the admin key listens at <folder>/admin.agent, and so for iss
 
 const KEYS: [&str; 3] = ["admin", "issuer", "page"];
 /// The built contracts of the boxes that a move changes.
-const PROGRAMS: [&str; 3] = ["index", "thread", "reputation"];
+const PROGRAMS: [&str; 4] = ["index", "thread", "reputation", "profile"];
 
 /// What was signed, and may have to be sent again.
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -394,14 +397,16 @@ impl Folder {
     }
 
     /// The post that a link leads to, and its thread. Anyone can put a note in the lists without
-    /// sending the post, and then there is only the note.
+    /// sending the post, and then there is only the note. `member` is the link of the author's page, if the
+    /// post is only there.
     async fn find(
         &self,
         node: &mut Node,
         link: &str,
+        member: &[&str],
     ) -> Result<(Option<ThreadShardState>, Note), String> {
-        let link = link.split_once('#').map_or(link, |(_, link)| link);
-        let Some(Route::Thread { thread, post }) = Route::parse(link) else {
+        let route = |link: &str| Route::parse(link.split_once('#').map_or(link, |(_, link)| link));
+        let Some(Route::Thread { thread, post }) = route(link) else {
             return Err("this is not the link of a post".into());
         };
         let start = post.map_or(thread.to_vec(), |post| post.to_vec());
@@ -413,8 +418,27 @@ impl Folder {
         if let Some(note) = posts.map(PostV2::note).find(right) {
             return Ok((held, note));
         }
-        let note = self.listed(node, right).await?;
-        Ok((held, note.ok_or("Freenet cannot find this post")?))
+        if let Some(note) = self.listed(node, &right).await? {
+            return Ok((held, note));
+        }
+        let Some(link) = member.first() else {
+            return Err(
+                "Freenet cannot find this post. If the page of its author still shows it, \
+                add the link of that page at the end"
+                    .into(),
+            );
+        };
+        let Some(Route::Member { member, .. }) = route(link) else {
+            return Err("this is not the link of a member's page".into());
+        };
+        let bans = Moderation::default();
+        let found = self.whole(node, [ProfileBox(member)], &bans).await?;
+        let own = found
+            .into_iter()
+            .find_map(|(held, _)| held)
+            .unwrap_or_default();
+        let note = own.notes.into_values().find(right);
+        Ok((held, note.ok_or("this page does not have the post")?))
     }
 
     /// Every list, and every thread that they or an earlier ban name.
@@ -709,6 +733,7 @@ fn contracts_in(folder: &Path) -> Result<Contracts, String> {
         index: hash("index")?,
         thread: hash("thread")?,
         reputation: Some(hash("reputation")?),
+        profile: Some(hash("profile")?),
     })
 }
 
@@ -915,10 +940,12 @@ async fn run() -> Result<(), String> {
                 .change_tags(|all| all.retain(|t| t != tag), nothing)
                 .await
         }
-        ["hide", folder, link, reason] => {
+        ["hide", folder, link, reason, ref member @ ..] if member.len() < 2 => {
             let folder = Folder::open(folder)?;
             check_reason(reason)?;
-            let (_, post) = folder.find(&mut folder.connect().await?, link).await?;
+            let (_, post) = folder
+                .find(&mut folder.connect().await?, link, member)
+                .await?;
             ask(&words::hide(&post, reason))?;
             let record = folder.by_admin(TombstoneRecordV2 {
                 post_id: post.post_id(),
@@ -930,11 +957,11 @@ async fn run() -> Result<(), String> {
                 .send_new("hide", Signed::Hide(post.into(), record))
                 .await
         }
-        ["ban", folder, link, reason] => {
+        ["ban", folder, link, reason, ref member @ ..] if member.len() < 2 => {
             let folder = Folder::open(folder)?;
             check_reason(reason)?;
             let mut node = folder.connect().await?;
-            let (_, post) = folder.find(&mut node, link).await?;
+            let (_, post) = folder.find(&mut node, link, member).await?;
             let member = post.head.author;
             // Whoever stole it can make it a member. Without a list, everyone it admitted would go.
             if folder.is_issuer(&member) {
@@ -978,7 +1005,7 @@ async fn run() -> Result<(), String> {
         }
         ["close", folder, link] => {
             let folder = Folder::open(folder)?;
-            let (held, _) = folder.find(&mut folder.connect().await?, link).await?;
+            let (held, _) = folder.find(&mut folder.connect().await?, link, &[]).await?;
             let held = held.ok_or("Freenet cannot find this thread")?;
             let first = held.op.as_ref().ok_or("this thread has no first post")?;
             let mut kept: Vec<Note> = held.replies.values().map(PostV2::note).collect();

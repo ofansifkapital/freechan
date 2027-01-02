@@ -94,6 +94,13 @@ test("a board moves to new contracts with all its posts", async ({ page, app }) 
   await expect(async () => expect(await second()).toBe(before)).toPass({ timeout: 20_000 });
   await expect(app.locator("main > nav").last()).toContainText("/ empty /");
 
+  // The page of a member comes along, with what only the older box still has.
+  await visit(app);
+  await app.locator("article.post").first().locator(".by").click();
+  await expect(app.locator("article").last().locator("h2")).toHaveText("A forgotten thread");
+  const owner = `#${page.url().split("#")[1]}`;
+  await expect(async () => expect(await onlyNew(page, owner)).toContain("A forgotten thread")).toPass({ timeout: 30_000 });
+
   // A member is writing, so their page only says so. It still writes to the old box.
   await expect(banner(member)).toContainText("What you are writing is lost then");
   await expect(banner(member)).not.toContainText("Loading it in");

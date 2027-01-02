@@ -6,6 +6,7 @@ mod hover;
 mod keep;
 mod list;
 mod login;
+mod member;
 mod place;
 mod preview;
 mod reader;
@@ -88,6 +89,13 @@ fn Page(board: Board) -> Element {
         let name = name.clone();
         move || place::name_tab(name.clone())
     });
+    let session = use_context::<compose::Session>();
+    let member = use_memo(move || session.member.read().as_ref().map(|pass| pass.member));
+    use_effect(move || {
+        if let Some(member) = member() {
+            reader.send(Want::Fill(member));
+        }
+    });
 
     let page = match &*route.read() {
         Some(Route::List { list, page }) => match shown.lists.read().get(list) {
@@ -109,6 +117,13 @@ fn Page(board: Board) -> Element {
                     page: *page,
                 }
             },
+        },
+        Some(Route::Member {
+            member,
+            replies,
+            page,
+        }) => rsx! {
+            member::Member { board: board.clone(), member: *member, replies: *replies, page: *page }
         },
         Some(Route::New) => {
             rsx! { Heading { text: "New thread" } compose::Compose { board: board.clone() } }

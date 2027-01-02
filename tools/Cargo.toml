@@ -11,6 +11,7 @@ freechan-common = { path = "../common" }
 freechan-index = { path = "../contracts/freechan-index", default-features = false }
 freechan-thread-shard = { path = "../contracts/freechan-thread-shard", default-features = false }
 freechan-reputation = { path = "../contracts/freechan-reputation", default-features = false }
+freechan-profile = { path = "../contracts/freechan-profile", default-features = false }
 freechan-page = { path = "../contracts/freechan-page", default-features = false }
 freenet-stdlib = { version = "0.12.4", features = ["net"] }
 serde.workspace = true

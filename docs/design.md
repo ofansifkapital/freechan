@@ -15,6 +15,7 @@ either gives a new box.
 | --- | --- | --- |
 | `freechan-thread-shard` | thread | first post, replies, a ballot of each member who voted on them, notes of posts elsewhere that quote them, bans, hidden posts, whether it is closed |
 | `freechan-index` | board, and tag | a note of each post, bans, and hidden posts; on the front page also the tags of the board |
+| `freechan-profile` | member | a note of each of their newest posts, bans, and hidden posts |
 | `freechan-reputation` | board | a ballot of each member about the other members, and bans |
 | `freechan-page` | board | the webUI, with a version; the highest wins |
 | `client/file-contract.wasm`, not ours | file, and preview | the file |
@@ -128,7 +129,7 @@ post was written before or after a ban or a closing:
   client counts such a date as the oldest. But ten keys with such dates can fill the page and
   push out everything else, until they are banned. The threads themselves are not harmed.
 - Hiding a post adds a signed record. In its thread the post stays, and clients do not show
-  it. Everywhere else its note goes.
+  it. Everywhere else its note goes, from the box of a member when somebody opens their page.
 - Quotes stay only while the post that they are about is there, and the note of a reply only while
   the note of its thread is.
 - The admin signs all tags of the board as one list, and the newest list counts. Anyone can
@@ -223,6 +224,7 @@ seemed sensible and nobody has tested another.
 | Votes on a ballot, or members on one in the reputation box | 100 | `MAX_LINES` | decided by the user |
 | Notes on the front page, and on each tag page | the 2,000 newest, and the first posts of their threads | `MAX_NOTES` | up to 4,000 in all, which take 1.3 s to check, and 3.0 s when every author is another (measured on this computer). Freenet stops a contract after 5 s, so a slow computer may refuse such a page |
 | Of these by one member | 200 | `MAX_NOTES_PER_MEMBER` | ten keys can fill the page |
+| Notes in the box of a member | the 1,000 newest threads, and the 1,000 newest replies | `MAX_NOTES` | decided by the user; a full one has 1.6 MB and takes 0.9 s to check (measured on this computer) |
 | Summary of a box | 256 groups of 16 bytes | `MAX_GROUPS`, `GROUP` | a new note on a full page sends only a few KB |
 
 **In the names.** A change renames everyone, so it is only possible before the trial.
@@ -244,7 +246,7 @@ seemed sensible and nobody has tested another.
 | Wait for one answer from Freenet | 120 s | `PATIENCE` | |
 | Wait before connecting again | 2 s | | |
 | Dates ahead of our clock | 1 hour | | a later date counts as the oldest |
-| Threads on a page | 40 | `THREADS_ON_A_PAGE` | |
+| Threads on a page, and replies of a member | 40 | `THREADS_ON_A_PAGE` | |
 | Replies under a thread | 2 | `NEWEST` | decided by the user |
 | More members who like than dislike the voter's posts, for a vote that weighs 2, and 3 | 5, and 20 | `STEPS` | decided by the user |
 | Weight against a post, more than for it, that folds it | 5 | `FOLD` | decided by the user; no member can do it alone |
@@ -268,7 +270,7 @@ seemed sensible and nobody has tested another.
 **A thread lives as long as somebody keeps it.** A node that is merely switched on does not help, because it holds what nobody subscribes to
 only while it has room: of 14 nodes on a private network with few connections, seven had none of ten new threads (tested). No server has to
 keep one: the button "Keep" in a thread makes the reader's own node keep it, with its pictures, videos and previews, also when the browser
-is closed. It needs no SkeletonKey. Nobody keeps a thread without a click, not even one that they started. Everyone keeps the front page,
+is closed. The same button keeps the posts of a member. It needs no SkeletonKey. Nobody keeps a thread without a click, not even one that they started. Everyone keeps the front page,
 the tag pages, the reputation box and the webUI by themselves.
 
 - **`freechan-delegate` does one thing.** It subscribes to the box in its settings, and holds a note for the page that
@@ -314,11 +316,30 @@ still exists as long as some node keeps it, and its link still works, but no pag
 A thread of a banned member stays on these pages only as long as somebody else, who is not banned,
 has a reply there.
 
-There are no profile pages. A member who wants to show their threads can start one that lists them,
-with a tag for such threads: each reply can link up to 10 posts, and those then say "referenced by".
-So `freechan-admin ban` can miss a thread: it knows only those that are on the lists, or were during an
+`freechan-admin ban` can miss such a thread: it knows only those that are on the lists, or were during an
 earlier ban. When somebody opens such a thread, the webUI leaves out the replies of the banned member all
 the same, and brings the ban there (tested).
+
+## The page of a member
+
+A click on a name opens it: the threads that the member started, and behind a link their replies. The link names their key,
+because nothing leads from a name back to it.
+
+- **The box of the member remembers what the front page forgets.** Sending a post does not touch it. Whoever
+  opens the page brings it what the front page still has of the member, with the bans, and the records of posts there that were hidden.
+  The webUI does the same once when it opens, for the member who is logged in. If that fails, the next visit does it. The
+  notes are signed, so nobody can bring a false one. Whoever makes a new box brings it nothing more until the next visit.
+- So a post that leaves the front page before anybody has done this is missing. So is one that somebody
+  kept off the front page with a changed client.
+- The page shows what the front page has at once, because Freenet looks long for a box that nobody has made yet. It follows the front page, where new posts
+  arrive first.
+- A note does not hold the title of its thread. The webUI reads each thread on the page for its votes, and the title comes along.
+- An entry can lead to a thread that nobody keeps any more. "Keep" on this page keeps the box, not the threads in it. A
+  box that nobody keeps can vanish, and then only what is still on the front page comes back.
+- `client/src/profile.rs` does the work for every client.
+
+Measured with a full box: a logged-in member's page has about 0.1 s more to do when it opens, on top of 0.85 s. With the
+processor slowed down 4 times, 0.6 s on top of 3.6 s. That includes the login itself.
 
 ## Sending a post
 
@@ -367,6 +388,7 @@ River. `client/src/moved.rs` does it for every client:
 - A thread that nobody opens stays in its old box, as long as somebody keeps it there.
 - A program that needs one box, such as when a post is sent, looks at the older ones only when the new one
   is not there. Before a ban, `freechan-admin` reads them all, to show what the ban deletes.
+- A board from before members had boxes needs a move to get them, which leaves all other boxes where they are.
 - A board from before voting has no older reputation box, so that one starts empty. `board.json` does not name one for
   its earlier contracts.
 - Links stay the same: they name the thread and the post, not a box.

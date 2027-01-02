@@ -1,7 +1,7 @@
 //! What the admin reads before saying yes. Posts can hold anything, so nothing from them goes to
 //! the terminal as it is.
 
-use freechan_client::{day, name, plain, public_text, Board, Contracts};
+use freechan_client::{day, name, plain, public_text, Board};
 use freechan_common::{v2::*, Id};
 use freenet_stdlib::prelude::ContractInstanceId;
 use std::collections::BTreeSet;
@@ -152,17 +152,17 @@ pub fn page(address: &ContractInstanceId, archive: &[u8]) -> String {
 }
 
 pub fn moved(board: &Board) -> String {
-    let same = |old: &str, new: &str| if old == new { "stays" } else { "new" };
-    let votes = |all: &Contracts| all.reputation.clone().unwrap_or_default();
+    let same = |old: &Option<String>, new| if old == new { "stays" } else { "new" };
     let old = &board.earlier[0];
     let new = &board.contracts;
     format!(
         "MOVE THE BOARD TO NEW CONTRACTS. Members carry the posts when they open a page.\n  \
-         lists:      {}\n  threads:    {}\n  reputation: {}\n  Do this only for contracts that were \
+         lists:      {}\n  threads:    {}\n  reputation: {}\n  profiles:   {}\n  Do this only for contracts that were \
          tested with the posts of the old ones.\n",
-        same(&old.index, &new.index),
-        same(&old.thread, &new.thread),
-        same(&votes(old), &votes(new)),
+        same(&Some(old.index.clone()), &Some(new.index.clone())),
+        same(&Some(old.thread.clone()), &Some(new.thread.clone())),
+        same(&old.reputation, &new.reputation),
+        same(&old.profile, &new.profile),
     )
 }
 
