@@ -12,7 +12,7 @@
 //! - 7: its first reply has three votes for it, which weigh 4, and its second five against it. The
 //!   vote of the second member weighs 2.
 //! - 8: every reply is 16,000 empty lines.
-//! - 9: it has a video. 12: its picture moves.
+//! - 9: it has a video, under a name that our webUI does not give. 12: its picture moves.
 //! - 15: it has only a link to a file that a board does not show. 18: the same file, but its
 //!   post has a preview. 21: its preview is not the one that the post promises.
 //! - 24: it claims to have the picture of thread 6, but links to something else. 27: its preview
@@ -33,7 +33,7 @@ const FILES: [(&str, &[u8]); 7] = [
     ("image.avif", include_bytes!("../../pictures/1.avif")),
     ("image.avif", include_bytes!("../../pictures/2.avif")),
     ("image.avif", include_bytes!("../../pictures/3.avif")),
-    ("video.webm", include_bytes!("../../pictures/video.webm")),
+    ("clip.webm", include_bytes!("../../pictures/video.webm")),
     ("image.avif", include_bytes!("../../pictures/moving.avif")),
     (
         "forbidden.webm",
