@@ -255,6 +255,7 @@ seemed sensible and nobody has tested another.
 | Countdown before a page loads a new version | 15 s | `COUNTDOWN` | as River |
 | The same for a page in the background | 30 to 120 s | `HIDDEN`, `SPREAD` | as River; not all at once |
 | Lines before a post is folded | 40 | `LINES` | |
+| Rest of the mouse before a list shows a post | 0.5 s | `REST` | decided by the user; `>>` links do not wait |
 | Files to load at the same time, to keep them | 8 | `AT_ONCE` | |
 | Wait for these at first | 10 s | `FIRST` | a post can name files that do not exist, and Freenet looks a minute for each; they come last |
 | Largest box of a file that is kept | 4 MiB and 64 KiB | `MAX_BOX` | more than any allowed file takes |

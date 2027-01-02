@@ -53,6 +53,38 @@ test("a thread shows its posts, quotes and what the admin hid", async ({ app }) 
   await expect(posts.nth(2)).toHaveClass(/wanted/);
 });
 
+test("a post on the front page shows in full when the mouse rests on it", async ({ page, app }) => {
+  const box = app.locator("div.hover");
+  const row = app.locator("article").nth(1);
+  for (const text of [row.locator(".excerpt a"), row.locator(".reply > span > a").last()]) {
+    const id = (await text.getAttribute("href"))!.split("/");
+    await text.hover();
+    await expect(box.locator(".author")).toBeVisible();
+    await expect(box.getByRole("link", { name: `#${id.at(-1)!.slice(0, 8)}` })).toBeVisible();
+    await app.locator("h1").hover();
+    await expect(box).toHaveCount(0);
+  }
+  // Not while it moves, nor when it only passes.
+  const at = (await row.locator(".excerpt a").boundingBox())!;
+  for (let step = 0; step < 10; step++) {
+    await page.mouse.move(at.x + 5 + step * 5, at.y + 5);
+    await page.waitForTimeout(100);
+    await expect(box).toHaveCount(0, { timeout: 1 });
+  }
+  await app.locator("h1").hover();
+  await page.waitForTimeout(800);
+  await expect(box).toHaveCount(0);
+  // Nor on the title.
+  await row.locator("h2 a").hover();
+  await page.waitForTimeout(800);
+  await expect(box).toHaveCount(0);
+  await row.locator(".excerpt a").hover();
+  await expect(box).toBeVisible();
+  await row.locator(".excerpt a").click();
+  await expect(app.locator("article.post").first()).toBeVisible();
+  await expect(box).toHaveCount(0);
+});
+
 test("a closed thread says so", async ({ app }) => {
   await app.getByRole("link", { name: maps }).first().click();
   await expect(app.getByText("This thread is closed.")).toBeVisible();

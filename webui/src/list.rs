@@ -1,5 +1,6 @@
 //! The lists of threads: the front page, and the page of a tag.
 
+use crate::hover::{Hoverable, Under};
 use crate::reader::Lookup;
 use crate::vote::{Buttons, Fold, Folded, Votes};
 use crate::{attachment::Attached, compose::Session, Go, Heading, Note, Tags, Time};
@@ -10,6 +11,8 @@ use freechan_client::{
 use freechan_common::v2::PostRef;
 
 const THREADS_ON_A_PAGE: usize = 40;
+/// Milliseconds until a post shows. Without them, one would jump up wherever the mouse goes.
+const REST: u32 = 500;
 
 /// The threads on this page of a list.
 pub fn on_page(threads: &[Row], page: usize) -> impl Iterator<Item = &Row> {
@@ -94,7 +97,11 @@ fn Entry(row: Row, page: Option<ThreadPage>, me: Option<Id>) -> Element {
                     Attached { attachment, to: thread.clone() }
                 }
                 h2 { Go { to: thread.clone(), class: "plain", "{row.title}" } }
-                p { class: "excerpt", Go { to: thread.clone(), class: "plain", "{row.excerpt}" } }
+                p { class: "excerpt",
+                    Hoverable { under: Under::Post(at), rest: REST,
+                        Go { to: thread.clone(), class: "plain", "{row.excerpt}" }
+                    }
+                }
                 p { class: "meta",
                     "posted "
                     Time { at: row.posted }
@@ -139,7 +146,9 @@ fn Reply(line: Line, thread: Id, judged: (Score, Option<bool>, bool)) -> Element
             if folded && !open() {
                 Folded { start: line.text, open, {buttons} }
             } else {
-                Go { to: Route::to_post(&at), class: "plain", "{line.text}" }
+                Hoverable { under: Under::Post(at), rest: REST,
+                    Go { to: Route::to_post(&at), class: "plain", "{line.text}" }
+                }
                 p { class: "meta",
                     Time { at: line.posted }
                     " "
