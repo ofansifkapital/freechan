@@ -113,12 +113,20 @@ fn tell_address() {
     tell_wrapper("hash", "hash", if hash.is_empty() { "#/" } else { &hash });
 }
 
-/// The tab belongs to the wrapper too. It copies our title, but takes an icon only as an address that
-/// holds the picture.
-pub async fn name_tab(board: String) {
-    if let Some(document) = window().document() {
-        document.set_title(&board);
+/// The tab belongs to the wrapper too, which copies our title. A bookmark takes its name from there.
+pub fn name_tab(board: &str, route: Signal<Option<Route>>, shown: Shown) {
+    let title = match &*route.read() {
+        Some(Route::Thread { thread, .. }) => shown.thread(*thread).and_then(|page| page.title),
+        _ => None,
+    };
+    let text = title.map_or(board.into(), |title| format!("{board} - {title}"));
+    if let Some(document) = window().document().filter(|d| d.title() != text) {
+        document.set_title(&text);
     }
+}
+
+/// The wrapper takes an icon only as an address that holds the picture.
+pub async fn show_logo() {
     let Ok(logo) = fetch("logo.png").await else {
         return;
     };

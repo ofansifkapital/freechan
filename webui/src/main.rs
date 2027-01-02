@@ -85,9 +85,10 @@ fn Page(board: Board) -> Element {
     };
     let hover = hover::Hover::new();
     let route = place::follow(shown, reader, hover);
-    use_future({
+    use_future(place::show_logo);
+    use_effect({
         let name = name.clone();
-        move || place::name_tab(name.clone())
+        move || place::name_tab(&name, route, shown)
     });
     let session = use_context::<compose::Session>();
     let member = use_memo(move || session.member.read().as_ref().map(|pass| pass.member));

@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { boxOnly, expect, inside, links, test, url } from "./board";
+import { boardName, boxOnly, expect, inside, links, test, url } from "./board";
 
 const name = /^[a-z]+\.[0-9a-f]{6}$/;
 
@@ -91,4 +91,12 @@ test("the first visitor fills the box of a member, and the next one sends nothin
   // Filling takes the contract along, or at least a hundred notes.
   await expect(async () => expect(await visit(link)).toBeLessThan(usual + 40_000)).toPass({ timeout: 30_000 });
   expect(await boxOnly(page, link)).toContain("posted");
+});
+
+test("the tab has the title of the thread, for bookmarks", async ({ page, app }) => {
+  await expect(page).toHaveTitle(boardName);
+  await app.locator(`h2 a[href="${links[1]}"]`).click();
+  await expect(page).toHaveTitle(`${boardName} - Reading thread: long novels`);
+  await app.locator("article.post").first().locator(".by").click();
+  await expect(page).toHaveTitle(boardName);
 });
