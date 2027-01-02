@@ -1,7 +1,7 @@
 //! Files that belong to posts. Each is in a box of its own, whose address is worked out from
 //! what is in it, so nobody can replace it.
 
-use freechan_common::v2::{valid_file_name, File};
+use freechan_common::v2::File;
 use freechan_common::Id;
 use freenet_stdlib::prelude::*;
 use std::sync::Arc;
@@ -234,17 +234,4 @@ fn box_of(address: &Id) -> ContractInstanceId {
 /// A link to a file for other people: it opens on their own node.
 pub fn link(file: &File) -> String {
     format!("freenet:{}/{}", box_of(&file.address), file.name)
-}
-
-/// The address and the name from a link to a file: `freenet:...`, or as in the address bar.
-pub fn read_link(link: &str) -> Option<(Id, &str)> {
-    let link = link.trim();
-    let rest = match link.strip_prefix("freenet:") {
-        Some(rest) => rest.trim_start_matches("//"),
-        None => link.strip_prefix("http")?.split_once("/contract/web/")?.1,
-    };
-    let (text, name) = rest.split_once('/')?;
-    let address = ContractInstanceId::from_base58(text).ok()?;
-    // Reading does not notice when an address is too short.
-    (address.to_string() == text && valid_file_name(name)).then_some((Id::new(*address), name))
 }

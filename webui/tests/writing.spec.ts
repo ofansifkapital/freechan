@@ -118,33 +118,6 @@ test("a file that is not allowed is refused, with the reason", async ({ app }) =
   await expect(field(app, "Text")).toHaveValue("Look at this");
 });
 
-test("a link to a file on Freenet can be posted", async ({ app }) => {
-  await login(app);
-  await expect(app.locator("article")).toHaveCount(40);
-  // What a board does not show goes out as a link.
-  const forbidden = (await app.locator("article a.file", { hasText: "forbidden" }).first().getAttribute("title"))!;
-  await app.locator("h2 a", { hasText: "What did you repair this winter?" }).first().click();
-  const allowed = (await app.locator("article.post a", { hasText: "freenet:" }).first().getAttribute("title"))!;
-  await app.getByRole("link", { name: "front page" }).click();
-  await open(app, 17);
-  await field(app, "Link to a file").fill("https://example.org/image.avif");
-  await button(app, "Add").click();
-  await expect(alert(app)).toContainText("not a link to a file on Freenet");
-  for (const [link, image] of [[allowed, 1], [forbidden, 0]] as const) {
-    const text = unique("A link");
-    await field(app, "Text").fill(text);
-    await field(app, "Link to a file").fill(link);
-    await button(app, "Add").click();
-    await expect(app.locator(".picked a")).toHaveAttribute("title", link);
-    await expect(app.locator(".picked img")).toHaveCount(image);
-    await button(app, "Send").click();
-    await expect(app.locator("article.wanted")).toContainText(text);
-    await expect(app.locator("article.wanted .meta a", { hasText: "freenet:" })).toHaveCount(1);
-    await expect(app.locator("article.wanted a.file")).toHaveCount(1 - image);
-    await expect(app.locator("article.wanted img")).toHaveCount(image);
-  }
-});
-
 test("sending again after a failure does not make a second post", async ({ page, app }) => {
   await page.route("**/index.wasm", (route) => route.abort());
   await login(app);

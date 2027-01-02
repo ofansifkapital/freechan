@@ -137,38 +137,3 @@ fn the_same_file_always_has_the_same_address() {
     assert_ne!(pack(b"a file", "video.webm").2.address, file.address);
     assert_ne!(pack(b"another", "image.avif").2.address, file.address);
 }
-
-#[test]
-fn links_to_files_can_be_read() {
-    let (.., file) = pack_file(b"a file", "image.avif").unwrap();
-    let address = link(&file)["freenet:".len()..].to_string();
-    let served = path(&file.address, &file.name);
-    for good in [
-        format!("freenet:{address}"),
-        format!("freenet://{address}"),
-        format!(" http://127.0.0.1:7509{served}\n"),
-        format!("https://node.example/v2/contract/web/{address}"),
-    ] {
-        assert_eq!(
-            read_link(&good),
-            Some((file.address, "image.avif")),
-            "{good}"
-        );
-    }
-    let id = address.split_once('/').unwrap().0;
-    for bad in [
-        "".into(),
-        address.clone(),
-        format!("freenet:{id}"),
-        format!("freenet:{id}/"),
-        format!("freenet:{id}/../{id}"),
-        format!("freenet:{id}/folder/image.avif"),
-        format!("freenet:{id}/image.avif?x=1"),
-        format!("freenet:0{}/image.avif", &id[1..]),
-        "freenet:abc/image.avif".into(),
-        format!("javascript:alert(1)/contract/web/{address}"),
-        "https://example.org/image.avif".into(),
-    ] {
-        assert_eq!(read_link(&bad), None, "{bad}");
-    }
-}

@@ -19,8 +19,8 @@ mod vote;
 pub use board::{Board, Contracts, Id};
 pub use delegate::{KeyHolder, LoggedIn};
 pub use file::{
-    contract, fits, is_preview, kind, link, pack_file, path, read_link, Kind, MAX_BOX, MAX_FILE,
-    MAX_PREVIEW, MAX_PREVIEW_SIDE,
+    contract, fits, is_preview, kind, link, pack_file, path, Kind, MAX_BOX, MAX_FILE, MAX_PREVIEW,
+    MAX_PREVIEW_SIDE,
 };
 pub use keep::{Keeper, Progress};
 pub use list::{

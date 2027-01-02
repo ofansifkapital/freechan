@@ -1,7 +1,7 @@
 //! The form for a reply or a new thread. What a member wrote stays until it is sent, also when
 //! they look at another page.
 
-use crate::attachment::{fetch, source, FileLink};
+use crate::attachment::source;
 use crate::reader::{Lookup, Shown};
 use crate::{
     code, place::listen, preview::preview, server, version::own_box, vote::Votes, window, Note,
@@ -42,8 +42,6 @@ pub struct Session {
 struct Writing {
     draft: Draft,
     file: Option<Picked>,
-    /// A link to a file, which is not added yet.
-    pasted: String,
     /// It may be in its thread already, so to try again, the same post must go out.
     signed: Option<PostV2>,
     /// What is going on, while nothing can be changed.
@@ -53,18 +51,12 @@ struct Writing {
 
 #[derive(Clone, PartialEq)]
 struct Picked {
-    file: Source,
+    file: Rc<Vec<u8>>,
+    name: &'static str,
     /// The preview, and its address inside this tab.
     preview: Option<(Rc<Vec<u8>>, String)>,
     /// Why there is no preview.
     why: Option<String>,
-}
-
-#[derive(Clone, PartialEq)]
-enum Source {
-    New(Rc<Vec<u8>>, &'static str),
-    /// Freenet has it already.
-    Old(File),
 }
 
 impl Session {
@@ -225,7 +217,6 @@ pub fn Compose(board: Board, #[props(default)] thread: Option<Id>) -> Element {
     let Writing {
         draft,
         file,
-        pasted,
         busy,
         wrong,
         signed,
@@ -234,12 +225,6 @@ pub fn Compose(board: Board, #[props(default)] thread: Option<Id>) -> Element {
         return rsx! { Note { text: "Import your ID to write, or make a new one." } };
     }
     let waits = busy.is_some() || signed.is_some();
-    let link = pasted.clone();
-    let check = move |_| {
-        let link = link.clone();
-        session.change(thread, |w| w.pasted.clear());
-        pick(session, thread, async move { linked(&link).await });
-    };
     rsx! {
         section { class: "compose", "aria-label": if thread.is_some() { "Reply" } else { "New thread" },
             input {
@@ -295,9 +280,6 @@ pub fn Compose(board: Board, #[props(default)] thread: Option<Id>) -> Element {
                     if let Some((_, preview)) = &file.preview {
                         img { src: "{preview}", alt: "Preview" }
                     }
-                    if let Source::Old(file) = file.file {
-                        FileLink { file }
-                    }
                     if let Some(why) = file.why {
                         "Shown as a link only. {why}"
                     }
@@ -308,7 +290,7 @@ pub fn Compose(board: Board, #[props(default)] thread: Option<Id>) -> Element {
                     }
                 }
             } else {
-                p { class: "file",
+                p {
                     input {
                         r#type: "file",
                         aria_label: "File",
@@ -325,15 +307,6 @@ pub fn Compose(board: Board, #[props(default)] thread: Option<Id>) -> Element {
                             }
                         },
                     }
-                    input {
-                        aria_label: "Link to a file",
-                        placeholder: "or a link: freenet:...",
-                        autocomplete: "off",
-                        disabled: waits,
-                        value: "{pasted}",
-                        oninput: move |event| session.change(thread, |w| w.pasted = event.value()),
-                    }
-                    button { disabled: waits || pasted.is_empty(), onclick: check, "Add" }
                 }
             }
             if let Some(wrong) = wrong {
@@ -388,30 +361,10 @@ async fn picked(bytes: Vec<u8>) -> Result<Picked, String> {
         .is_none()
         .then(|| "Your browser cannot make a preview.".into());
     Ok(Picked {
-        file: Source::New(Rc::new(bytes), kind.file_name()),
+        file: Rc::new(bytes),
+        name: kind.file_name(),
         preview,
         why,
-    })
-}
-
-/// A file that Freenet has. One that a board does not show can still be linked to.
-async fn linked(link: &str) -> Result<Picked, String> {
-    let (address, name) = read_link(link).ok_or("This is not a link to a file on Freenet.")?;
-    let bytes = fetch(&path(&address, name)).await;
-    let bytes = bytes.map_err(|_| "Freenet cannot find this file.")?;
-    let file = Source::Old(File {
-        address,
-        name: name.into(),
-        hash: Id::new(blake3::hash(&bytes).into()),
-    });
-    let checked = picked(bytes).await;
-    Ok(match checked {
-        Ok(checked) => Picked { file, ..checked },
-        Err(why) => Picked {
-            file,
-            preview: None,
-            why: Some(why),
-        },
     })
 }
 
@@ -503,13 +456,7 @@ async fn attach(file: Picked) -> Result<Attachment, String> {
             None => None,
         })
     };
-    let file = async {
-        match &file.file {
-            Source::New(bytes, name) => send_alone(bytes, name).await,
-            Source::Old(file) => Ok(file.clone()),
-        }
-    };
-    let (preview, file) = try_join(preview, file).await?;
+    let (preview, file) = try_join(preview, send_alone(&file.file, file.name)).await?;
     Ok(Attachment { file, preview })
 }
 

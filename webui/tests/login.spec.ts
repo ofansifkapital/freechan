@@ -153,12 +153,10 @@ test("what is written comes back when a member was logged out in another tab, bu
   await expect(field(app, "Title")).toHaveValue("A long text");
   await expect(field(app, "Text")).toHaveValue("The first post.");
   await back(tab);
-  await field(app, "Link to a file").fill("freenet:something");
   await elsewhere();
   await login(app, second);
   await expect(app.locator(".compose")).toBeVisible();
   await expect(field(app, "Text")).toHaveValue("");
-  await expect(field(app, "Link to a file")).toHaveValue("");
 });
 
 test("a page follows a login in another tab only when its post is not on its way any more", async ({ page, app }) => {

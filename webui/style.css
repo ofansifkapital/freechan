@@ -95,8 +95,6 @@ button.large { cursor: zoom-out; }
 .compose textarea { height: 150px; }
 .compose label { margin-right: 12px; white-space: nowrap; }
 .compose [role="alert"] { font-weight: bold; }
-.compose .file { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.compose .file input:not([type]) { flex: 1; width: auto; }
 .picked img { display: block; max-width: 200px; max-height: 150px; border-radius: 4px; }
 button:disabled { color: var(--grey); cursor: default; }
 
