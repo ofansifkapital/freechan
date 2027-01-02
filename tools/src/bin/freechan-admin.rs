@@ -855,7 +855,9 @@ async fn run() -> Result<(), String> {
             folder.board.room = link.first().map(|link| link.to_string());
             folder.save()?;
             match &folder.board.room {
-                Some(room) => println!("with the next webUI, \"New ID\" leads to {room}"),
+                Some(room) => println!(
+                    "saved {room}\nwith the next webUI, \"New ID\" opens this room on the reader's own node"
+                ),
                 None => println!("with the next webUI, \"New ID\" leads to the admin"),
             }
             Ok(())
