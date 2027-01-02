@@ -1,5 +1,6 @@
 import type { WebSocket } from "@playwright/test";
-import { expect, inside, links, motto, test, url } from "./board";
+import { readFileSync } from "node:fs";
+import { expect, inside, boardName, links, motto, test, url } from "./board";
 
 const novels = "Reading thread: long novels";
 const maps = "Maps drawn by hand";
@@ -32,7 +33,7 @@ test("one link after another opens, over the same connection", async ({ page, ap
     await expect(app.locator("h1")).toHaveText(title);
     await expect(app.locator("article.post").nth(1)).toBeVisible();
     await app.getByRole("link", { name: "front page" }).click();
-    await expect(app.locator("h1")).toHaveText("freechan");
+    await expect(app.locator("h1")).toHaveText(boardName);
   }
   await expect(() => expect(connections.size === 1 && connections.has(first)).toBe(true)).toPass();
   await expect(app.getByRole("status")).toHaveCount(0);
@@ -173,7 +174,15 @@ test("text from posts never runs", async ({ page, app }) => {
   await app.getByRole("link", { name: "front page" }).click();
   await expect(app.locator("h2 b")).toHaveCount(0);
   await expect(app.locator("h2").nth(5)).toHaveText('<b>Not bold</b> & "quoted"');
-  await expect(page).toHaveTitle("freechan");
+  await expect(page).toHaveTitle(boardName);
+});
+
+test("the tab of the browser shows the name of the board and our logo", async ({ page, app }) => {
+  await expect(app.locator("h1")).toHaveText(boardName);
+  await expect(page).toHaveTitle(boardName);
+  // The tab belongs to the wrapper, and not to our page inside it.
+  const icon = page.locator('link[rel="icon"]');
+  await expect(icon).toHaveAttribute("href", `data:image/png;base64,${readFileSync("../../logo.png", "base64")}`);
 });
 
 test("a banned member's reply is hidden in a thread that the ban did not reach", async ({ app }) => {

@@ -5,7 +5,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 
 export const folder = process.env.BOARD ?? "";
 const address = readFileSync(`${folder}/address`, "utf8").trim();
-export const { motto, room }: { motto: string; room: string } = JSON.parse(readFileSync(`${folder}/board.json`, "utf8"));
+export const { name: boardName, motto, room }: Record<"name" | "motto" | "room", string> = JSON.parse(readFileSync(`${folder}/board.json`, "utf8"));
 export const url = `http://127.0.0.1:7572/v1/contract/web/${address}/`;
 
 /** The link of each thread, from 0 on. */
