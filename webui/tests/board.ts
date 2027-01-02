@@ -16,6 +16,8 @@ export const inside = (page: Page): FrameLocator => page.frameLocator("iframe#ap
 export const key = readFileSync(`${folder}/member.key`, "utf8");
 /** The key of another member. */
 export const second = readFileSync(`${folder}/second.key`, "utf8");
+/** The one at the top. */
+export const logo = (app: FrameLocator) => app.locator("header").getByRole("link", { name: "front page" });
 export const button = (app: FrameLocator, name: string) => app.getByRole("button", { name, exact: true });
 export const box = (app: FrameLocator) => app.getByRole("textbox", { name: "SkeletonKey" });
 

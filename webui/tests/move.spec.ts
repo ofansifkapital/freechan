@@ -1,7 +1,7 @@
 import type { FrameLocator, Page } from "@playwright/test";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { back, button, expect, field, folder, inside, kept, links, login, logout, start, test, url } from "./board";
+import { back, button, expect, field, folder, inside, kept, links, login, logo, logout, start, test, url } from "./board";
 
 // All move the same board.
 test.describe.configure({ mode: "default" });
@@ -13,7 +13,7 @@ const build = (app: FrameLocator) => app.locator("#board").getAttribute("data-bu
 
 /** Opens a thread that no other test writes to. */
 async function visit(app: FrameLocator) {
-  await app.getByRole("link", { name: "front page" }).click();
+  await logo(app).click();
   await app.locator(`h2 a[href="${links[1]}"]`).click();
   await expect(app.locator("article.post").first()).toBeVisible();
 }
@@ -89,7 +89,7 @@ test("a board moves to new contracts with all its posts", async ({ page, app }) 
   await expect.poll(() => mine.filter((box) => !kept().includes(box)).length, { timeout: 40_000 }).toBe(1);
   await expect(button(app, "Kept")).toBeVisible();
   await expect(banner(app)).toHaveCount(0);
-  await app.getByRole("link", { name: "front page" }).click();
+  await logo(app).click();
   await expect(app.locator("article")).toHaveCount(threads);
   await expect(async () => expect(await second()).toBe(before)).toPass({ timeout: 20_000 });
   await expect(app.locator("main > nav").last()).toContainText("/ empty /");
@@ -117,7 +117,7 @@ test("a board moves to new contracts with all its posts", async ({ page, app }) 
   // a thread that nobody has opened since.
   await expect(member.locator(`#board:not([data-build="${old}"])`)).toHaveCount(1, { timeout: 130_000 });
   await expect(button(member, "Logout")).toBeVisible();
-  await member.getByRole("link", { name: "front page" }).click();
+  await logo(member).click();
   await member.locator(`h2 a[href="${links[22]}"]`).click();
   const text = `After the move ${Date.now()}`;
   await member.getByRole("textbox", { name: "Text" }).fill(text);
@@ -208,7 +208,7 @@ test("a page waits with a new version while something could be lost, and when it
   await button(app, "Reload").click();
   await expect(app.locator(`#board:not([data-build="${old}"])`)).toHaveCount(1);
   await expect(button(app, "Logout")).toBeVisible();
-  await app.getByRole("link", { name: "front page" }).click();
+  await logo(app).click();
   // From two moves ago.
   await app.locator("article").nth(20).locator("h2 a").click();
   await expect(app.locator("article.post").first()).toBeVisible();

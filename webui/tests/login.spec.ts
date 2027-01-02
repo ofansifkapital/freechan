@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { promisify } from "node:util";
 import type { Page } from "@playwright/test";
-import { back, box, button, expect, field, folder, inside, key, login, logout, room, second, start, test, url } from "./board";
+import { back, box, button, expect, field, folder, inside, key, login, logo, logout, room, second, start, test, url } from "./board";
 
 const file = `${folder}/member.key`;
 // The whole lines between BEGIN and END, and the 32 secret bytes in them.
@@ -228,7 +228,7 @@ test("a page that gets no answer does not say that nobody is logged in, and asks
   let broken = true;
   await page.routeWebSocket(/contract.command/, (socket) => void (broken ? socket.close() : socket.connectToServer()));
   await page.reload();
-  await expect(app.getByRole("link", { name: "front page" }).first()).toBeVisible();
+  await expect(logo(app)).toBeVisible();
   await page.waitForTimeout(3000);
   await expect(button(app, "Import ID")).toHaveCount(0);
   broken = false;
@@ -387,7 +387,7 @@ test("only members see the form, and nobody in a closed thread", async ({ app })
   await expect(app.locator(".compose")).toHaveCount(0);
   await login(app);
   await expect(app.locator(".compose")).toBeVisible();
-  await app.getByRole("link", { name: "front page" }).click();
+  await logo(app).click();
   await app.getByRole("link", { name: "Maps drawn by hand" }).first().click();
   await expect(app.getByText("This thread is closed.")).toBeVisible();
   await expect(app.locator(".compose")).toHaveCount(0);
@@ -400,7 +400,7 @@ test("what is written stays while the member looks around, and log out clears it
   await field(app, "Name").fill("Capital");
   await button(app, "Send").click();
   await expect(app.locator(".compose").getByRole("alert")).toContainText("A name has at most 24 characters");
-  await app.getByRole("link", { name: "front page" }).click();
+  await logo(app).click();
   await app.getByRole("link", { name: "+ new thread" }).click();
   await expect(field(app, "Title")).toHaveValue("Not sent");
   await expect(field(app, "books")).toBeChecked();

@@ -1,5 +1,5 @@
 import type { FrameLocator, Locator, Page } from "@playwright/test";
-import { back, button, expect, inside, links, login, test, url } from "./board";
+import { back, button, expect, inside, links, login, logo, test, url } from "./board";
 
 const good = (post: Locator) => post.getByRole("button", { name: "good post" }).first();
 const junk = (post: Locator) => post.getByRole("button", { name: "junk" }).first();
@@ -180,7 +180,7 @@ test("a vote from the front page stays, but does not hide what another tab chang
   }
   await one.locator("h2 a").click();
   await pressed(good(posts(app).first()), true);
-  await app.getByRole("link", { name: "front page" }).click();
+  await logo(app).click();
   await pressed(good(one), true);
   const tab = await page.context().newPage();
   await tab.goto(`${url}${links[26]}`);

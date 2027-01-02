@@ -1,5 +1,5 @@
 import type { FrameLocator, Page } from "@playwright/test";
-import { button, expect, field, inside, login, test, url } from "./board";
+import { button, expect, field, inside, login, logo, test, url } from "./board";
 
 const post = (app: FrameLocator, text: string) => app.locator("article.post").filter({ hasText: text });
 
@@ -89,7 +89,7 @@ test("a page that the reader has left is not sent any more", async ({ page }) =>
   await answer(member, "While the reader is here");
   await expect(post(app, "While the reader is here")).toBeVisible();
   expect(received).toBeGreaterThan(before);
-  await app.getByRole("link", { name: "front page" }).click();
+  await logo(app).click();
   // At once, so Freenet may go on sending the front page until it changes once more.
   await open(app, 37);
   await answer(member, "While the reader is elsewhere");
@@ -118,7 +118,7 @@ test("a page ends no subscription that it never began", async ({ page }) => {
   await page.goto(url);
   const app = inside(page);
   await open(app, 35);
-  await app.getByRole("link", { name: "front page" }).click();
+  await logo(app).click();
   await expect(app.locator("article h2").first()).toBeVisible();
   await page.waitForTimeout(1500);
   expect(all.length).toBeGreaterThan(40);

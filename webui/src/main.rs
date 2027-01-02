@@ -142,9 +142,7 @@ fn Page(board: Board) -> Element {
     };
     rsx! {
         header {
-            Go { to: Route::FRONT,
-                img { src: "logo.png", alt: "{name}, front page" }
-            }
+            Logo { name: name.clone() }
             if *shown.lost.read() {
                 p { role: "status", "No connection to Freenet. Trying again ..." }
             }
@@ -162,10 +160,20 @@ fn Page(board: Board) -> Element {
                     ", free software"
                 }
                 p { "{motto}" }
+                Logo { name }
             }
         }
         version::Newer { shown }
         hover::HoverBox { shown }
+    }
+}
+
+#[component]
+fn Logo(name: String) -> Element {
+    rsx! {
+        Go { to: Route::FRONT,
+            img { src: "logo.png", alt: "{name}, front page" }
+        }
     }
 }
 
@@ -217,11 +225,12 @@ fn Searching() -> Element {
 #[component]
 fn Go(to: Route, #[props(default)] class: String, children: Element) -> Element {
     let link = to.to_string();
-    // The browser does nothing when the address stays the same.
+    // The browser does nothing when the address stays the same. Start at the top then.
     let again = {
         let link = link.clone();
         move |_| {
             if window().location().hash().is_ok_and(|here| here == link) {
+                window().scroll_to_with_x_and_y(0.0, 0.0);
                 let change = web_sys::Event::new("hashchange").expect("every browser has events");
                 let _ = window().dispatch_event(&change);
             }
