@@ -1,6 +1,6 @@
 //! What the page of a thread shows.
 
-use crate::{read_text, scores, Author, Id, Score, TextLine, Weights};
+use crate::{read_text, scores, text::start, Author, Id, Piece, Score, TextLine, Weights};
 use freechan_common::v2::{Attachment, PostRef, PostV2};
 use freechan_thread_shard::{ThreadShardState, MAX_POSTS};
 use std::{collections::BTreeMap, rc::Rc};
@@ -57,6 +57,21 @@ pub struct Post {
     pub score: Score,
     /// The posts that quote this one, the oldest first.
     pub quoted_by: Vec<PostRef>,
+}
+
+impl Post {
+    /// The posts that its text names.
+    pub fn names(&self) -> Vec<PostRef> {
+        let Body::Shown { text, .. } = &self.body else {
+            return vec![];
+        };
+        let pieces = text.iter().flat_map(|line| &line.pieces);
+        let named = pieces.filter_map(|piece| match piece {
+            Piece::Post(_, post) => Some(*post),
+            _ => None,
+        });
+        named.collect()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -139,7 +154,7 @@ pub fn thread_page(
             },
             posted: post.body.timestamp,
             start: match body {
-                Body::Shown { .. } => post.body.head().start,
+                Body::Shown { .. } => start(&post.body.head()),
                 Body::Hidden(_) => String::new(),
             },
             body,

@@ -1,7 +1,7 @@
 //! Tests of what the lists of threads show.
 
 use freechan_client::*;
-use freechan_common::v2::{Contents, DeltaPayload, Note};
+use freechan_common::v2::{Contents, DeltaPayload, Note, PostRef, SigningBodyV2};
 use freechan_index::IndexState;
 use freechan_tools::{tag_list, testing::*};
 
@@ -45,6 +45,32 @@ fn it_shows_the_two_newest_replies_and_counts_every_post() {
     let shown: Vec<_> = row.newest.iter().map(|l| (&l.text[..], l.posted)).collect();
     assert_eq!(shown, [("30", 30), ("40", 40)]);
     assert_eq!((row.posts, row.posted, &row.title[..]), (4, 10, "title"));
+}
+
+#[test]
+fn a_quoted_number_is_short_in_a_list_and_stays_long_in_the_post() {
+    let first = thread("one", 100, &["books"]);
+    let id = first.post_id();
+    let (long, brief) = (hex(&id[..8]), short(&id));
+    let post = |said: &str, post_refs| {
+        let body = SigningBodyV2 {
+            thread_id: Some(id),
+            post_refs,
+            ..text(said, 200)
+        };
+        member(11).write(body)
+    };
+    let known = vec![PostRef {
+        post_id: id,
+        thread_id: id,
+    }];
+    // The last number names no post, so it is only text.
+    let said = format!(">>{long}\nRight.  https://example.org/>>{long} >>0123456789abcdef");
+    let reply = post(&said, known);
+    let shown = page(&[&first, &reply.note()], &["books"], 1000);
+    let expected = format!(">>{brief}\nRight.  https://example.org/>>{brief} >>0123456789abcdef");
+    assert_eq!(shown.threads[0].newest[0].text, expected);
+    assert_eq!(reply.body.content, said);
 }
 
 #[test]

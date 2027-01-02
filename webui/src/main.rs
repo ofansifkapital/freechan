@@ -84,6 +84,10 @@ fn Page(board: Board) -> Element {
     };
     let hover = hover::Hover::new();
     let route = place::follow(shown, reader, hover);
+    use_future({
+        let name = name.clone();
+        move || place::name_tab(name.clone())
+    });
 
     let page = match &*route.read() {
         Some(Route::List { list, page }) => match shown.lists.read().get(list) {
@@ -162,7 +166,7 @@ fn Live(mut shown: Shown) -> Element {
                 shown.live.set(!live);
                 reader.send(Want::Again);
             },
-            if live { "live:on" } else { "live:off" }
+            if live { "Live:on" } else { "Live:off" }
         }
     }
 }

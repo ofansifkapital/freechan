@@ -83,7 +83,8 @@ article.wanted { background: var(--wanted); }
 .post .thumb { max-width: 200px; max-height: 150px; }
 .grows { cursor: zoom-in; float: right; }
 .file.thumb { width: 100px; height: 75px; padding: 4px; overflow: hidden; font-size: 12px; border: 1px solid var(--line); }
-.large { margin: 8px 0; }
+.large { display: block; margin: 8px 0; }
+button.large { cursor: zoom-out; }
 .large img, .large video { display: block; max-width: 100%; max-height: 100vh; }
 .loading { filter: blur(2px); }
 .new { margin-bottom: 20px; }
@@ -94,8 +95,6 @@ article.wanted { background: var(--wanted); }
 .compose textarea { height: 150px; }
 .compose label { margin-right: 12px; white-space: nowrap; }
 .compose [role="alert"] { font-weight: bold; }
-.compose .file { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.compose .file input:not([type]) { flex: 1; width: auto; }
 .picked img { display: block; max-width: 200px; max-height: 150px; border-radius: 4px; }
 button:disabled { color: var(--grey); cursor: default; }
 

@@ -48,14 +48,31 @@ test("a new thread appears on the front page by itself", async ({ page, app }) =
   await expect(app.getByRole("link", { name: "A thread by itself" })).toBeVisible();
 });
 
+test("the box with a post goes when a newer reply takes its place on the front page", async ({ page, app }) => {
+  const row = app.locator("article").nth(17);
+  const old = row.locator(".reply > span > a").first();
+  const link = (await old.getAttribute("href"))!;
+  const member = await elsewhere(page);
+  await member.locator(`a[href="${link}"]`).click();
+  await expect(member.locator("article.wanted")).toBeVisible();
+  await page.bringToFront();
+  await old.hover();
+  const box = app.locator("div.hover").getByRole("link", { name: `#${link.split("/").pop()!.slice(0, 8)}` });
+  await expect(box).toBeVisible();
+  for (const text of ["Newer", "Newest"]) await answer(member, `${text} on the front page`);
+  await expect(app.locator(".reply", { hasText: "Newest on the front page" })).toBeVisible();
+  await expect(app.locator(`.reply a[href="${link}"]`)).toHaveCount(0);
+  await expect(box).toHaveCount(0, { timeout: 5000 });
+});
+
 test("a button stops new posts, and brings them all when it starts them again", async ({ page, app }) => {
   await open(app, 29);
-  await button(app, "live:on").click();
+  await button(app, "Live:on").click();
   const member = await elsewhere(page);
   await answer(member, "Not yet");
   await page.waitForTimeout(3000);
   await expect(post(app, "Not yet")).toHaveCount(0);
-  await button(app, "live:off").click();
+  await button(app, "Live:off").click();
   await expect(post(app, "Not yet")).toBeVisible();
   await answer(member, "Now again");
   await expect(post(app, "Now again")).toBeVisible();

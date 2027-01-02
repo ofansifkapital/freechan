@@ -45,7 +45,7 @@ test("a member stays logged in, and only a yes to Freenet's question gives the k
   await expect(app.locator("h1")).toHaveText(title);
   await expect(app.locator("article.post .own").first()).toHaveText(` (${mine})`);
 
-  await button(app, "export-id").click();
+  await button(app, "Export ID").click();
   await expect(question(page)).toContainText("Whoever gets it can write in your name for ever");
   await question(page).getByRole("button", { name: "No", exact: true }).click();
   await expect(app.getByRole("alert")).toContainText("You did not say yes");
@@ -54,7 +54,7 @@ test("a member stays logged in, and only a yes to Freenet's question gives the k
   expect(seen.filter(holds)).toEqual([]);
   for (const frame of page.frames()) expect(holds(await frame.content())).toBe(false);
 
-  await button(app, "export-id").click();
+  await button(app, "Export ID").click();
   await question(page).getByRole("button", { name: "Show my key" }).click();
   await expect(box(app)).toHaveValue(key);
   // The test can see the key when it is on its way.
@@ -70,16 +70,16 @@ test("a member stays logged in, and only a yes to Freenet's question gives the k
   await button(app, "Close").click();
   await expect(app.getByRole("dialog")).toHaveCount(0);
 
-  await button(app, "log-out").click();
+  await button(app, "Logout").click();
   await expect(app.getByRole("dialog")).toContainText("Do you have a copy of it, with the certificate below the secret key?");
   await button(app, "Cancel").click();
-  await expect(button(app, "log-out")).toBeVisible();
+  await expect(button(app, "Logout")).toBeVisible();
   await logout(app);
   await page.reload();
-  await expect(button(app, "import-id")).toBeVisible();
+  await expect(button(app, "Import ID")).toBeVisible();
   await expect(app.locator(".login .author")).toHaveCount(0);
 
-  await button(app, "import-id").click();
+  await button(app, "Import ID").click();
   await expect(box(app)).toHaveValue("");
   await box(app).press("Control+V");
   await expect(box(app)).toHaveValue(key);
@@ -91,22 +91,22 @@ test("all tabs share the login", async ({ page, app }) => {
   const tab = await page.context().newPage();
   await tab.goto(page.url());
   const other = inside(tab);
-  await expect(button(other, "import-id")).toBeVisible();
+  await expect(button(other, "Import ID")).toBeVisible();
   await login(other);
-  await expect(button(other, "log-out")).toBeVisible();
+  await expect(button(other, "Logout")).toBeVisible();
   await back(page);
-  await expect(button(app, "log-out")).toBeVisible();
+  await expect(button(app, "Logout")).toBeVisible();
   await logout(app);
   // It can sign nothing any more, whether or not it noticed before the click.
   const good = other.locator("article").getByRole("button", { name: "good post", disabled: false, pressed: false }).nth(5);
   await good.click();
   await expect(other.getByRole("alert").first()).toHaveText(/You are logged out|log in to judge/);
   await back(tab);
-  await expect(button(other, "import-id")).toBeVisible();
+  await expect(button(other, "Import ID")).toBeVisible();
 });
 
 test("a member cannot push out another one, who may have no copy", async ({ page, app }) => {
-  await button(app, "import-id").click();
+  await button(app, "Import ID").click();
   await box(app).fill(second);
   const tab = await page.context().newPage();
   await tab.goto(page.url());
@@ -121,7 +121,7 @@ test("a member cannot push out another one, who may have no copy", async ({ page
 test("a window about one member does nothing to another one", async ({ page, app }) => {
   await login(app);
   const mine = await app.locator(".login .author").textContent();
-  await button(app, "log-out").click();
+  await button(app, "Logout").click();
   const tab = await page.context().newPage();
   await tab.goto(page.url());
   const other = inside(tab);
@@ -145,7 +145,7 @@ test("what is written comes back when a member was logged out in another tab, bu
   const elsewhere = async () => {
     await logout(inside(tab));
     await back(page);
-    await expect(button(app, "import-id")).toBeVisible();
+    await expect(button(app, "Import ID")).toBeVisible();
     await expect(app.locator(".compose")).toHaveCount(0);
   };
   await elsewhere();
@@ -153,12 +153,10 @@ test("what is written comes back when a member was logged out in another tab, bu
   await expect(field(app, "Title")).toHaveValue("A long text");
   await expect(field(app, "Text")).toHaveValue("The first post.");
   await back(tab);
-  await field(app, "Link to a file").fill("freenet:something");
   await elsewhere();
   await login(app, second);
   await expect(app.locator(".compose")).toBeVisible();
   await expect(field(app, "Text")).toHaveValue("");
-  await expect(field(app, "Link to a file")).toHaveValue("");
 });
 
 test("a page follows a login in another tab only when its post is not on its way any more", async ({ page, app }) => {
@@ -179,7 +177,7 @@ test("a page follows a login in another tab only when its post is not on its way
   await login(app);
   const mine = await app.locator(".login .author").textContent();
   // Only the page's own looks bring answers then.
-  await button(app, "live:on").click();
+  await button(app, "Live:on").click();
   await start(app, "On its way");
   const tab = await page.context().newPage();
   await tab.goto(page.url());
@@ -215,7 +213,7 @@ test("while a key is on its way, nothing pretends to stop it", async ({ page, ap
     socket.onMessage((message) => void setTimeout(() => node.send(message), 1500));
   });
   await page.reload();
-  await button(app, "import-id").click();
+  await button(app, "Import ID").click();
   await box(app).fill(key);
   await button(app, "Import").click();
   await expect(button(app, "Cancel")).toBeDisabled();
@@ -232,13 +230,13 @@ test("a page that gets no answer does not say that nobody is logged in, and asks
   await page.reload();
   await expect(app.getByRole("link", { name: "front page" }).first()).toBeVisible();
   await page.waitForTimeout(3000);
-  await expect(button(app, "import-id")).toHaveCount(0);
+  await expect(button(app, "Import ID")).toHaveCount(0);
   broken = false;
-  await expect(button(app, "log-out")).toBeVisible();
+  await expect(button(app, "Logout")).toBeVisible();
 });
 
 test("a key can come from a file", async ({ app }) => {
-  await button(app, "import-id").click();
+  await button(app, "Import ID").click();
   await button(app, "Import").click();
   await expect(app.getByRole("alert")).toBeVisible();
   const chooser = app.getByLabel("File with your SkeletonKey");
@@ -258,15 +256,15 @@ test("a new member makes a key here, and gets in with it and its certificate", a
   page.on("websocket", (socket) =>
     socket.on("framesent", ({ payload }) => sent.push(Buffer.from(payload).toString("latin1"))));
   await page.reload();
-  await button(app, "new-id").click();
+  await button(app, "New ID").click();
   const shown = app.getByRole("dialog").locator(".author");
   await expect(shown).toHaveText(name);
   const first = await shown.textContent();
-  await button(app, "Another name").click();
+  await button(app, "Another ID").click();
   await expect(shown).not.toHaveText(first!);
   const mine = (await shown.textContent())!;
   expect(mine).toMatch(name);
-  await button(app, "Take this name").click();
+  await button(app, "Take this ID").click();
   await expect(app.getByRole("dialog")).toContainText(mine);
   // The page goes on only when the key is saved.
   const line = app.getByLabel("Line to send");
@@ -310,7 +308,7 @@ test("a new member makes a key here, and gets in with it and its certificate", a
     await box(app).fill(secret + certificate);
     await button(app, "Import").click();
   };
-  await button(app, "import-id").click();
+  await button(app, "Import ID").click();
   await app.getByLabel("File with your SkeletonKey").setInputFiles(await saved.path());
   await expect(box(app)).toHaveValue(secret);
   await bring("");
@@ -331,8 +329,8 @@ test("a new member makes a key here, and gets in with it and its certificate", a
 test("a new key can also be copied, with the button or by hand", async ({ page, app }) => {
   const save = button(app, "I have saved it");
   for (const byHand of [false, true]) {
-    await button(app, "new-id").click();
-    await button(app, "Take this name").click();
+    await button(app, "New ID").click();
+    await button(app, "Take this ID").click();
     await expect(save).toBeDisabled();
     if (byHand) {
       // One word is not a copy.
@@ -349,7 +347,7 @@ test("a new key can also be copied, with the button or by hand", async ({ page, 
     const secret = await app.getByLabel("Secret key").inputValue();
     await save.click();
     await button(app, "Close").click();
-    await button(app, "import-id").click();
+    await button(app, "Import ID").click();
     await box(app).press("Control+V");
     await expect(box(app)).toHaveValue(secret);
     await button(app, "Cancel").click();
@@ -368,7 +366,7 @@ test("a wrong key does not log in, and says why", async ({ app }) => {
   await expect(app.locator(".login .author")).toHaveCount(0);
   await button(app, "Cancel").click();
   await expect(app.getByRole("dialog")).toHaveCount(0);
-  await expect(button(app, "import-id")).toBeVisible();
+  await expect(button(app, "Import ID")).toBeVisible();
 });
 
 test("without a login, a click only says so", async ({ app }) => {

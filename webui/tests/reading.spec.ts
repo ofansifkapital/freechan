@@ -1,5 +1,6 @@
 import type { WebSocket } from "@playwright/test";
-import { expect, inside, links, motto, test, url } from "./board";
+import { readFileSync } from "node:fs";
+import { expect, inside, boardName, links, motto, test, url } from "./board";
 
 const novels = "Reading thread: long novels";
 const maps = "Maps drawn by hand";
@@ -23,7 +24,7 @@ test("one link after another opens, over the same connection", async ({ page, ap
     socket.on("close", () => connections.delete(socket));
   });
   await page.reload();
-  await expect(app.getByRole("button", { name: "import-id" })).toBeVisible();
+  await expect(app.getByRole("button", { name: "Import ID" })).toBeVisible();
   // Asking who is logged in takes a short one of its own.
   await expect(() => expect(connections.size).toBe(1)).toPass();
   const [first] = connections;
@@ -32,7 +33,7 @@ test("one link after another opens, over the same connection", async ({ page, ap
     await expect(app.locator("h1")).toHaveText(title);
     await expect(app.locator("article.post").nth(1)).toBeVisible();
     await app.getByRole("link", { name: "front page" }).click();
-    await expect(app.locator("h1")).toHaveText("freechan");
+    await expect(app.locator("h1")).toHaveText(boardName);
   }
   await expect(() => expect(connections.size === 1 && connections.has(first)).toBe(true)).toPass();
   await expect(app.getByRole("status")).toHaveCount(0);
@@ -50,6 +51,38 @@ test("a thread shows its posts, quotes and what the admin hid", async ({ app }) 
   await expect(posts.nth(2)).toContainText("referenced by:");
   await answer.locator(".text a").click();
   await expect(posts.nth(2)).toHaveClass(/wanted/);
+});
+
+test("a post on the front page shows in full when the mouse rests on it", async ({ page, app }) => {
+  const box = app.locator("div.hover");
+  const row = app.locator("article").nth(1);
+  for (const text of [row.locator(".excerpt a"), row.locator(".reply > span > a").last()]) {
+    const id = (await text.getAttribute("href"))!.split("/");
+    await text.hover();
+    await expect(box.locator(".author")).toBeVisible();
+    await expect(box.getByRole("link", { name: `#${id.at(-1)!.slice(0, 8)}` })).toBeVisible();
+    await app.locator("h1").hover();
+    await expect(box).toHaveCount(0);
+  }
+  // Not while it moves, nor when it only passes.
+  const at = (await row.locator(".excerpt a").boundingBox())!;
+  for (let step = 0; step < 10; step++) {
+    await page.mouse.move(at.x + 5 + step * 5, at.y + 5);
+    await page.waitForTimeout(100);
+    await expect(box).toHaveCount(0, { timeout: 1 });
+  }
+  await app.locator("h1").hover();
+  await page.waitForTimeout(800);
+  await expect(box).toHaveCount(0);
+  // Nor on the title.
+  await row.locator("h2 a").hover();
+  await page.waitForTimeout(800);
+  await expect(box).toHaveCount(0);
+  await row.locator(".excerpt a").hover();
+  await expect(box).toBeVisible();
+  await row.locator(".excerpt a").click();
+  await expect(app.locator("article.post").first()).toBeVisible();
+  await expect(box).toHaveCount(0);
 });
 
 test("a closed thread says so", async ({ app }) => {
@@ -173,7 +206,15 @@ test("text from posts never runs", async ({ page, app }) => {
   await app.getByRole("link", { name: "front page" }).click();
   await expect(app.locator("h2 b")).toHaveCount(0);
   await expect(app.locator("h2").nth(5)).toHaveText('<b>Not bold</b> & "quoted"');
-  await expect(page).toHaveTitle("freechan");
+  await expect(page).toHaveTitle(boardName);
+});
+
+test("the tab of the browser shows the name of the board and our logo", async ({ page, app }) => {
+  await expect(app.locator("h1")).toHaveText(boardName);
+  await expect(page).toHaveTitle(boardName);
+  // The tab belongs to the wrapper, and not to our page inside it.
+  const icon = page.locator('link[rel="icon"]');
+  await expect(icon).toHaveAttribute("href", `data:image/png;base64,${readFileSync("../../logo.png", "base64")}`);
 });
 
 test("a banned member's reply is hidden in a thread that the ban did not reach", async ({ app }) => {

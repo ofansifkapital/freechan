@@ -1,11 +1,12 @@
 //! Notices a newer webUI while the page is open, and offers to load it. After a move, a page that
 //! was opened before it still writes to the old boxes.
 
-use crate::{attachment::fetch, compose::Session, keep::Keeping, reader::Shown, window};
+use crate::{
+    attachment::fetch, compose::Session, keep::Keeping, place::tell_wrapper, reader::Shown, window,
+};
 use dioxus::prelude::*;
 use freenet_stdlib::prelude::ContractInstanceId;
 use gloo_timers::future::TimeoutFuture;
-use js_sys::Reflect;
 
 /// Seconds until a page that somebody looks at loads again.
 const COUNTDOWN: u32 = 15;
@@ -55,21 +56,9 @@ fn load_again() {
         build(),
         part(location.hash())
     );
-    let wrapper = window().parent().ok().flatten();
-    let wrapper = wrapper.filter(|w| *w != window());
-    let Some(wrapper) = wrapper else {
+    if !tell_wrapper("navigate", "href", &address) {
         let _ = location.replace(&address);
-        return;
-    };
-    let message = js_sys::Object::new();
-    for (key, value) in [
-        ("__freenet_shell__", true.into()),
-        ("type", "navigate".into()),
-        ("href", address.into()),
-    ] {
-        let _ = Reflect::set(&message, &key.into(), &value);
     }
-    let _ = wrapper.post_message(&message, "*");
 }
 
 const REPLACED: &str = "replaced";

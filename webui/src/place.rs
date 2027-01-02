@@ -1,5 +1,6 @@
 //! Where the reader is: the address in the address bar, and the place on the page.
 
+use crate::attachment::fetch;
 use crate::hover::Hover;
 use crate::reader::{Lookup, Shown, Want};
 use crate::window;
@@ -20,7 +21,7 @@ pub fn follow(shown: Shown, reader: Coroutine<Want>, hover: Hover) -> Signal<Opt
         if let Ok(history) = window().history() {
             let _ = history.set_scroll_restoration(web_sys::ScrollRestoration::Manual);
         }
-        tell_wrapper();
+        tell_address();
         if let Some(route) = current() {
             reader.send(Want::Page(route));
         }
@@ -31,7 +32,7 @@ pub fn follow(shown: Shown, reader: Coroutine<Want>, hover: Hover) -> Signal<Opt
                     window().scroll_y().unwrap_or_default(),
                 ));
             }
-            tell_wrapper();
+            tell_address();
             let next = current();
             if let Some(next) = next.clone() {
                 shown.expect(&next);
@@ -99,20 +100,41 @@ fn current() -> Option<Route> {
 
 /// The address bar belongs to Freenet's page wrapper. It needs our address to come back to
 /// the same page after a reload.
-fn tell_wrapper() {
-    let message = js_sys::Object::new();
+fn tell_address() {
     let hash = window().location().hash().unwrap_or_default();
-    let hash = if hash.is_empty() { "#/".into() } else { hash };
+    tell_wrapper("hash", "hash", if hash.is_empty() { "#/" } else { &hash });
+}
+
+/// The tab belongs to the wrapper too. It copies our title, but takes an icon only as an address that
+/// holds the picture.
+pub async fn name_tab(board: String) {
+    if let Some(document) = window().document() {
+        document.set_title(&board);
+    }
+    let Ok(logo) = fetch("logo.png").await else {
+        return;
+    };
+    let logo: String = logo.into_iter().map(char::from).collect();
+    if let Ok(logo) = window().btoa(&logo) {
+        tell_wrapper("favicon", "href", &format!("data:image/png;base64,{logo}"));
+    }
+}
+
+/// Says whether there is a wrapper to hear it.
+pub fn tell_wrapper(kind: &str, name: &str, value: &str) -> bool {
+    let wrapper = window().parent().ok().flatten();
+    let Some(wrapper) = wrapper.filter(|w| *w != window()) else {
+        return false;
+    };
+    let message = js_sys::Object::new();
     for (key, value) in [
         ("__freenet_shell__", JsValue::TRUE),
-        ("type", "hash".into()),
-        ("hash", hash.into()),
+        ("type", kind.into()),
+        (name, value.into()),
     ] {
         let _ = Reflect::set(&message, &key.into(), &value);
     }
-    if let Ok(Some(wrapper)) = window().parent() {
-        let _ = wrapper.post_message(&message, "*");
-    }
+    wrapper.post_message(&message, "*").is_ok()
 }
 
 /// For as long as the page is open.

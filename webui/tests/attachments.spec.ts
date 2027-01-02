@@ -1,5 +1,5 @@
 import type { FrameLocator, Page } from "@playwright/test";
-import { expect, test, url } from "./board";
+import { button, expect, test, url } from "./board";
 
 const article = (app: FrameLocator, number: number) => app.locator("article").nth(number);
 const post = (app: FrameLocator) => app.locator("article.post").first();
@@ -41,12 +41,14 @@ test("a file loads only when someone looks at it", async ({ page, app }) => {
 
   // The second click was in the thread, so the image is large now.
   await expect(post(app).locator(".large img")).toBeVisible();
-  await post(app).getByRole("button", { name: "contract" }).click();
+  await expect(button(app, "contract")).toHaveCount(0);
+  await post(app).locator(".large img").click();
   await expect(post(app).locator("img.thumb")).toBeVisible();
+  await expect(post(app).locator(".large")).toHaveCount(0);
 });
 
 test("a video plays under the mouse, and has controls after a click", async ({ page, app }) => {
-  const seen = loads(page, "/video.webm");
+  const seen = loads(page, "/clip.webm");
   await article(app, 9).scrollIntoViewIfNeeded();
   await article(app, 9).locator("img").hover();
   const video = app.locator("video.hover");
@@ -62,6 +64,10 @@ test("a video plays under the mouse, and has controls after a click", async ({ p
   // After a click, browsers allow the sound.
   await expect.poll(() => large.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(0.3);
   expect(await large.evaluate((v: HTMLVideoElement) => v.muted)).toBe(false);
+  await large.click();
+  await expect.poll(() => large.evaluate((v: HTMLVideoElement) => v.paused)).toBe(true);
+  await button(app, "contract").click();
+  await expect(post(app).locator("img.thumb")).toBeVisible();
   expect(seen.length).toBe(1);
 });
 

@@ -1,8 +1,9 @@
 //! The text of a post, taken apart into what a page shows. Only addresses that start with
 //! `http://` or `https://` become links, so a link can never run a program.
 
-use crate::route::starts_with;
-use freechan_common::v2::PostRef;
+use crate::route::{long, short, starts_with};
+use crate::Id;
+use freechan_common::v2::{Head, PostRef};
 use std::ops::RangeInclusive;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -35,6 +36,30 @@ pub fn quoted(text: &str, known: &[PostRef]) -> Vec<PostRef> {
         }
     }
     quoted
+}
+
+/// The start of a post for a list, with the numbers that it quotes as short as on its own page.
+pub(crate) fn start(head: &Head) -> String {
+    with_numbers(&head.start, &head.post_refs, short)
+}
+
+/// A line of a post as a quote in a reply. `known` holds the posts that it names.
+pub fn quote(line: &str, known: &[PostRef]) -> String {
+    // A form would begin a new line there, and the rest would look like the words of whoever replies.
+    let line = line.replace('\r', " ");
+    format!("> {}\n", with_numbers(&line, known, long))
+}
+
+fn with_numbers(text: &str, known: &[PostRef], number: fn(&Id) -> String) -> String {
+    let show = |piece| match piece {
+        Piece::Text(text) | Piece::Web(text) => text,
+        Piece::Post(_, post) => format!(">>{}", number(&post.post_id)),
+    };
+    let lines: Vec<String> = read_text(text, known)
+        .into_iter()
+        .map(|line| line.pieces.into_iter().map(show).collect())
+        .collect();
+    lines.join("\n")
 }
 
 /// The start of a text, on one line and safe to print. Without this, a post could give commands to

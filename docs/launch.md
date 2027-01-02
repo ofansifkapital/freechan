@@ -160,7 +160,7 @@ freechan-admin members ${board} 10                      whole SkeletonKeys, in $
 
 Qubes asks once for each member. `certify` is better, because then you never have their secret:
 
-1. In the webUI, the member clicks "New ID", takes a name, saves the secret key, and sends you one line:
+1. In the webUI, the member clicks "New ID", takes an ID, saves the secret key, and sends you one line:
    `ssh-ed25519 AAAA... zhoosughzuul.c6de3d`. If the board has a room, the line starts with `/skellybot sign`: leave that out.
 2. Put that line in quotes after `certify`. It prints a certificate in a frame, with the member's name. Compare
    the name with the one in the line, which anyone could have changed.

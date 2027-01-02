@@ -2,9 +2,10 @@
 
 use crate::reader::{Lookup, Shown, Want};
 use crate::{attachment::Whole, thread::Post, window, Go, Note};
-use dioxus::prelude::*;
+use dioxus::{core::Task, prelude::*};
 use freechan_client::Route;
 use freechan_common::v2::{File, PostRef};
+use gloo_timers::future::TimeoutFuture;
 
 #[derive(Clone, PartialEq)]
 pub enum Under {
@@ -27,10 +28,28 @@ impl Hover {
     }
 }
 
+/// With `rest`, the mouse must stand still for so many milliseconds first.
 #[component]
-pub fn Hoverable(under: Under, children: Element) -> Element {
+pub fn Hoverable(under: Under, #[props(default)] rest: u32, children: Element) -> Element {
     let mut hover = use_context::<Hover>();
     let reader = use_coroutine_handle::<Want>();
+    let mut waits = use_hook(|| CopyValue::new(None::<Task>));
+    let mut leave = move || {
+        if let Some(task) = waits.take() {
+            task.cancel();
+        }
+        hover.close();
+    };
+    use_drop({
+        // The mouse does not leave what is taken from the page under it.
+        let under = under.clone();
+        move || {
+            let mine = |(there, ..): &(Under, _, _)| *there == under;
+            if hover.0.peek().as_ref().is_some_and(mine) {
+                hover.close();
+            }
+        }
+    });
     rsx! {
         span {
             // Not on entering: a new page can put a link under a mouse that rests.
@@ -39,14 +58,23 @@ pub fn Hoverable(under: Under, children: Element) -> Element {
                 if event.pointer_type() != "mouse" || hover.0.peek().is_some() {
                     return;
                 }
-                if let Under::Post(post) = under {
-                    reader.send(Want::Post(post));
+                let (under, at) = (under.clone(), event.client_coordinates());
+                let show = move || {
+                    if let Under::Post(post) = under {
+                        reader.send(Want::Post(post));
+                    }
+                    hover.0.set(Some((under, at.x, at.y)));
+                };
+                let task = spawn(async move {
+                    TimeoutFuture::new(rest).await;
+                    show();
+                });
+                if let Some(before) = waits.replace(Some(task)) {
+                    before.cancel();
                 }
-                let at = event.client_coordinates();
-                hover.0.set(Some((under.clone(), at.x, at.y)));
             },
-            onpointerleave: move |_| hover.close(),
-            onclick: move |_| hover.close(),
+            onpointerleave: move |_| leave(),
+            onclick: move |_| leave(),
             {children}
         }
     }

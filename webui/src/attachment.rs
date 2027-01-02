@@ -15,7 +15,8 @@ use wasm_bindgen_futures::JsFuture;
 #[derive(Clone, Copy)]
 pub struct Wrong(pub Signal<HashSet<File>>);
 
-/// With `to`, a click leads there. Without it, a click shows the file in full size.
+/// With `to`, a click leads there. Without it, a click shows the file in full size, and another one
+/// makes it small again. On a video, that one belongs to its controls.
 #[component]
 pub fn Attached(attachment: Attachment, #[props(default)] to: Option<Route>) -> Element {
     let wrong = use_context::<Wrong>().0;
@@ -33,10 +34,7 @@ pub fn Attached(attachment: Attachment, #[props(default)] to: Option<Route>) -> 
     };
     if large() {
         return rsx! {
-            div { class: "large",
-                button { onclick: move |_| large.set(false), "contract" }
-                Whole { file, preview: source, controls: true }
-            }
+            Whole { file, preview: source, contract: move |()| large.set(false) }
         };
     }
     let image = rsx! {
@@ -69,14 +67,15 @@ pub fn FileLink(file: File, #[props(default)] class: String) -> Element {
     }
 }
 
-/// The file itself, with the preview in its place until it is there.
+/// The file itself, with the preview in its place until it is there. With `contract`, it stands in
+/// the page, and the reader can make it small again.
 #[component]
 pub fn Whole(
     file: File,
     preview: String,
     #[props(default)] class: String,
     #[props(default)] style: String,
-    #[props(default)] controls: bool,
+    contract: Option<EventHandler<()>>,
 ) -> Element {
     let mut wrong = use_context::<Wrong>().0;
     let hover = use_context::<Hover>();
@@ -89,7 +88,9 @@ pub fn Whole(
         loaded.ok()
     }));
     let loaded = loaded.read().clone();
-    match loaded {
+    let video = matches!(loaded, Some(Some((_, Kind::Video))));
+    let controls = contract.is_some();
+    let shown = match loaded {
         Some(Some((source, Kind::Video))) => rsx! {
             video { class, style, src: "{source}", controls, r#loop: true, onmounted: play }
         },
@@ -101,6 +102,20 @@ pub fn Whole(
         },
         None => rsx! {
             img { class: "{class} loading", style, src: "{preview}", alt: "Loading ..." }
+        },
+    };
+    match contract {
+        None => shown,
+        Some(contract) if video => rsx! {
+            div { class: "large",
+                button { onclick: move |_| contract.call(()), "contract" }
+                {shown}
+            }
+        },
+        Some(contract) => rsx! {
+            button { class: "large", title: "Make it small again", onclick: move |_| contract.call(()),
+                {shown}
+            }
         },
     }
 }

@@ -1,6 +1,6 @@
 //! The lists of threads: the front page, and the page of a tag.
 
-use crate::{Id, ThreadPage};
+use crate::{text::start, Id, ThreadPage};
 use freechan_common::v2::{Attachment, Note};
 use freechan_index::{IndexState, Page};
 use std::{cmp::Reverse, collections::BTreeMap};
@@ -86,13 +86,13 @@ pub fn listing(index: &IndexState, now: i64) -> Listing {
         let newest = replies.last().map_or(0, |(_, n)| date(n)).max(date(first));
         let line = |(post, n): &(Id, &Note)| Line {
             post: *post,
-            text: n.head.start.clone(),
+            text: start(&n.head),
             posted: shown(n),
         };
         let row = Row {
             thread: *thread,
             title: first.head.title.clone().unwrap_or_default(),
-            excerpt: first.head.start.clone(),
+            excerpt: start(&first.head),
             author: Author {
                 id: first.head.author,
                 nickname: first.head.nickname.clone(),

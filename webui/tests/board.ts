@@ -5,7 +5,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 
 export const folder = process.env.BOARD ?? "";
 const address = readFileSync(`${folder}/address`, "utf8").trim();
-export const { motto, room }: { motto: string; room: string } = JSON.parse(readFileSync(`${folder}/board.json`, "utf8"));
+export const { name: boardName, motto, room }: Record<"name" | "motto" | "room", string> = JSON.parse(readFileSync(`${folder}/board.json`, "utf8"));
 export const url = `http://127.0.0.1:7572/v1/contract/web/${address}/`;
 
 /** The link of each thread, from 0 on. */
@@ -21,13 +21,13 @@ export const box = (app: FrameLocator) => app.getByRole("textbox", { name: "Skel
 
 /** The login belongs to the node, so tests that run at the same time share it. */
 export async function isLoggedIn(app: FrameLocator) {
-  await expect(button(app, "import-id").or(button(app, "log-out"))).toBeVisible();
-  return button(app, "log-out").isVisible();
+  await expect(button(app, "Import ID").or(button(app, "Logout"))).toBeVisible();
+  return button(app, "Logout").isVisible();
 }
 
 export async function login(app: FrameLocator, text = key) {
   if (await isLoggedIn(app)) return;
-  await button(app, "import-id").click();
+  await button(app, "Import ID").click();
   await box(app).fill(text);
   await button(app, "Import").click();
   // Another tab can log in first, and then the form is there, but behind the window.
@@ -36,9 +36,9 @@ export async function login(app: FrameLocator, text = key) {
 
 export async function logout(app: FrameLocator) {
   if (!(await isLoggedIn(app))) return;
-  await button(app, "log-out").click();
+  await button(app, "Logout").click();
   await button(app, "I have a copy, log out").click();
-  await expect(button(app, "import-id")).toBeVisible();
+  await expect(button(app, "Import ID")).toBeVisible();
 }
 
 /** As when the member comes back to this tab. A browser without a screen does not say so. */

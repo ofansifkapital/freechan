@@ -251,6 +251,26 @@ fn text_becomes_quotes_and_links() {
 
 /// Each member may send 100 posts of 16 KB. Before, one such post took over a second.
 #[test]
+fn a_line_becomes_a_quote_that_names_the_same_posts() {
+    let known = [at(5, 0xab), at(1, 0xcd)];
+    let (ab, cd) = ("ab".repeat(8), "cd".repeat(8));
+    for (line, quoted) in [
+        ("A line.  ", "> A line.  \n"),
+        ("> a quote", "> > a quote\n"),
+        (
+            ">>abababab and >>cdcdcdcd",
+            &format!("> >>{ab} and >>{cd}\n"),
+        ),
+        // It means no post, or not the whole number is selected.
+        (">>12345678 >>ababab", "> >>12345678 >>ababab\n"),
+        // A form would begin a new line there.
+        ("Hello\rI agree", "> Hello I agree\n"),
+    ] {
+        assert_eq!(quote(line, &known), quoted);
+    }
+}
+
+#[test]
 fn no_text_takes_long_to_read() {
     let known: Vec<_> = (0..=255).map(|post| at(1, post)).collect();
     let start = std::time::Instant::now();

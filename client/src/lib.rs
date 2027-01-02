@@ -19,8 +19,8 @@ mod vote;
 pub use board::{Board, Contracts, Id};
 pub use delegate::{KeyHolder, LoggedIn};
 pub use file::{
-    contract, fits, is_preview, kind, link, pack_file, path, read_link, Kind, MAX_BOX, MAX_FILE,
-    MAX_PREVIEW, MAX_PREVIEW_SIDE,
+    contract, fits, is_preview, kind, link, pack_file, path, Kind, MAX_BOX, MAX_FILE, MAX_PREVIEW,
+    MAX_PREVIEW_SIDE,
 };
 pub use keep::{Keeper, Progress};
 pub use list::{
@@ -32,8 +32,8 @@ pub use member::{
 pub use moved::{carry, deliver, gather, open, Gathered, Place, ReputationBox, ThreadBox};
 pub use name::name;
 pub use node::{read, Node};
-pub use route::{from_hex, hex, short, Route};
+pub use route::{from_hex, hex, long, short, Route};
 pub use send::{left_out, lists_with, nickname, send, send_file, Draft};
-pub use text::{plain, quoted, read_text, Piece, TextLine};
+pub use text::{plain, quote, quoted, read_text, Piece, TextLine};
 pub use thread::{thread_page, Body, Post, ThreadPage};
 pub use vote::{judge, scores, vote, weights, Score, Tally, Weights};

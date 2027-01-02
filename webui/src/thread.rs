@@ -7,7 +7,7 @@ use crate::vote::{Buttons, Fold, Folded, Votes};
 use crate::{hover::PostLink, Go, Heading, Note, Tags, Time, Web};
 use dioxus::prelude::*;
 use freechan_client::{
-    hex, name, short, Author, Board, Body, Id, Piece, Route, TextLine, ThreadPage,
+    hex, long, name, short, Author, Board, Body, Id, Piece, Route, TextLine, ThreadPage,
 };
 
 /// A longer post is folded.
@@ -78,8 +78,9 @@ pub fn Post(
     };
     let lines = if whole() { usize::MAX } else { LINES };
     // An ID may be on the page only once.
-    let id = (!preview).then(|| hex(&post.at.post_id[..8]));
+    let id = (!preview).then(|| long(&post.at.post_id));
     let class = if wanted { "post wanted" } else { "post" };
+    let names = if answers { post.names() } else { vec![] };
     if folded && !open() {
         return rsx! {
             article { id, class, Folded { start: post.start, open, {buttons} } }
@@ -98,7 +99,7 @@ pub fn Post(
                 Time { at: post.posted }
                 if answers {
                     " "
-                    button { onclick: move |_| session.quote(&post.at), "reply" }
+                    button { onclick: move |_| session.quote(&post.at, &names), "reply" }
                 }
             }
             match post.body {

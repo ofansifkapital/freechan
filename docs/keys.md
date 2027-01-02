@@ -140,7 +140,7 @@ A new member needs the issuer once:
 2. The public half goes to the bot in the board's room on River, which signs it, or to the admin if the board has no room.
 3. The certificate comes back.
 
-"New ID" takes its random numbers from the browser. Members may make another key until they like the name. The page
+"New ID" takes its random numbers from the browser. Members may make another key until they like the ID. The page
 shows the public half only after they say that they saved the secret one, and keeps nothing. The member adds the certificate below the
 secret key, in the same file: together they are the SkeletonKey, which "Import ID" takes. Without a certificate it shows the public half again.
 

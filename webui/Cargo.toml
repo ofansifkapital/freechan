@@ -21,5 +21,5 @@ web-sys = { version = "0.3", features = [
     "Blob", "BlobPropertyBag", "CanvasRenderingContext2d", "Document", "Element", "Event", "History",
     "Headers", "HtmlCanvasElement", "HtmlDialogElement", "HtmlDocument", "HtmlElement", "HtmlImageElement",
     "HtmlMediaElement", "HtmlTextAreaElement", "HtmlVideoElement", "Location", "MessageEvent", "Response",
-    "ReadableStream", "ScrollRestoration", "Url", "Window", "console",
+    "Node", "NodeList", "Range", "ReadableStream", "ScrollRestoration", "Selection", "Url", "Window", "console",
 ] }

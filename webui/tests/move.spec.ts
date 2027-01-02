@@ -109,7 +109,7 @@ test("a board moves to new contracts with all its posts", async ({ page, app }) 
   // Nothing is unsent now, so the new version comes by itself, and the member stays logged in. It can write, also in
   // a thread that nobody has opened since.
   await expect(member.locator(`#board:not([data-build="${old}"])`)).toHaveCount(1, { timeout: 130_000 });
-  await expect(button(member, "log-out")).toBeVisible();
+  await expect(button(member, "Logout")).toBeVisible();
   await member.getByRole("link", { name: "front page" }).click();
   await member.locator(`h2 a[href="${links[22]}"]`).click();
   const text = `After the move ${Date.now()}`;
@@ -149,7 +149,7 @@ test("a page waits with a new version while something could be lost, and when it
   await logout(inside(tab));
   await tab.close();
   await back(page);
-  await expect(button(app, "import-id")).toBeVisible();
+  await expect(button(app, "Import ID")).toBeVisible();
   await promisify(execFile)(script, ["move", folder]);
   // It does not throw away what a member wrote before another tab logged out.
   await expect(banner(app)).toContainText("What you are writing is lost then", { timeout: 70_000 });
@@ -176,7 +176,7 @@ test("a page waits with a new version while something could be lost, and when it
   await expect(app.locator(".compose").getByRole("alert")).toHaveText("Write something first.");
   await look();
   await soon();
-  await button(app, "export-id").click();
+  await button(app, "Export ID").click();
   await waits();
   await button(app, "Close").click();
   await soon();
@@ -200,7 +200,7 @@ test("a page waits with a new version while something could be lost, and when it
   const old = await build(app);
   await button(app, "Reload").click();
   await expect(app.locator(`#board:not([data-build="${old}"])`)).toHaveCount(1);
-  await expect(button(app, "log-out")).toBeVisible();
+  await expect(button(app, "Logout")).toBeVisible();
   await app.getByRole("link", { name: "front page" }).click();
   // From two moves ago.
   await app.locator("article").nth(20).locator("h2 a").click();
