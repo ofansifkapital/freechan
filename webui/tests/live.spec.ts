@@ -50,12 +50,12 @@ test("a new thread appears on the front page by itself", async ({ page, app }) =
 
 test("a button stops new posts, and brings them all when it starts them again", async ({ page, app }) => {
   await open(app, 29);
-  await button(app, "live:on").click();
+  await button(app, "Live:on").click();
   const member = await elsewhere(page);
   await answer(member, "Not yet");
   await page.waitForTimeout(3000);
   await expect(post(app, "Not yet")).toHaveCount(0);
-  await button(app, "live:off").click();
+  await button(app, "Live:off").click();
   await expect(post(app, "Not yet")).toBeVisible();
   await answer(member, "Now again");
   await expect(post(app, "Now again")).toBeVisible();

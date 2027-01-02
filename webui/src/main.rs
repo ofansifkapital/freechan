@@ -166,7 +166,7 @@ fn Live(mut shown: Shown) -> Element {
                 shown.live.set(!live);
                 reader.send(Want::Again);
             },
-            if live { "live:on" } else { "live:off" }
+            if live { "Live:on" } else { "Live:off" }
         }
     }
 }

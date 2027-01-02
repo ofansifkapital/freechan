@@ -34,11 +34,11 @@ pub fn Login(board: Board) -> Element {
                         since: pass.credential.since(),
                     },
                 }
-                button { onclick: move |_| open.set(Some(Open::Export)), "export-id" }
-                button { disabled: session.busy(), onclick: move |_| open.set(Some(Open::LogOut)), "log-out" }
+                button { onclick: move |_| open.set(Some(Open::Export)), "Export ID" }
+                button { disabled: session.busy(), onclick: move |_| open.set(Some(Open::LogOut)), "Logout" }
             } else if *session.known.read() {
-                button { onclick: move |_| open.set(Some(Open::New)), "new-id" }
-                button { onclick: move |_| open.set(Some(Open::Import)), "import-id" }
+                button { onclick: move |_| open.set(Some(Open::New)), "New ID" }
+                button { onclick: move |_| open.set(Some(Open::Import)), "Import ID" }
             }
         }
         if let Some(what) = open() {
@@ -140,13 +140,13 @@ fn New(board: Board, done: EventHandler<()>) -> Element {
     rsx! {
         h2 { "New ID" }
         if !taken() {
-            p { "Your browser has made a key, and this name comes from it:" }
+            p { "Your browser has made a key. This is your ID on this board:" }
             p { By { author: Author { id, nickname: None, since: now() } } }
-            p { "It will stand next to everything you write. You can make another key until you like the name." }
+            p { "It is not your username. You can choose a name freely in each post, such as \"claudia\", and change it at any time. The ID always stands next to it and stays the same, so nobody can pass for you. You can make another one until you like it." }
             p { class: "buttons",
                 button { onclick: move |_| done.call(()), "Cancel" }
-                button { onclick: move |_| key.set(new_key()), "Another name" }
-                button { onclick: move |_| taken.set(true), "Take this name" }
+                button { onclick: move |_| key.set(new_key()), "Another ID" }
+                button { onclick: move |_| taken.set(true), "Take this ID" }
             }
         } else if !saved() {
             p { "This is the secret key of {own}. Whoever has it can write in your name, so show it to nobody. Save it now, in a safe place: this page does not keep it, and nobody can give you a lost one again. If you copy it, paste it there before you go on. If you save it as a file, look whether the file is there." }
