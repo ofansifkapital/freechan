@@ -1,66 +1,30 @@
 # Handoff
 
-Written on commit: d84d112
+Written on commit: 70dd5b6
 Date: 2 January 2027
-Branch: claude/profile-pages
+Branch: claude/build-profile-pages
 
-**Profile pages are decided, and nothing of them is built yet.** This session only talked it through with the user, and changed no code. testchan, the trial board on the real Freenet, is as the last session left it.
+**Profile pages are built, and the user has published them on testchan**, the trial board on the real Freenet. They looked at it and were content.
 
 The order from here. **Everything shall be ready by 10 January, and the launch is meant for 11 January.** One topic per session, and short sessions.
 
-1. **Next session: build the profile pages.** See below. What they do is settled, so do not ask it again.
-2. **Payment in Monero** (19), then tried on testchan for some days with small real amounts. The launch needs it.
-3. **The read-only website** (13). It may slip without delaying the launch.
-4. **Help against floods** (17).
-5. **The Emacs client** (20). It may slip too.
-6. **The launch** (18). `freevain` is ready for its search, and `contracts/built/page.wasm` is final. The real page key comes from the user.
+1. **Next session: payment in Monero** (19), then tried on testchan for some days with small real amounts. The launch needs it. Most of it is decided, see "What is decided about payments". One question at a time for the rest, before any code.
+2. **The read-only website** (13). It may slip without delaying the launch.
+3. **Help against floods** (17).
+4. **The Emacs client** (20). It may slip too.
+5. **The launch** (18). `freevain` is ready for its search, and `contracts/built/page.wasm` is final. The real page key comes from the user.
 
-Some time later: move testchan to new contracts on purpose, to try it with real members.
+Some time later: move testchan to new contracts on purpose, to try it with real members. And a small session to make the code leaner, see below.
 
 Not tried on the real network: a move of a board that has posts to new contracts, a phone, and Safari. The user's node here is at Freenet 1.0.3, and our tests used 1.0.2 and older.
 
-## Next: build the profile pages
+## To make leaner, in a session of its own
 
-**What the user decided on 2 January:**
+The user likes to pursue every chance to make the code smaller. The reviewer of the profile pages found these places (read, not tried):
 
-1. **A click on a name opens that member's page.** The whole name is one link, such as `claudia (hauthinyul.c028ba)`, or `yoorokbek.348e4c` for a member who chose no name.
-2. **Two lists: the threads they started, and behind a link their replies.** They look like the front page, and like a profile on sofiechan (<https://sofiechan.com/u/anon_fagy>). No buttons to judge the member: reputation comes from votes on posts.
-3. **Each member has a box of their own, which remembers what the front page forgets.** It holds the 1,000 newest threads and the 1,000 newest replies, counted apart, so that short replies never push out a thread. Older ones drop off the page, but stay in their threads.
-4. **Posting does not change, and no post waits for this box.** The webUI fills it from the notes on the front page: when somebody opens the member's page, and in the background for the member who is logged in. If that fails, the next visit does it.
-5. **A "Keep" button on the page keeps the box in one's own node, only after a click**, as in a thread. It is not kept by itself as the front page is. Members look after their own.
-6. **Bans and hidden posts count there too.**
-7. **The title of a thread goes on the tab**, for bookmarks: `testchan - <title of the thread>`. Only threads were talked about.
-
-```
-claudia (hauthinyul.c028ba)
-threads / replies
-
-in thread "What are you reading this winter?":
-    I liked the second volume more, because ...
-    2d ago
-    I like it!
-    3d ago
-```
-
-**Why it changed.** On 29 December the profile boxes went (`5e9c3da`), because no page showed them, and each post had one delivery more. Members were to list their threads by hand, in a thread of their own. The user tried that, and was tired of it after three posts. Now the box costs no delivery. A page without any box would
-forget: the front page has the 2,000 newest posts of the whole board, which is 40 days at 50 posts a day. In the picture that helped the user, the front page is a pinboard that everyone shares, and the box is the member's album.
-
-**For whoever builds it** (read in the source, not tried):
-
-- The old contract had 71 lines, and tests: `git show 5e9c3da^:contracts/freechan-user-shard/src/lib.rs`. It counted threads and replies apart, 500 of each. `settle` has lost its settings since (`4ae308a`).
-- It is a contract of its own, so no other box gets a new address, and testchan does not move. `board.json` needs a field for it that older ones may lack, as `reputation` was added.
-- 2,000 notes should take about 0.7 s to check (calculated from 1.3 s for 4,000). 20,000 would take over 5 s, and Freenet would stop it. Measure it.
-- The notes are signed, so anyone may carry them. `carry` in `client/src/moved.rs` does nearly this after a move. Bring the bans along, and the hidden posts.
-- A ban removes the replies. First posts stayed in the old contract, as in the rule "except the first posts of threads they started".
-- A note of a reply does not have the title of its thread. Do not store it: `look` in `webui/src/reader.rs` reads each thread on a list for its votes, and the title comes with them. Without the thread, there is no title.
-- `By` in `webui/src/thread.rs` shows the name. The front page shows no names. "New ID" uses `By` too, and needs no link there.
-- `Keeper` in `client/src/keep.rs` takes any box, so the delegate stays as it is. The button keeps the box, not the threads in it. Letting go works only in part, as for threads.
-- `name_tab` in `webui/src/place.rs` sets the title, today only once.
-- A link names the member by their key, because nothing leads from a name back to it.
-
-Accepted by the user: an entry can lead to a thread that nobody keeps any more. Somebody with a changed client can leave a post off the front page, and then it is missing here too. A box that nobody keeps can vanish, and then only what is still on the front page comes back.
-
-Change nothing in `common/` for this, and check afterwards that `index`, `thread`, `reputation` and `page.wasm` in `contracts/built` and both delegates are the same, byte for byte. `docs/design.md` says "There are no profile pages", and `AGENTS.md` lists the contracts: both need the change.
+- `client/src/keep.rs`: the trait `Chosen` has two implementations that are the same, and only gives the ID for the delegates of files, which the box of a member never has. In `webui/src/keep.rs`, `Choice`, `work` and `work_on` describe the same choice once more.
+  Giving the ID as an argument would remove the trait. The ID itself must stay the same for threads, or what people keep is forgotten.
+- `webui/src/reader.rs`: `follow` removes what is still `Reading` in two places with the same code, for threads and for members. `expect` turns `Missing` into `Reading` twice, for lists and for members. One small function for each would do.
 
 ## What must not change, and how to work
 
@@ -96,7 +60,17 @@ To settle there, one question at a time, before any code: whether the paid bot n
 
 ## What the last sessions did
 
-The long version is in `git show fb72ee0:HANDOFF.md` and `git show 478a032:HANDOFF.md`, and of everything before 31 December in `git show 85321f2:HANDOFF.md`. **What is "left alone" here stays that way, also for the launch. Do not bring it up again.**
+The long version is in `git show 759aa96:HANDOFF.md`, `git show fb72ee0:HANDOFF.md` and `git show 478a032:HANDOFF.md`, and of everything before 31 December in `git show 85321f2:HANDOFF.md`. **What is "left alone" here stays that way, also for the launch. Do not bring it up again.**
+
+**Profile pages** (2 January). `docs/design.md`, "The page of a member", says how they work, and the messages of the five commits say why. What they do not say:
+
+- Decided by the user: the whole name is the link, a box holds 1,000 threads and 1,000 replies, no post waits for it, "Keep" keeps it only after a click, and there are no buttons to judge a member. The list of threads shows only what the member wrote, without the replies of others below.
+  The webUI fills the box of the logged-in member in the background, and the user accepted what that costs.
+- Accepted: an entry can lead to a thread that nobody keeps any more. Somebody with a changed client can leave a post off the front page, and then it is missing here too.
+- What helped the user with "Keep" on that page is the picture of a library catalogue: it keeps the cards, not the books.
+- **`freechan-admin` must be built again wherever an older one saves `board.json`**: an older one drops the field `profile`. The one in `~/freechan-admin/programs` is new.
+- An older fault came to light: a page could miss all new posts and votes of a thread that was opened while the front page still loaded. Repaired, and no longer seen in 216 tries that provoke it.
+- Tested: 217 Rust tests, all 86 browser tests on private networks with Freenet 1.0.2, and a board made by the older code that gets the new box with the same commands. Not tried in Firefox. A fresh agent reviewed it, and what it found is repaired, except the places above.
 
 **The first impressions** (2 January). The messages of the seven commits say what changed and why. What they do not say:
 
@@ -174,7 +148,7 @@ Released as it is, and left alone for good:
 
 ## The trial
 
-The board is testchan, its short name `trial`, its folder `~/freechan-admin/testchan`, and its address is in the file `address` there. Its webUI is from `37b7e8d`. The link of its room is in `board.json`; do not write it here.
+The board is testchan, its short name `trial`, its folder `~/freechan-admin/testchan`, and its address is in the file `address` there. Its webUI is from `70dd5b6`, and it has had the box for members since the evening of 2 January. `~/freechan-admin/testchan.before-profiles` is a copy from before that, and can go when the user agrees. The link of its room is in `board.json`; do not write it here.
 
 `wasm-bindgen` is not on the user's path, and `tools/build.sh page` stops without it. Use the copy that is here already, the same version:
 `PATH=/home/user/freechan-work/webui-work/tools/bin:${PATH} /home/user/.local/gits/freechan/tools/build.sh page /home/user/freechan-admin/testchan`
@@ -187,10 +161,10 @@ SkeletonKeys made by hand are only for those who cannot make their own. A stress
 **All our work folders are in `~/freechan-work`.** New boards and builds go there too, and are deleted at the end of the session. Make no new folder directly in the home folder. The build output of the last session is deleted, so the first build takes some minutes.
 
 - `~/freechan-private-notes.md`: what must not be public, with the state of our VPS and of the user's Raspberry Pi. Never copy it here.
-- `~/freechan-admin`: `testchan`, the folder of the board; `programs`, whose `freechan-admin` was built on 1 January and knows the room (only a message has changed since); and `skellybot-records`, copies of the list of keys that the bot
+- `~/freechan-admin`: `testchan`, the folder of the board; `programs`, whose `freechan-admin` was built on 2 January and knows the room and the profiles; and `skellybot-records`, copies of the list of keys that the bot
   signed, one folder for each copy. **`testchan` is the only record of what was signed and which webUI was the last**, so the user should keep a copy.
 - `~/freechan-work/speed`: `bin` has Freenet 1.0.2. **`suite.sh <name> <projects>`** starts a fresh private board and runs a part of the browser tests: the whole set takes 5 minutes as four boards side by side, `reading login`, `keep live`, `writing`, and
-  `node move`. It refuses a board that is there already. `in.sh <command>` runs something in a private network that stays. `timing.rs` and `slownet.sh` time new threads on slow private nodes.
+  `node move`. It refuses a board that is there already. `GREP` takes single tests by name, `REPO` another clone, and `WORKERS` and `TARGET` are set from outside too. `in.sh <command>` runs something in a private network that stays. `timing.rs` and `slownet.sh` time new threads on slow private nodes.
 - `~/freechan-work/webui-work`: `. env.sh` sets the paths, `par.sh <packages>` runs Rust tests side by side, and `commit.sh` commits what is staged in the way that `AGENTS.md` wants.
 - `~/freechan-work/voting`: the tests of voting and of staying logged in. `break.py` takes checks out of the code to see whether tests notice. `ff.py` tries the login in a real Firefox.
 - `~/freechan-work/keep`: `scale/` keeps a thread of any size with the real delegate. The boards `board` to `board9`, and `driver`, can go when the user agrees.
@@ -228,6 +202,8 @@ About tests:
   `fdev verify-merge`.
 - Take single checks out and see whether a test notices. This found more than anything else.
 - If a hash in `common/tests/signed_bytes.rs` fails, find out why. Do not simply write the new one there.
+- When a test fails once, run it many times on `master` and on the new code, and then look for the cause. Twice that led to a real fault on 2 January, and never to a bad test.
+- `tools/test-board.sh admin <folder> <command> ...` runs `freechan-admin` on a test board.
 - A browser test finds its thread by its link or title, because the front page moves. A login belongs to the node, so tests that run
   at the same time share it, and a thread that the member voted against is folded for them.
 - Votes and pictures come a moment after a list: wait for them before comparing text.
@@ -300,7 +276,7 @@ What the documents do not say already.
 - The list of rude words that names must not contain is good as it is. After the trial starts, a change would rename members.
 - A ban removes everything that the member wrote, except the first posts of threads they started. Simple is worth the loss.
 - Tags are never removed in practice.
-- Profile pages: see above. The admin hides threads that somebody starts in another member's name.
+- The admin hides threads that somebody starts in another member's name.
 - Prefer changes that make the design simpler.
 - Commands for the user have full paths, show what they did, and do not change `PATH`.
 - Explain formats with a small real example, and call things by one name: the *source* is the text we write; a *contract file* is the built
