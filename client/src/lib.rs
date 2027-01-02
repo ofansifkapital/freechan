@@ -10,6 +10,7 @@ mod member;
 mod moved;
 mod name;
 mod node;
+mod profile;
 mod route;
 mod send;
 mod text;
@@ -22,16 +23,19 @@ pub use file::{
     contract, fits, is_preview, kind, link, pack_file, path, Kind, MAX_BOX, MAX_FILE, MAX_PREVIEW,
     MAX_PREVIEW_SIDE,
 };
-pub use keep::{Keeper, Progress};
+pub use keep::{Chosen, Keeper, Progress};
 pub use list::{
     ago, best_and_newest, day, known, listing, posts, Author, Line, List, Listing, Row,
 };
 pub use member::{
     certificate_text, new_key, public, public_text, secret_text, Member, Pass, Signer,
 };
-pub use moved::{carry, deliver, gather, open, Gathered, Place, ReputationBox, ThreadBox};
+pub use moved::{
+    carry, deliver, gather, open, Gathered, Place, ProfileBox, ReputationBox, ThreadBox,
+};
 pub use name::name;
 pub use node::{read, Node};
+pub use profile::{profile, Answers, Profile};
 pub use route::{from_hex, hex, long, short, Route};
 pub use send::{left_out, lists_with, nickname, send, send_file, Draft};
 pub use text::{plain, quote, quoted, read_text, Piece, TextLine};

@@ -7,6 +7,7 @@
 use crate::{board::address, contract, Board, Id, List, Node};
 use freechan_common::v2::{pack, Contents, DeltaPayload, Moderation};
 use freechan_index::IndexState;
+use freechan_profile::ProfileState;
 use freechan_reputation::ReputationState;
 use freechan_thread_shard::ThreadShardState;
 use freenet_stdlib::prelude::{CodeHash, ContractCode, ContractInstanceId, ContractKey};
@@ -93,6 +94,29 @@ impl Place for ReputationBox {
 
     fn exists(&self, board: &Board) -> bool {
         board.contracts.reputation.is_some()
+    }
+}
+
+/// Holds the newest posts of this member.
+#[derive(Clone, Copy)]
+pub struct ProfileBox(pub Id);
+
+impl Place for ProfileBox {
+    type Held = ProfileState;
+    const PROGRAM: &'static str = "profile";
+
+    fn address(&self, board: &Board) -> ContractKey {
+        let code = board.contracts.profile.as_deref();
+        let code = code.expect("no webUI with profiles is built for a board without them");
+        address(code, &self.settings(board))
+    }
+
+    fn settings(&self, board: &Board) -> Settings<Self> {
+        board.profile_params(self.0)
+    }
+
+    fn exists(&self, board: &Board) -> bool {
+        board.contracts.profile.is_some()
     }
 }
 
@@ -330,6 +354,15 @@ enum Answer<C> {
     Held(C),
 }
 
+impl<C> Answer<C> {
+    fn held(&self) -> Option<&C> {
+        match self {
+            Self::Held(held) => Some(held),
+            _ => None,
+        }
+    }
+}
+
 impl<P: Place> Gathered<P> {
     pub fn new(board: &Board, place: P) -> Self {
         let boxes = addresses(board, &place).into_iter();
@@ -387,14 +420,27 @@ impl<P: Place> Gathered<P> {
     /// As `carry`. `None` if no box has anything yet. What the new box lacks is only known once it
     /// has answered.
     pub fn whole(&self, board: &Board, bans: &Moderation) -> Option<(P::Held, Option<P::Held>)> {
-        let held = |(_, answer): &'_ (_, Answer<P::Held>)| match answer {
-            Answer::Held(held) => Some(held.clone()),
-            _ => None,
-        };
+        self.whole_with(board, bans, None)
+    }
+
+    /// Everything that has arrived.
+    pub(crate) fn held(&self) -> impl Iterator<Item = &P::Held> {
+        self.boxes.iter().filter_map(|(_, answer)| answer.held())
+    }
+
+    /// With something more that the new box may lack.
+    pub(crate) fn whole_with(
+        &self,
+        board: &Board,
+        bans: &Moderation,
+        more: Option<P::Held>,
+    ) -> Option<(P::Held, Option<P::Held>)> {
         let first = self.boxes.first();
         let known = !matches!(first, Some((_, Answer::Waiting | Answer::Sent)));
-        let new = first.and_then(held);
-        let older: Vec<_> = self.boxes.iter().skip(1).filter_map(held).collect();
+        let new = first.and_then(|(_, answer)| answer.held().cloned());
+        let older = self.boxes.iter().skip(1);
+        let older = older.filter_map(|(_, answer)| answer.held().cloned());
+        let older: Vec<_> = older.chain(more).collect();
         if new.is_none() && older.is_empty() {
             return None;
         }

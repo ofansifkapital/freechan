@@ -6,6 +6,7 @@ mod hover;
 mod keep;
 mod list;
 mod login;
+mod member;
 mod place;
 mod preview;
 mod reader;
@@ -84,9 +85,17 @@ fn Page(board: Board) -> Element {
     };
     let hover = hover::Hover::new();
     let route = place::follow(shown, reader, hover);
-    use_future({
+    use_future(place::show_logo);
+    use_effect({
         let name = name.clone();
-        move || place::name_tab(name.clone())
+        move || place::name_tab(&name, route, shown)
+    });
+    let session = use_context::<compose::Session>();
+    let member = use_memo(move || session.member.read().as_ref().map(|pass| pass.member));
+    use_effect(move || {
+        if let Some(member) = member() {
+            reader.send(Want::Fill(member));
+        }
     });
 
     let page = match &*route.read() {
@@ -110,6 +119,13 @@ fn Page(board: Board) -> Element {
                 }
             },
         },
+        Some(Route::Member {
+            member,
+            replies,
+            page,
+        }) => rsx! {
+            member::Member { board: board.clone(), member: *member, replies: *replies, page: *page }
+        },
         Some(Route::New) => {
             rsx! { Heading { text: "New thread" } compose::Compose { board: board.clone() } }
         }
@@ -126,9 +142,7 @@ fn Page(board: Board) -> Element {
     };
     rsx! {
         header {
-            Go { to: Route::FRONT,
-                img { src: "logo.png", alt: "{name}, front page" }
-            }
+            Logo { name: name.clone() }
             if *shown.lost.read() {
                 p { role: "status", "No connection to Freenet. Trying again ..." }
             }
@@ -146,10 +160,20 @@ fn Page(board: Board) -> Element {
                     ", free software"
                 }
                 p { "{motto}" }
+                Logo { name }
             }
         }
         version::Newer { shown }
         hover::HoverBox { shown }
+    }
+}
+
+#[component]
+fn Logo(name: String) -> Element {
+    rsx! {
+        Go { to: Route::FRONT,
+            img { src: "logo.png", alt: "{name}, front page" }
+        }
     }
 }
 
@@ -201,11 +225,12 @@ fn Searching() -> Element {
 #[component]
 fn Go(to: Route, #[props(default)] class: String, children: Element) -> Element {
     let link = to.to_string();
-    // The browser does nothing when the address stays the same.
+    // The browser does nothing when the address stays the same. Start at the top then.
     let again = {
         let link = link.clone();
         move |_| {
             if window().location().hash().is_ok_and(|here| here == link) {
+                window().scroll_to_with_x_and_y(0.0, 0.0);
                 let change = web_sys::Event::new("hashchange").expect("every browser has events");
                 let _ = window().dispatch_event(&change);
             }

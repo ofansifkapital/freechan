@@ -2,7 +2,7 @@
 
 use crate::attachment::{Attached, FileLink};
 use crate::compose::{Compose, Session};
-use crate::keep::Keep;
+use crate::keep::{Choice, Keep};
 use crate::vote::{Buttons, Fold, Folded, Votes};
 use crate::{hover::PostLink, Go, Heading, Note, Tags, Time, Web};
 use dioxus::prelude::*;
@@ -29,7 +29,7 @@ pub fn Thread(board: Board, thread: Id, page: ThreadPage, wanted: Option<[u8; 8]
         Heading { text: title }
         p { class: "meta",
             Tags { tags: page.tags.clone() }
-            Keep { board: board.clone(), thread, files }
+            Keep { board: board.clone(), what: Choice::Thread(thread), files }
         }
         if missing {
             Note { text: "Post not found. It may have been removed, or it has not reached your node yet." }
@@ -92,7 +92,11 @@ pub fn Post(
             class,
             p { class: "meta",
                 {buttons}
-                By { author: post.author }
+                Go {
+                    to: Route::Member { member: post.author.id, replies: false, page: 1 },
+                    class: "plain",
+                    By { author: post.author }
+                }
                 " "
                 Go { to: Route::to_post(&post.at), "#{short(&post.at.post_id)}" }
                 " "

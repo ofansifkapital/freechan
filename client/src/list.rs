@@ -43,8 +43,8 @@ pub struct Row {
     pub tags: Vec<String>,
     pub attachment: Option<Attachment>,
     pub posted: i64,
-    /// The first post counts too.
-    pub posts: usize,
+    /// The first post counts too. `None` if only the thread can tell.
+    pub posts: Option<usize>,
     /// The newest replies, the oldest of them first.
     pub newest: Vec<Line>,
 }
@@ -65,14 +65,54 @@ pub struct Line {
     pub posted: i64,
 }
 
-/// `now` is in seconds.
-pub fn listing(index: &IndexState, now: i64) -> Listing {
-    // Dates come from the authors. One in the future must not hold a thread at the top.
-    let date = |n: &Note| match n.head.timestamp {
+/// Dates come from the authors. One in the future must not hold a post at the top.
+pub(crate) fn date(note: &Note, now: i64) -> i64 {
+    match note.head.timestamp {
         future if future > now + 3600 => 0,
         date => date.min(now),
-    };
-    let shown = |n: &Note| n.head.timestamp.min(now);
+    }
+}
+
+impl Line {
+    pub(crate) fn new(post: Id, note: &Note, now: i64) -> Self {
+        Self {
+            post,
+            text: start(&note.head),
+            posted: note.head.timestamp.min(now),
+        }
+    }
+}
+
+impl Author {
+    pub(crate) fn of(note: &Note) -> Self {
+        Self {
+            id: note.head.author,
+            nickname: note.head.nickname.clone(),
+            since: note.credential.since(),
+        }
+    }
+}
+
+impl Row {
+    /// Without what others wrote in the thread.
+    pub(crate) fn new(thread: Id, first: &Note, now: i64) -> Self {
+        Self {
+            thread,
+            title: first.head.title.clone().unwrap_or_default(),
+            excerpt: start(&first.head),
+            author: Author::of(first),
+            tags: first.head.tags.clone(),
+            attachment: first.head.attachment.clone(),
+            posted: first.head.timestamp.min(now),
+            posts: None,
+            newest: vec![],
+        }
+    }
+}
+
+/// `now` is in seconds.
+pub fn listing(index: &IndexState, now: i64) -> Listing {
+    let date = |n: &Note| date(n, now);
     let mut replies: BTreeMap<Id, Vec<(Id, &Note)>> = BTreeMap::new();
     for (id, note) in &index.notes {
         if let Some(thread) = note.head.thread_id {
@@ -84,28 +124,13 @@ pub fn listing(index: &IndexState, now: i64) -> Listing {
         let mut replies = replies.remove(thread).unwrap_or_default();
         replies.sort_by_key(|(id, n)| (date(n), *id));
         let newest = replies.last().map_or(0, |(_, n)| date(n)).max(date(first));
-        let line = |(post, n): &(Id, &Note)| Line {
-            post: *post,
-            text: start(&n.head),
-            posted: shown(n),
-        };
         let row = Row {
-            thread: *thread,
-            title: first.head.title.clone().unwrap_or_default(),
-            excerpt: start(&first.head),
-            author: Author {
-                id: first.head.author,
-                nickname: first.head.nickname.clone(),
-                since: first.credential.since(),
-            },
-            tags: first.head.tags.clone(),
-            attachment: first.head.attachment.clone(),
-            posted: shown(first),
-            posts: 1 + replies.len(),
+            posts: Some(1 + replies.len()),
             newest: replies[replies.len().saturating_sub(NEWEST)..]
                 .iter()
-                .map(line)
+                .map(|(post, n)| Line::new(*post, n, now))
                 .collect(),
+            ..Row::new(*thread, first, now)
         };
         threads.push((Reverse(newest), row));
     }

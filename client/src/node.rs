@@ -235,14 +235,15 @@ impl Node {
         .await
     }
 
-    /// The next box that arrives. `None` if Freenet cannot find it, or if it is empty.
-    pub async fn answer(&mut self) -> Result<(ContractInstanceId, Option<Vec<u8>>), String> {
-        let (from, found) = self.found().await?;
-        Ok((from, found.map(|(_, contents)| contents)))
+    /// The next box that arrives, and whether that is because it changed. `None` if Freenet cannot find it,
+    /// or if it is empty.
+    pub async fn answer(&mut self) -> Result<(ContractInstanceId, Option<Vec<u8>>, bool), String> {
+        let (from, found, changed) = self.found().await?;
+        Ok((from, found.map(|(_, contents)| contents), changed))
     }
 
     /// As `answer`, with the program of the box.
-    async fn found(&mut self) -> Result<(ContractInstanceId, Option<Found>), String> {
+    async fn found(&mut self) -> Result<(ContractInstanceId, Option<Found>, bool), String> {
         loop {
             let answer = match self.next().await {
                 Ok(HostResponse::ContractResponse(answer)) => answer,
@@ -251,19 +252,21 @@ impl Node {
                     ErrorKind::RequestError(RequestError::ContractError(ContractError::Get {
                         key,
                         ..
-                    })) => return Ok((*key.id(), None)),
+                    })) => return Ok((*key.id(), None, false)),
                     _ => return Err(e.to_string()),
                 },
             };
             match answer {
                 ContractResponse::GetResponse { key, state, .. } => {
-                    return Ok((*key.id(), held(&key, state.to_vec())))
+                    return Ok((*key.id(), held(&key, state.to_vec()), false))
                 }
                 ContractResponse::UpdateNotification {
                     key,
                     update: UpdateData::State(state),
-                } => return Ok((*key.id(), held(&key, state.into_bytes()))),
-                ContractResponse::NotFound { instance_id } => return Ok((instance_id, None)),
+                } => return Ok((*key.id(), held(&key, state.into_bytes()), true)),
+                ContractResponse::NotFound { instance_id } => {
+                    return Ok((instance_id, None, false))
+                }
                 _ => {}
             }
         }
@@ -316,7 +319,7 @@ impl Node {
         let mut found = HashMap::new();
         let all = async {
             while found.len() < addresses.len() {
-                let (from, contents) = self.found().await?;
+                let (from, contents, _) = self.found().await?;
                 // Or a late answer to an earlier question.
                 if addresses.contains(&from) {
                     found.insert(from, contents);

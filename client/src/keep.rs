@@ -1,14 +1,14 @@
-//! Keeping boxes in the reader's own node: the pages that everyone keeps, and the threads that
-//! somebody chose, with their files. Each box has a `freechan-delegate` of its own. Whoever opens a
+//! Keeping boxes in the reader's own node: the pages that everyone keeps, and what somebody chose: threads
+//! with their files, and the posts of a member. Each box has a `freechan-delegate` of its own. Whoever opens a
 //! kept thread again brings its keeping up to date.
 
 use crate::{
     file::{is_ours, is_shown, path, MAX_FILE, MAX_PREVIEW},
     moved::{addresses, has_all},
     node::PATIENCE,
-    Board, Id, Node, Place, ThreadBox, ThreadPage,
+    Board, Id, Node, Place, ProfileBox, ThreadBox,
 };
-use freechan_common::v2::{pack, File};
+use freechan_common::v2::{pack, Attachment, File};
 use freechan_delegate::{
     keep, settings, CHANGED, DONE, FAILED, FORGET, LEAVE, NOTE, NO_NOTE, READ,
 };
@@ -25,7 +25,26 @@ const AT_ONCE: usize = 8;
 /// come last.
 const FIRST: Duration = Duration::from_secs(10);
 
-/// What the delegate of a thread notes about the files.
+/// A box that somebody can choose to keep.
+pub trait Chosen: Place + Clone {
+    /// Of the thread or the member. The delegates of its files are made with this.
+    fn id(&self) -> Id;
+}
+
+impl Chosen for ThreadBox {
+    fn id(&self) -> Id {
+        self.0
+    }
+}
+
+/// It has no files. The threads in it are not kept along.
+impl Chosen for ProfileBox {
+    fn id(&self) -> Id {
+        self.0
+    }
+}
+
+/// What the delegate of such a box notes about the files.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(default)] // So that a later version can read old notes.
 struct Kept {
@@ -46,10 +65,10 @@ fn id(claim: &Claim) -> Id {
     Id::new(blake3::hash(&pack(claim)).into())
 }
 
-/// The files that the page shows, by address. Two posts can say different things about one box.
-fn claims(page: &ThreadPage) -> BTreeMap<Id, Vec<Claim>> {
+/// The files that a page shows, by address. Two posts can say different things about one box.
+fn claims(files: &[Attachment]) -> BTreeMap<Id, Vec<Claim>> {
     let mut all: BTreeMap<Id, Vec<Claim>> = BTreeMap::new();
-    for one in page.attachments() {
+    for one in files {
         let preview = one.preview.iter().map(|file| (file.clone(), true));
         for claim in [(one.file.clone(), false)].into_iter().chain(preview) {
             all.entry(claim.0.address).or_default().push(claim);
@@ -188,15 +207,15 @@ impl Keeper {
         Ok(())
     }
 
-    /// The notes about this thread: of its box, and of older ones from before a move.
+    /// The notes about this box, and about older ones from before a move.
     async fn notes(
         &self,
         node: &mut Node,
         board: &Board,
-        thread: Id,
+        place: &impl Place,
     ) -> Result<Vec<(ContractInstanceId, Vec<u8>)>, String> {
         let mut all = vec![];
-        for address in addresses(board, &ThreadBox(thread)) {
+        for address in addresses(board, place) {
             if let Some(note) = self.note(node, &address).await? {
                 all.push((address, note));
             }
@@ -208,9 +227,9 @@ impl Keeper {
         &self,
         node: &mut Node,
         board: &Board,
-        thread: Id,
+        place: &impl Chosen,
     ) -> Result<bool, String> {
-        let notes = self.notes(node, board, thread).await?;
+        let notes = self.notes(node, board, place).await?;
         Ok(!notes.is_empty() && !is_leaving(&notes))
     }
 
@@ -247,26 +266,26 @@ impl Keeper {
         }
     }
 
-    /// Keeps a thread with all files that its page shows, and lets go of those that it no longer shows.
-    /// Without `begin`, only if somebody keeps the thread already. `load` reads a file from the node, or gives
+    /// Keeps a box with all files that its page shows, and lets go of those that it no longer shows.
+    /// Without `begin`, only if somebody keeps the box already. `load` reads a file from the node, or gives
     /// `None` if it has more bytes than a limit. `say` tells whether to go on. The answer is `None` if nobody
-    /// keeps the thread, or not any more. What fails here is done the next time.
+    /// keeps the box, or not any more. What fails here is done the next time.
     #[allow(clippy::too_many_arguments)]
-    pub async fn keep_thread(
+    pub async fn keep_chosen(
         &self,
         node: &mut Node,
         board: &Board,
-        thread: Id,
-        page: &ThreadPage,
+        place: &impl Chosen,
+        files: &[Attachment],
         begin: bool,
         load: &impl AsyncFn(String, usize) -> Result<Option<Vec<u8>>, String>,
         mut say: impl FnMut(Progress) -> bool,
     ) -> Result<Option<Progress>, String> {
-        let address = *board.thread(thread).id();
-        let of = &thread[..];
-        let mut notes = self.notes(node, board, thread).await?;
+        let (address, id_of) = (*place.address(board).id(), place.id());
+        let of = &id_of[..];
+        let mut notes = self.notes(node, board, place).await?;
         if is_leaving(&notes) {
-            self.leave(node, thread, std::mem::take(&mut notes)).await?;
+            self.leave(node, id_of, std::mem::take(&mut notes)).await?;
         }
         if notes.is_empty() && !begin {
             return Ok(None);
@@ -280,7 +299,7 @@ impl Keeper {
                 *kept.files.entry(*file).or_default() |= done;
             }
         }
-        let mut claims = claims(page);
+        let mut claims = claims(files);
         let current: BTreeSet<Id> = claims.values().flatten().map(id).collect();
         kept.refused.retain(|claim| current.contains(claim));
         claims.retain(|_, of_one| {
@@ -305,7 +324,7 @@ impl Keeper {
             self.add(node, &address, &[], &was).await?;
         }
         for (older, note) in notes.iter().filter(|(a, _)| *a != address) {
-            if has_all(node, board, &ThreadBox(thread)).await? {
+            if has_all(node, board, place).await? {
                 self.let_go(node, older, &[], note).await?;
             }
         }
@@ -388,21 +407,21 @@ impl Keeper {
         Ok(Some(kept.progress(missing)))
     }
 
-    /// Lets go of a thread and its files. Fails if another tab adds some meanwhile.
-    pub async fn let_go_of_thread(
+    /// Lets go of a box and its files. Fails if another tab adds some meanwhile.
+    pub async fn let_go_of_chosen(
         &self,
         node: &mut Node,
         board: &Board,
-        thread: Id,
+        place: &impl Chosen,
     ) -> Result<(), String> {
-        let notes = self.notes(node, board, thread).await?;
-        self.leave(node, thread, notes).await
+        let notes = self.notes(node, board, place).await?;
+        self.leave(node, place.id(), notes).await
     }
 
     async fn leave(
         &self,
         node: &mut Node,
-        thread: Id,
+        of: Id,
         notes: Vec<(ContractInstanceId, Vec<u8>)>,
     ) -> Result<(), String> {
         // First a mark in all of them. It stops a tab that is adding files, and whoever comes next finishes this.
@@ -428,7 +447,7 @@ impl Keeper {
             marked.push((address, mark));
         }
         for file in &files {
-            self.let_go(node, &box_of(file), &thread[..], &[]).await?;
+            self.let_go(node, &box_of(file), &of[..], &[]).await?;
         }
         // Last, because they know the files.
         for (address, mark) in marked {

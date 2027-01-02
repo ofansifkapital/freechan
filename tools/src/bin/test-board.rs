@@ -19,11 +19,15 @@
 //!   has 3 MB.
 //! - 39: it is full.
 //!
+//! The box of the second member remembers a thread and a reply that the front page does not have, and nobody
+//! has the threads any more.
+//!
 //! The file `links` in the folder of the board has a line for each thread, from 0 on.
 
 use freechan_client::{contract, send_file, short, Board, List, Member, Node, Route};
 use freechan_common::{ssh::midnight, v2::*, Id};
 use freechan_index::{IndexContract, Page};
+use freechan_profile::ProfileContract;
 use freechan_reputation::ReputationContract;
 use freechan_thread_shard::{ThreadShard, ThreadShardState, MAX_POSTS};
 use freechan_tools::{agent::Agent, *};
@@ -258,11 +262,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     heavy.resize(3 << 20, 0);
     files.push(send_file(&mut node, &heavy, FILES[6].0).await?);
 
+    // Only the box of the second member has these.
+    let (second, nobody) = (&members[1], Id::new([0x11; 32]));
+    let mut old = first_post(threads + 10 - threads % 10 + 1, now, &members, &files).body;
+    old.title = Some("A forgotten thread".into());
+    let first = second.write(old.clone());
+    (old.thread_id, old.title, old.tags) = (Some(nobody), None, vec![]);
+    old.attachment = None;
+    let [reply, hidden] = ["A forgotten reply.", "A hidden reply."].map(|text| {
+        old.content = text.into();
+        second.write(old.clone())
+    });
+    let old = [first, reply, hidden];
+
     let mut lists = vec![(
         List::Front,
         vec![
             DeltaPayload::Tags(tag_list(&admin, now, &TAGS)),
             DeltaPayload::Ban(ban(&admin, banned.id(), now, "a test")),
+            DeltaPayload::Tombstone(hide(&admin, old[2].post_id(), now, "a test")),
         ],
     )];
     lists.extend(TAGS.map(|tag| (List::Tag(tag.into()), vec![])));
@@ -294,7 +312,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .await?;
     }
     // Anyone can make a box without contents. It must not stop a client that comes across it.
-    let nobody = Id::new([0x11; 32]);
     let empty = pack(&board.thread_params(nobody));
     node.put(contract(&thread_code, empty), vec![]).await?;
     let held: Option<ThreadShardState> = node.read(board.thread(nobody).id()).await?;
@@ -316,6 +333,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let state = apply::<ReputationContract>(&params, likes.collect())?;
     let reputation_code = code("reputation.wasm")?;
     node.put(contract(&reputation_code, pack(&params)), state)
+        .await?;
+    let notes = old.map(|post| DeltaPayload::Note(post.note()));
+    let params = board.profile_params(second.id());
+    let state = apply::<ProfileContract>(&params, notes.into())?;
+    node.put(contract(&code("profile.wasm")?, pack(&params)), state)
         .await?;
     std::fs::write(folder.join("member.key"), members[0].export())?;
     std::fs::write(folder.join("second.key"), members[1].export())?;

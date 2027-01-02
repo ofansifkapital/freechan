@@ -226,6 +226,8 @@ work, and a board needs an admin who looks in often:
   `zhoosughzuul.41b09f` they differ, so these are two members. To get those right as well would take hundreds of years (calculated).
 - **When a thread must go from sight**, such as one with a forbidden picture: copy its link, ban the author, then `hide` its first post.
   A ban alone takes the thread off the lists only if nobody else replied, and whoever has the link still sees it. `hide` takes one post at a time.
+  A ban does not take threads off the page of their author, so look there for more, and hide each. If only that page still shows a post, add
+  the link of the page after the reason. Then open the page: that brings the change there.
 - **If it goes on, raise the price of a SkeletonKey, or stop issuing them.** This is the real defence, because each attack
   needs new keys.
 - **Close full threads.** With 500 posts, a thread takes no more replies with honest dates, and people start a new one. Until you
@@ -257,6 +259,7 @@ A `<link>` is what the webUI shows in the address bar for a post or a thread. Pu
   should exist, send the file again later. `freechan-admin` remembers every thread that it has heard
   of.
 - **A ban reaches the lists, the threads and the reputation box, as they are today.**
+  The page of the member gets it when somebody opens that page.
   It also removes the member's votes there. Members' webUIs bring it to newer ones when they post
   there. To be sure, and after bringing back a tag that you had removed, send all bans and hidden posts
   again now and then: `freechan-admin send ${board} ${board}/sent/ban-*`, and the same with `hide-*`.

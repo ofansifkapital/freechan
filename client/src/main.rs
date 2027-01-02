@@ -23,7 +23,7 @@ async fn main() -> Result<(), String> {
         println!(
             "  {}, {}, / {tags} /",
             ago(row.posted, now),
-            posts(row.posts)
+            posts(row.posts.unwrap_or_default())
         );
         for line in row.newest {
             println!("    {} ({})", plain(&line.text, 200), ago(line.posted, now));

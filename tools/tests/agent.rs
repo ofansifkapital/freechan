@@ -70,7 +70,7 @@ impl Vault {
 
     /// Makes a board in the folder `b`, with contracts that are no real ones.
     fn start(&self) -> Result<String, String> {
-        for program in ["index", "thread", "reputation", "page"] {
+        for program in ["index", "thread", "reputation", "profile", "page"] {
             self.write(&format!("{program}.wasm"), program);
         }
         self.admin(&[

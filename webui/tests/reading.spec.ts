@@ -1,6 +1,6 @@
 import type { WebSocket } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import { expect, inside, boardName, links, motto, test, url } from "./board";
+import { boardName, expect, inside, links, logo, motto, test, url } from "./board";
 
 const novels = "Reading thread: long novels";
 const maps = "Maps drawn by hand";
@@ -32,7 +32,7 @@ test("one link after another opens, over the same connection", async ({ page, ap
     await app.getByRole("link", { name: title }).first().click();
     await expect(app.locator("h1")).toHaveText(title);
     await expect(app.locator("article.post").nth(1)).toBeVisible();
-    await app.getByRole("link", { name: "front page" }).click();
+    await logo(app).click();
     await expect(app.locator("h1")).toHaveText(boardName);
   }
   await expect(() => expect(connections.size === 1 && connections.has(first)).toBe(true)).toPass();
@@ -129,7 +129,7 @@ test("the pages of the front page show every thread once", async ({ app }) => {
   expect(seen.size).toBe(90);
   // The front page forgets the place on another of its pages.
   await app.locator("article").last().locator("h2 a").click();
-  await app.getByRole("link", { name: "front page" }).click();
+  await logo(app).click();
   await expect(app.locator("article")).toHaveCount(40);
   await expect(app.locator("h1")).toBeInViewport();
 });
@@ -203,7 +203,7 @@ test("text from posts never runs", async ({ page, app }) => {
   await expect(text).toContainText("<script>document.title='broken in'</script><img src=x");
   await expect(app.locator(".text script, .text img")).toHaveCount(0);
   await expect(text.locator("a")).toHaveCount(0);
-  await app.getByRole("link", { name: "front page" }).click();
+  await logo(app).click();
   await expect(app.locator("h2 b")).toHaveCount(0);
   await expect(app.locator("h2").nth(5)).toHaveText('<b>Not bold</b> & "quoted"');
   await expect(page).toHaveTitle(boardName);
@@ -242,6 +242,19 @@ test("every page ends with the motto and a link to the source", async ({ page, a
     await app.locator("footer").getByRole("link", { name: "freechan" }).click();
     await expect(await tab).toHaveURL(source);
   }
+});
+
+test("the logo at the bottom does what the one at the top does, and ends at the top of the front page", async ({ page, app }) => {
+  const below = app.locator("footer").getByRole("link", { name: "front page" });
+  const down = () => app.locator("body").evaluate(() => scrollY);
+  await app.locator("h2 a").first().click();
+  await expect(app.locator("article.post").first()).toBeVisible();
+  await below.click();
+  await expect(app.locator("h1")).toHaveText(boardName);
+  await below.scrollIntoViewIfNeeded();
+  expect(await down()).toBeGreaterThan(500);
+  await below.click();
+  await expect.poll(down).toBe(0);
 });
 
 test("a link to a post shows the start of the post under the mouse", async ({ app }) => {

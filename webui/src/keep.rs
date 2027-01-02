@@ -1,4 +1,5 @@
-//! Keeping threads in the reader's own node, after a click on "Keep". And the pages that everyone keeps.
+//! Keeping threads and the posts of a member in the reader's own node, after a click on "Keep". And the pages
+//! that everyone keeps.
 
 use crate::{
     attachment::fetch_up_to,
@@ -8,18 +9,41 @@ use crate::{
     version::own_box,
 };
 use dioxus::{core::spawn_forever, prelude::*};
-use freechan_client::{Board, Id, Keeper, List, Node, Progress, ReputationBox};
+use freechan_client::{
+    Board, Chosen, Id, Keeper, List, Node, ProfileBox, Progress, ReputationBox, ThreadBox,
+};
 use freechan_common::v2::Attachment;
 use gloo_timers::future::TimeoutFuture;
 use std::collections::{HashMap, HashSet};
 
 /// How often to try again when something fails, 10 s apart. After that, the next visit does it.
 const TRIES: usize = 3;
-const WHAT: &str =
-    "Your own Freenet node keeps this thread and its files, also when this page is closed. \
-    Other nodes, and other Freenet apps that you open, may find out which threads you keep, and that can weaken your mask. \
-    Freenet cannot fully undo this yet: after another click, your node adds nothing new, but it still \
-    holds what it has, and others may still find out.";
+/// What somebody can choose to keep.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Choice {
+    Thread(Id),
+    Member(Id),
+}
+
+impl Choice {
+    /// The tooltip of the button.
+    fn explained(self) -> String {
+        let (this, these) = match self {
+            Self::Thread(_) => ("this thread and its files, also when this page is closed", "threads"),
+            Self::Member(_) => (
+                "this page, also when it is closed: the title and the first lines of each post, but \
+                not the whole posts or their files",
+                "lists",
+            ),
+        };
+        format!(
+            "Your own Freenet node keeps {this}. \
+            Other nodes, and other Freenet apps that you open, may find out which {these} you keep, and that can weaken your mask. \
+            Freenet cannot fully undo this yet: after another click, your node adds nothing new, but it still \
+            holds what it has, and others may still find out."
+        )
+    }
+}
 
 #[derive(Clone, PartialEq)]
 enum State {
@@ -27,7 +51,7 @@ enum State {
     Starting,
     Kept(Progress),
     LettingGo,
-    /// The last click did not work: whether the thread is kept all the same, and why.
+    /// The last click did not work: whether it is kept all the same, and why.
     Wrong(bool, String),
 }
 
@@ -37,7 +61,7 @@ impl State {
     }
 }
 
-/// Something to do for a thread.
+/// Something to do for one of them.
 #[derive(Clone, Copy, Default)]
 struct Todo {
     /// After a click: whether to keep it. Otherwise only what the page has changed.
@@ -46,14 +70,14 @@ struct Todo {
     tries: usize,
 }
 
-/// What this tab knows about each thread that was opened.
+/// What this tab knows about each one that was opened.
 #[derive(Clone, Copy)]
 pub struct Keeping {
     shown: Shown,
-    states: Signal<HashMap<Id, State>>,
-    /// Done one after the other for each thread, or an update could bring back what a click let go of.
-    todo: Signal<HashMap<Id, Todo>>,
-    busy: Signal<HashSet<Id>>,
+    states: Signal<HashMap<Choice, State>>,
+    /// Done one after the other for each, or an update could bring back what a click let go of.
+    todo: Signal<HashMap<Choice, Todo>>,
+    busy: Signal<HashSet<Choice>>,
 }
 
 async fn keeper() -> Result<Keeper, String> {
@@ -80,13 +104,13 @@ impl Keeping {
         use_context_provider(|| keeping);
     }
 
-    fn set(mut self, thread: Id, state: State) {
-        self.states.write().insert(thread, state);
+    fn set(mut self, what: Choice, state: State) {
+        self.states.write().insert(what, state);
     }
 
     /// The last click that waits.
-    fn waits(self, thread: Id) -> Option<bool> {
-        self.todo.peek().get(&thread).and_then(|todo| todo.choice)
+    fn waits(self, what: Choice) -> Option<bool> {
+        self.todo.peek().get(&what).and_then(|todo| todo.choice)
     }
 
     /// Whether a click is not done yet, or files are on their way.
@@ -97,104 +121,126 @@ impl Keeping {
     }
 
     /// The last click, if it is not done yet.
-    fn clicked(self, thread: Id) -> Option<bool> {
-        match self.states.peek().get(&thread) {
+    fn clicked(self, what: Choice) -> Option<bool> {
+        match self.states.peek().get(&what) {
             Some(State::Starting) => Some(true),
             Some(State::LettingGo) => Some(false),
             _ => None,
         }
     }
 
-    fn ask(mut self, board: Board, thread: Id, tries: usize) {
+    fn ask(mut self, board: Board, what: Choice, tries: usize) {
         let new = Todo {
-            choice: self.clicked(thread),
+            choice: self.clicked(what),
             tries,
         };
-        self.todo.write().insert(thread, new);
-        if !self.busy.write().insert(thread) {
+        self.todo.write().insert(what, new);
+        if !self.busy.write().insert(what) {
             return;
         }
         spawn_forever(async move {
             loop {
-                let next = self.todo.write().remove(&thread);
+                let next = self.todo.write().remove(&what);
                 let Some(next) = next else { break };
-                if let Err(why) = self.work(&board, thread, next.choice).await {
-                    self.failed(&board, thread, next, why).await;
+                if let Err(why) = self.work(&board, what, next.choice).await {
+                    self.failed(&board, what, next, why).await;
                 }
             }
-            self.busy.write().remove(&thread);
+            self.busy.write().remove(&what);
         });
     }
 
-    async fn work(self, board: &Board, thread: Id, choice: Option<bool>) -> Result<(), String> {
+    async fn work(self, board: &Board, what: Choice, choice: Option<bool>) -> Result<(), String> {
+        match what {
+            Choice::Thread(id) => {
+                let page = match self.shown.threads.peek().get(&id) {
+                    Some(Lookup::Found(page)) => Some(page.attachments().cloned().collect()),
+                    _ => None,
+                };
+                self.work_on(board, what, &ThreadBox(id), page, choice)
+                    .await
+            }
+            Choice::Member(id) => {
+                self.work_on(board, what, &ProfileBox(id), Some(vec![]), choice)
+                    .await
+            }
+        }
+    }
+
+    /// `files` is `None` if the page is not there.
+    async fn work_on(
+        self,
+        board: &Board,
+        what: Choice,
+        place: &impl Chosen,
+        files: Option<Vec<Attachment>>,
+        choice: Option<bool>,
+    ) -> Result<(), String> {
         let (keeper, mut node) = (keeper().await?, connect().await?);
         let mut ended = None;
         if choice == Some(false) {
-            keeper.let_go_of_thread(&mut node, board, thread).await?;
+            keeper.let_go_of_chosen(&mut node, board, place).await?;
         } else {
-            let page = match self.shown.threads.peek().get(&thread) {
-                Some(Lookup::Found(page)) => page.clone(),
-                _ => return Err("the thread is not there now".into()),
-            };
+            let files = files.ok_or("the page is not there now")?;
             let load = async |path: String, limit| fetch_up_to(&path, limit).await;
             let say = |progress| {
-                let stop = self.waits(thread) == Some(false);
+                let stop = self.waits(what) == Some(false);
                 if !stop {
-                    self.set(thread, State::Kept(progress));
+                    self.set(what, State::Kept(progress));
                 }
                 !stop
             };
             let begin = choice == Some(true);
             ended = keeper
-                .keep_thread(&mut node, board, thread, &page, begin, &load, say)
+                .keep_chosen(&mut node, board, place, &files, begin, &load, say)
                 .await?;
         }
-        if ended.is_none() && self.waits(thread).is_none() {
-            self.set(thread, State::No);
+        if ended.is_none() && self.waits(what).is_none() {
+            self.set(what, State::No);
         }
         Ok(())
     }
 
     /// What was done before it failed stays, so the next time does the rest.
-    async fn failed(self, board: &Board, thread: Id, last: Todo, why: String) {
-        log("a thread is not kept as it should be", &why);
-        if self.waits(thread).is_some() {
+    async fn failed(self, board: &Board, what: Choice, last: Todo, why: String) {
+        log("something is not kept as it should be", &why);
+        if self.waits(what).is_some() {
             return;
         }
         if last.tries < TRIES {
             let (board, tries) = (board.clone(), last.tries + 1);
             spawn_forever(async move {
                 TimeoutFuture::new(10_000).await;
-                self.ask(board, thread, tries);
+                self.ask(board, what, tries);
             });
         } else if let Some(choice) = last.choice {
-            self.set(thread, State::Wrong(!choice, why));
+            self.set(what, State::Wrong(!choice, why));
         }
     }
 
-    fn click(self, board: Board, thread: Id) {
-        let keep = !self.states.peek().get(&thread).is_some_and(State::is_kept);
+    fn click(self, board: Board, what: Choice) {
+        let keep = !self.states.peek().get(&what).is_some_and(State::is_kept);
         self.set(
-            thread,
+            what,
             if keep {
                 State::Starting
             } else {
                 State::LettingGo
             },
         );
-        self.ask(board, thread, 0);
+        self.ask(board, what, 0);
     }
 }
 
-/// The button of a thread.
+/// The button of a thread or a member.
 #[component]
-pub fn Keep(board: Board, thread: Id, files: Vec<Attachment>) -> Element {
+pub fn Keep(board: Board, what: Choice, files: Vec<Attachment>) -> Element {
     let keeping = use_context::<Keeping>();
-    use_effect(use_reactive((&thread, &files), {
+    use_effect(use_reactive((&what, &files), {
         let board = board.clone();
-        move |(thread, _)| keeping.ask(board.clone(), thread, 0)
+        move |(what, _)| keeping.ask(board.clone(), what, 0)
     }));
-    let state = keeping.states.read().get(&thread).cloned();
+    let state = keeping.states.read().get(&what).cloned();
     let Some(state) = state else {
         return rsx! {};
     };
@@ -214,10 +260,10 @@ pub fn Keep(board: Board, thread: Id, files: Vec<Attachment>) -> Element {
                 span { role: "status", "{say}" }
             }
             button {
-                title: WHAT,
+                title: what.explained(),
                 "aria-pressed": kept,
                 disabled: matches!(state, State::Starting | State::LettingGo),
-                onclick: move |_| keeping.click(board.clone(), thread),
+                onclick: move |_| keeping.click(board.clone(), what),
                 if kept { "Kept" } else { "Keep" }
             }
         }

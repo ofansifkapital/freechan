@@ -23,7 +23,7 @@
     --pink: #eeb8cc;
     --quote: #88aa77;
   }
-  header img { filter: invert(1); }
+  header img, footer img { filter: invert(1); }
 }
 * { box-sizing: border-box; margin: 0; }
 body { font: 15px/1.45 sans-serif; color: var(--text); background: var(--page); overflow-wrap: anywhere; }
@@ -33,7 +33,9 @@ button { font: inherit; color: var(--pink); background: none; border: 0; padding
 a:hover { text-decoration: underline; }
 a.plain { color: inherit; }
 header { display: flex; justify-content: space-between; align-items: center; padding: 8px; }
-header img { height: 40px; display: block; }
+header img, footer img { height: 40px; }
+header img { display: block; }
+footer img { margin-top: 12px; }
 header [role="status"] { position: fixed; bottom: 8px; right: 8px; padding: 4px 8px; border-radius: 4px; background: var(--text); color: var(--page); }
 .newer { position: fixed; bottom: 8px; left: 8px; right: 8px; margin: auto; width: fit-content; display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 8px 12px; border-radius: 4px; background: var(--card); box-shadow: 0 0 8px var(--grey); }
 .top, .login, .buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px 16px; }
@@ -52,6 +54,8 @@ article { display: flow-root; margin-bottom: 20px; }
 .excerpt, .meta, .reply, .note { color: var(--grey); font-size: 13.5px; }
 .note { margin: 14px 0; }
 .meta .tags { margin-left: 8px; }
+div.meta { margin-bottom: 40px; }
+div.meta nav { display: inline; }
 .keep { float: right; }
 .keep button { margin-left: 8px; }
 .keep button[aria-pressed="true"] { color: var(--good); }

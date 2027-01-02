@@ -61,6 +61,28 @@ test("a click keeps a thread with its files, new ones follow, and another click 
   await expect(button(app, "Keep")).toBeVisible();
 });
 
+test("a click keeps the posts of a member, without their threads, and another click lets go", async ({ page, app }) => {
+  const before = kept().length;
+  await app.locator(`h2 a[href="${links[6]}"]`).click();
+  await app.locator("article.post").first().locator(".by").click();
+  // Looking at the page does not keep it.
+  await expect(button(app, "Keep")).toBeVisible();
+  await expect(button(app, "Keep")).toHaveAttribute("title", /keeps this page, .* not the whole posts or their files\. Other nodes/);
+  expect(kept().length).toBe(before);
+  await button(app, "Keep").click();
+  await expect(button(app, "Kept")).toBeVisible();
+  await settled(before + 1);
+  await app.getByRole("link", { name: "replies" }).click();
+  await expect(button(app, "Kept")).toBeVisible();
+  await page.reload();
+  await expect(button(app, "Kept")).toHaveAttribute("aria-pressed", "true");
+  await button(app, "Kept").click();
+  await expect(button(app, "Keep")).toBeEnabled();
+  await settled(before);
+  await page.reload();
+  await expect(button(app, "Keep")).toBeVisible();
+});
+
 test("it does not keep files that are not what their posts say", async ({ page }) => {
   const before = kept().length;
   // Its picture is another one, but the preview is good. The next has only a link to a forbidden video. The

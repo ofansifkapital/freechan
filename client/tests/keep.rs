@@ -5,8 +5,9 @@ mod node;
 use freechan_client::*;
 use freechan_common::v2::*;
 use freechan_index::IndexState;
+use freechan_profile::ProfileState;
 use freechan_thread_shard::ThreadShardState;
-use freechan_tools::{hide, tag_list, testing::*};
+use freechan_tools::{ban, hide, tag_list, testing::*};
 use freenet_stdlib::prelude::ContractInstanceId;
 use node::*;
 use std::collections::{BTreeSet, HashMap};
@@ -63,6 +64,10 @@ fn page(first: &PostV2, replies: &[&PostV2]) -> (ThreadShardState, ThreadPage) {
 fn shown(thread: &ThreadShardState) -> ThreadPage {
     let id = thread.op.as_ref().unwrap().post_id();
     thread_page(id, thread, &Weights::default()).unwrap()
+}
+
+fn files(page: &ThreadPage) -> Vec<Attachment> {
+    page.attachments().cloned().collect()
 }
 
 impl Place {
@@ -128,16 +133,24 @@ impl Place {
         page: &ThreadPage,
         begin: bool,
     ) -> Result<Option<Progress>, String> {
-        let (mut node, thread) = (self.connect().await, page.posts[0].at.thread_id);
+        let (mut node, thread) = (self.connect().await, ThreadBox(page.posts[0].at.thread_id));
         let load = async |path, limit| self.load(path, limit).await;
         keeper()
-            .keep_thread(&mut node, board, thread, page, begin, &load, |_| true)
+            .keep_chosen(
+                &mut node,
+                board,
+                &thread,
+                &files(page),
+                begin,
+                &load,
+                |_| true,
+            )
             .await
     }
 
     async fn is_kept(&self, board: &Board, thread: Id) -> Result<bool, String> {
         keeper()
-            .is_kept(&mut self.connect().await, board, thread)
+            .is_kept(&mut self.connect().await, board, &ThreadBox(thread))
             .await
     }
 
@@ -145,7 +158,9 @@ impl Place {
     async fn let_go(&self, board: &Board, thread: Id) {
         for _ in 0..20 {
             let mut node = self.connect().await;
-            let ended = keeper().let_go_of_thread(&mut node, board, thread).await;
+            let ended = keeper()
+                .let_go_of_chosen(&mut node, board, &ThreadBox(thread))
+                .await;
             if ended.is_ok() {
                 return;
             }
@@ -535,7 +550,8 @@ async fn files_that_do_not_exist_do_not_hold_up_the_others() {
     let mut node = at.connect().await;
     let keeper = keeper();
     let say = |progress: Progress| progress.kept == 0;
-    let ended = keeper.keep_thread(&mut node, &board, first.post_id(), &shown, true, &load, say);
+    let (place, files) = (ThreadBox(first.post_id()), files(&shown));
+    let ended = keeper.keep_chosen(&mut node, &board, &place, &files, true, &load, say);
     let ended = tokio::time::timeout(std::time::Duration::from_secs(20), ended).await;
     assert_eq!(ended, Ok(Ok(None)));
     assert!(at.kept().contains(&good.address));
@@ -631,7 +647,15 @@ async fn it_stops_when_another_tab_lets_go() {
     };
     let mut node = at.connect().await;
     let ended = keeper()
-        .keep_thread(&mut node, &board, id, &shown, true, &load, |_| true)
+        .keep_chosen(
+            &mut node,
+            &board,
+            &ThreadBox(id),
+            &files(&shown),
+            true,
+            &load,
+            |_| true,
+        )
         .await;
     assert_eq!(ended, Ok(None));
     assert!(at.is_clean());
@@ -699,7 +723,15 @@ async fn it_stops_when_it_is_told_to() {
     let load = async |path, limit| at.load(path, limit).await;
     let say = |progress: Progress| progress.kept < 4;
     let ended = keeper()
-        .keep_thread(&mut node, &board, id, &shown, true, &load, say)
+        .keep_chosen(
+            &mut node,
+            &board,
+            &ThreadBox(id),
+            &files(&shown),
+            true,
+            &load,
+            say,
+        )
         .await;
     assert_eq!(ended, Ok(None));
     assert_eq!(at.kept().len(), 9);
@@ -789,7 +821,9 @@ async fn it_lets_go_of_a_thread_whose_box_is_gone() {
     let mut last = Ok(());
     for _ in 0..4 {
         let mut node = at.connect().await;
-        last = keeper().let_go_of_thread(&mut node, &board, id).await;
+        last = keeper()
+            .let_go_of_chosen(&mut node, &board, &ThreadBox(id))
+            .await;
     }
     assert_eq!(last, Ok(()));
     assert_eq!(at.is_kept(&board, id).await, Ok(false));
@@ -810,7 +844,9 @@ async fn letting_go_that_is_interrupted_is_finished_and_not_undone() {
             (known.requests, known.breaks_at) = (0, Some(n));
         }
         let mut node = at.connect().await;
-        let ended = keeper().let_go_of_thread(&mut node, &board, id).await;
+        let ended = keeper()
+            .let_go_of_chosen(&mut node, &board, &ThreadBox(id))
+            .await;
         assert!(ended.is_err());
         at.delegates.lock().unwrap().breaks_at = None;
         if at.visit(&board, &shown).await != Ok(None) || !at.is_noteless() {
@@ -921,7 +957,15 @@ async fn a_slow_visit_brings_nothing_back_that_no_note_knows() {
         let ended = Mutex::new(None);
         let visit = async {
             let said = keeper()
-                .keep_thread(&mut node, &board, id, &shown, false, &load, |_| true)
+                .keep_chosen(
+                    &mut node,
+                    &board,
+                    &ThreadBox(id),
+                    &files(&shown),
+                    false,
+                    &load,
+                    |_| true,
+                )
                 .await;
             *ended.lock().unwrap() = Some(said);
             reached.notify_one();
@@ -963,7 +1007,9 @@ async fn letting_go_of_two_notes_that_is_interrupted_is_not_undone() {
             (known.requests, known.breaks_at) = (0, Some(n));
         }
         let mut node = at.connect().await;
-        let ended = keeper().let_go_of_thread(&mut node, &new, id).await;
+        let ended = keeper()
+            .let_go_of_chosen(&mut node, &new, &ThreadBox(id))
+            .await;
         at.delegates.lock().unwrap().breaks_at = None;
         if ended.is_ok() {
             break;
@@ -989,10 +1035,10 @@ async fn letting_go_of_two_notes_works_the_first_time() {
     at.publish(&new, "2", &part).await;
     assert_eq!(at.keep(&new, &shown).await, done(6, 0, 6));
     let first = keeper()
-        .let_go_of_thread(&mut at.connect().await, &new, id)
+        .let_go_of_chosen(&mut at.connect().await, &new, &ThreadBox(id))
         .await;
     let second = keeper()
-        .let_go_of_thread(&mut at.connect().await, &new, id)
+        .let_go_of_chosen(&mut at.connect().await, &new, &ThreadBox(id))
         .await;
     assert_eq!((first, second), (Ok(()), Ok(())));
 }
@@ -1017,4 +1063,77 @@ async fn a_damaged_note_does_not_stop_the_keeping_for_good() {
     assert!(at.visit(&board, &shown).await.is_err());
     assert_eq!(at.visit(&board, &shown).await, done(6, 0, 6));
     assert_eq!(at.is_kept(&board, id).await, Ok(true));
+}
+
+#[tokio::test]
+async fn the_box_of_a_member_is_kept_without_the_threads_in_it_and_let_go_of() {
+    let at = Place::new().await;
+    let [old, new] = [
+        old_board_with_profiles(),
+        board_after(&old_board_with_profiles()),
+    ];
+    let place = ProfileBox(member(1).id());
+    let address = |board: &Board| Id::new(**freechan_client::Place::address(&place, board).id());
+    let thread = first_post(&member(1), "first", DATE, &["books"]).note();
+    let held = ProfileState::from_change(DeltaPayload::Note(thread)).unwrap();
+    let node = &mut at.connect().await;
+    deliver(node, &old, &code2, &place, &held).await.unwrap();
+    let load = async |_, _| panic!("it has no files");
+    let keep = async |board: &Board, begin| {
+        let mut node = at.connect().await;
+        keeper()
+            .keep_chosen(&mut node, board, &place, &[], begin, &load, |_| true)
+            .await
+    };
+    let is_kept = async |board: &Board| {
+        let mut node = at.connect().await;
+        keeper().is_kept(&mut node, board, &place).await.unwrap()
+    };
+    // Nobody keeps it without a click.
+    assert_eq!(keep(&old, false).await, Ok(None));
+    assert!(!is_kept(&old).await);
+    assert_eq!(keep(&old, true).await, done(0, 0, 0));
+    assert!(is_kept(&old).await);
+    assert_eq!(at.kept(), [address(&old)].into());
+
+    // After a move, the older box goes once the new one has all of it, with a ban from since then.
+    let front = IndexState {
+        tags: Some(tag_list(&admin(), 1, &["books"])),
+        moderation: Moderation::from_ban(ban(&admin(), member(9).id(), 1, "spam")),
+        ..Default::default()
+    };
+    let code3 = async |p| Ok(code_of(p, "3"));
+    deliver(node, &new, &code3, &List::Front, &front)
+        .await
+        .unwrap();
+    let boxes = gather(node, &new, [place]).await.unwrap().remove(0);
+    let (_, missing) = boxes.with_front(&new, &front).unwrap();
+    deliver(node, &new, &code3, &place, &missing.unwrap())
+        .await
+        .unwrap();
+    assert!(is_kept(&new).await);
+    assert_eq!(keep(&new, false).await, done(0, 0, 0));
+    assert_eq!(at.kept(), [address(&new)].into());
+
+    keeper()
+        .let_go_of_chosen(&mut at.connect().await, &new, &place)
+        .await
+        .unwrap();
+    assert!(!is_kept(&new).await);
+    assert_eq!(at.kept(), [].into());
+}
+
+fn old_board_with_profiles() -> Board {
+    Board {
+        contracts: contracts("2"),
+        ..board()
+    }
+}
+
+fn board_after(old: &Board) -> Board {
+    Board {
+        contracts: contracts("3"),
+        earlier: vec![old.contracts.clone()],
+        ..board()
+    }
 }

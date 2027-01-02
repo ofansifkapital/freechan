@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { button, expect, folder, links, login, test } from "./board";
+import { button, expect, folder, links, login, logo, test } from "./board";
 
 test("the page recovers by itself when the node restarts", async ({ page, app }) => {
   await login(app);
@@ -13,7 +13,7 @@ test("the page recovers by itself when the node restarts", async ({ page, app })
   await expect(app.getByRole("status")).toHaveCount(0);
   // It is still in the same thread, and can open another.
   await expect(app.locator("h1")).toHaveText(title);
-  await app.getByRole("link", { name: "front page" }).click();
+  await logo(app).click();
   await app.getByRole("link", { name: "Maps drawn by hand" }).first().click();
   await expect(app.locator("article.post").nth(1)).toBeVisible();
   // The key is still there.

@@ -2,7 +2,7 @@
 # Builds what goes to other computers. The same source gives the same files in any folder and
 # under any account, and they do not name either.
 #
-#   build.sh contracts <folder>    the contracts: index, thread, reputation and page, as .wasm
+#   build.sh contracts <folder>    the contracts: index, thread, reputation, profile and page, as .wasm
 #   build.sh page <board>          the webUI of the board in this folder, as page.tar.xz there
 #   build.sh delegates <folder>    the delegates, as .wasm
 #   build.sh tools <folder>        freechan-admin, and in raspberry-pi the one for a Raspberry Pi
@@ -23,8 +23,8 @@ case "${command}" in
 contracts)
     cargo build -q --release --target ${wasm} \
         -p freechan-index -p freechan-thread-shard -p freechan-reputation \
-        -p freechan-page
-    for name in index:index thread_shard:thread reputation:reputation page:page; do
+        -p freechan-profile -p freechan-page
+    for name in index:index thread_shard:thread reputation:reputation profile:profile page:page; do
         cp "${built}/${wasm}/release/freechan_${name%:*}.wasm" "${folder}/${name#*:}.wasm"
     done ;;
 delegates)
@@ -33,6 +33,9 @@ delegates)
         cp "${built}/${wasm}/release/${name}_delegate.wasm" "${folder}/${name}-delegate.wasm"
     done ;;
 page)
+    grep -q '"profile":' "${folder}/board.json" || {
+        echo "this board has no profiles yet: first, freechan-admin move ${folder} contracts/built" >&2; exit 1
+    }
     # An old one must not stay when this fails.
     page="${folder}/page"; rm -rf "${page}" "${folder}/page.tar.xz"; mkdir -p "${page}/new"
     cargo build -q --profile webui --target ${wasm} -p freechan-webui
@@ -43,7 +46,7 @@ page)
     cp webui/style.css "${page}/new/"
     cp delegates/built/*.wasm "${page}/new/"
     # A client makes new boxes from these.
-    for name in index thread reputation; do cp "${folder}/contracts/${name}.wasm" "${page}/new/"; done
+    for name in index thread reputation profile; do cp "${folder}/contracts/${name}.wasm" "${page}/new/"; done
     # Browsers may keep these files for days, so each build has names of its own. Only for
     # index.html does Freenet tell them not to.
     build="$({

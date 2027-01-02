@@ -4,6 +4,7 @@
 #   test-board.sh start <folder> [threads]    new network, new keys, new board
 #   test-board.sh page <folder>               publish the webUI again, at the same address
 #   test-board.sh move <folder>               move the board to other contracts, with the same rules
+#   test-board.sh admin <folder> <command> <...>   freechan-admin, with what follows the folder
 #   test-board.sh restart <folder>            stop node B and start it again
 #   test-board.sh stop <folder>
 #
@@ -106,13 +107,14 @@ page) publish ;;
 move)
     # A section that says nothing makes another file of the same program.
     rm -rf "${folder}/moved"; mkdir "${folder}/moved"
-    for name in index thread reputation; do
+    for name in index thread reputation profile; do
         cp "${folder}/contracts/${name}.wasm" "${folder}/moved/"
         printf '\000\005\004next' >> "${folder}/moved/${name}.wasm"
     done
     agents
     admin move "${folder}/moved"
     publish ;;
+admin) shift 2; agents; admin "${@}" ;;
 restart)
     old="$(cat "${folder}/B.pid")"; kill "${old}"
     while kill -0 "${old}" 2>/dev/null; do sleep 0.1; done

@@ -1,5 +1,7 @@
 import type { FrameLocator, Page } from "@playwright/test";
-import { button, expect, field, inside, links, login, start, test, url } from "./board";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { boxOnly, button, expect, field, folder, inside, links, login, logo, start, test, url } from "./board";
 
 const pictures = "../../tools/pictures";
 const alert = (app: FrameLocator) => app.locator(".compose").getByRole("alert");
@@ -62,7 +64,7 @@ test("a reply arrives with its quote, name and picture, also on the other node",
   await other.locator("article.wanted img").hover();
   await expect(other.locator("img.hover")).not.toHaveClass(/loading/);
 
-  await app.getByRole("link", { name: "front page" }).click();
+  await logo(app).click();
   await expect(app.locator("article .reply", { hasText: text })).toContainText(/>>[0-9a-f]{8}\s/);
 });
 
@@ -115,7 +117,7 @@ test("a new thread is on the front page and on its tag pages", async ({ page, ap
   const other = await elsewhere(page);
   await expect(other.locator("h1")).toHaveText(title);
 
-  await app.getByRole("link", { name: "front page" }).click();
+  await logo(app).click();
   const row = app.locator("article", { hasText: title });
   await expect(row).toBeVisible();
   await expect(row.locator(".tags")).toHaveText("/ books / craft /");
@@ -125,6 +127,19 @@ test("a new thread is on the front page and on its tag pages", async ({ page, ap
     await expect(app.locator("h1")).toContainText(list);
     await expect(row).toBeVisible();
   }
+});
+
+test("the next visit of a member fills their box, without opening their page", async ({ page, app }) => {
+  await login(app);
+  await start(app, "For the album");
+  await button(app, "Send").click();
+  await expect(app.locator("article.wanted")).toBeVisible();
+  const own = app.locator("article.post").first().getByRole("link").filter({ has: app.locator(".by") });
+  const link = (await own.getAttribute("href"))!;
+  await logo(app).click();
+  await page.reload();
+  await expect(app.locator("article").first()).toBeVisible();
+  await expect(async () => expect(await boxOnly(page, link)).toContain("For the album")).toPass({ timeout: 30_000 });
 });
 
 test("a file that is not allowed is refused, with the reason", async ({ app }) => {
@@ -166,7 +181,7 @@ test("sending again after a failure does not make a second post", async ({ page,
   await page.unroute("**/index.wasm");
   await button(app, "Try again").click();
   await expect(app.locator("h1")).toHaveText(title);
-  await app.getByRole("link", { name: "front page" }).click();
+  await logo(app).click();
   await expect(app.locator("article", { hasText: title })).toHaveCount(1);
   await app.locator("main > nav").last().getByRole("link", { name: "empty" }).click();
   await expect(app.locator("article", { hasText: title })).toHaveCount(1);
@@ -207,4 +222,21 @@ test("a full thread says so, and has no form", async ({ page }) => {
   await expect(app.getByText("This thread is full: it has 500 posts.")).toBeVisible();
   await expect(app.locator(".compose")).toHaveCount(0);
   await expect(button(app, "reply")).toHaveCount(0);
+});
+
+test("the admin hides a post that only the page of its author still shows", async ({ page, app }) => {
+  await app.locator(`h2 a[href="${links[1]}"]`).click();
+  await app.locator("article.post").first().locator(".by").click();
+  await app.getByRole("link", { name: "replies" }).click();
+  await app.getByRole("navigation", { name: "Pages" }).getByRole("link").last().click();
+  const reply = app.locator(".reply", { hasText: "A forgotten reply." });
+  const link = (await reply.locator("a").first().getAttribute("href"))!;
+  const member = `#${page.url().split("#")[1]}`;
+  const hide = (...more: string[]) =>
+    promisify(execFile)("../../tools/test-board.sh", ["admin", folder, "hide", link, "a test", ...more]);
+  expect(await boxOnly(page, member)).toContain("A forgotten reply.");
+  await expect(hide()).rejects.toThrow("add the link of that page at the end");
+  await hide(url + member);
+  await expect(reply).toHaveCount(0);
+  await expect(async () => expect(await boxOnly(page, member)).not.toContain("A forgotten reply.")).toPass({ timeout: 30_000 });
 });

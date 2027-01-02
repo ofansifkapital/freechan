@@ -1319,6 +1319,7 @@ dependencies = [
  "freechan-common",
  "freechan-delegate",
  "freechan-index",
+ "freechan-profile",
  "freechan-reputation",
  "freechan-thread-shard",
  "freechan-tools",
@@ -1382,6 +1383,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "freechan-profile"
+version = "0.1.0"
+dependencies = [
+ "ed25519-dalek",
+ "freechan-client",
+ "freechan-common",
+ "freechan-tools",
+ "freenet-stdlib",
+ "serde",
+]
+
+[[package]]
 name = "freechan-reputation"
 version = "0.1.0"
 dependencies = [
@@ -1417,6 +1430,7 @@ dependencies = [
  "freechan-common",
  "freechan-index",
  "freechan-page",
+ "freechan-profile",
  "freechan-reputation",
  "freechan-thread-shard",
  "freenet-stdlib",

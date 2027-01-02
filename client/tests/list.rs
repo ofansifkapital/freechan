@@ -44,7 +44,10 @@ fn it_shows_the_two_newest_replies_and_counts_every_post() {
     let row = &page.threads[0];
     let shown: Vec<_> = row.newest.iter().map(|l| (&l.text[..], l.posted)).collect();
     assert_eq!(shown, [("30", 30), ("40", 40)]);
-    assert_eq!((row.posts, row.posted, &row.title[..]), (4, 10, "title"));
+    assert_eq!(
+        (row.posts, row.posted, &row.title[..]),
+        (Some(4), 10, "title")
+    );
 }
 
 #[test]

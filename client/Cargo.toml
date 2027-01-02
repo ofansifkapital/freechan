@@ -12,6 +12,7 @@ skeletonkey-delegate = { path = "../delegates/skeletonkey-delegate", default-fea
 freechan-index = { path = "../contracts/freechan-index", default-features = false }
 freechan-thread-shard = { path = "../contracts/freechan-thread-shard", default-features = false }
 freechan-reputation = { path = "../contracts/freechan-reputation", default-features = false }
+freechan-profile = { path = "../contracts/freechan-profile", default-features = false }
 freenet-stdlib = { version = "0.12.4", features = ["net"] }
 ed25519-dalek.workspace = true
 argon2 = { version = "0.6", default-features = false, features = ["alloc"] }
