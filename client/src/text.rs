@@ -1,8 +1,8 @@
 //! The text of a post, taken apart into what a page shows. Only addresses that start with
 //! `http://` or `https://` become links, so a link can never run a program.
 
-use crate::route::starts_with;
-use freechan_common::v2::PostRef;
+use crate::route::{short, starts_with};
+use freechan_common::v2::{Head, PostRef};
 use std::ops::RangeInclusive;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -35,6 +35,19 @@ pub fn quoted(text: &str, known: &[PostRef]) -> Vec<PostRef> {
         }
     }
     quoted
+}
+
+/// The start of a post for a list, with the numbers that it quotes as short as on its own page.
+pub(crate) fn start(head: &Head) -> String {
+    let show = |piece| match piece {
+        Piece::Text(text) | Piece::Web(text) => text,
+        Piece::Post(_, post) => format!(">>{}", short(&post.post_id)),
+    };
+    let lines = read_text(&head.start, &head.post_refs).into_iter();
+    let lines: Vec<String> = lines
+        .map(|line| line.pieces.into_iter().map(show).collect())
+        .collect();
+    lines.join("\n")
 }
 
 /// The start of a text, on one line and safe to print. Without this, a post could give commands to

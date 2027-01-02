@@ -1,6 +1,6 @@
 //! What the page of a thread shows.
 
-use crate::{read_text, scores, Author, Id, Score, TextLine, Weights};
+use crate::{read_text, scores, text::start, Author, Id, Score, TextLine, Weights};
 use freechan_common::v2::{Attachment, PostRef, PostV2};
 use freechan_thread_shard::{ThreadShardState, MAX_POSTS};
 use std::{collections::BTreeMap, rc::Rc};
@@ -139,7 +139,7 @@ pub fn thread_page(
             },
             posted: post.body.timestamp,
             start: match body {
-                Body::Shown { .. } => post.body.head().start,
+                Body::Shown { .. } => start(&post.body.head()),
                 Body::Hidden(_) => String::new(),
             },
             body,

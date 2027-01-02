@@ -63,7 +63,7 @@ test("a reply arrives with its quote, name and picture, also on the other node",
   await expect(other.locator("img.hover")).not.toHaveClass(/loading/);
 
   await app.getByRole("link", { name: "front page" }).click();
-  await expect(app.locator("article .reply", { hasText: text })).toBeVisible();
+  await expect(app.locator("article .reply", { hasText: text })).toContainText(/>>[0-9a-f]{8}\s/);
 });
 
 test("a new thread is on the front page and on its tag pages", async ({ page, app }) => {
