@@ -35,6 +35,7 @@ pub fn board() -> Board {
         tag: "test".into(),
         admin: public(&admin()),
         issuers: vec![approved(&issuer())],
+        room: None,
         contracts: Contracts {
             index: code.clone(),
             thread: code.clone(),

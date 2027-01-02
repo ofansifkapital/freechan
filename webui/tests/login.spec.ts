@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { promisify } from "node:util";
 import type { Page } from "@playwright/test";
-import { back, box, button, expect, field, folder, inside, key, login, logout, second, start, test } from "./board";
+import { back, box, button, expect, field, folder, inside, key, login, logout, room, second, start, test, url } from "./board";
 
 const file = `${folder}/member.key`;
 // The whole lines between BEGIN and END, and the 32 secret bytes in them.
@@ -11,6 +11,8 @@ const inner = Buffer.from(/KEY-----\n([^-]*)-----END/.exec(key)![1], "base64");
 const at = inner.indexOf(Buffer.from([0, 0, 0, 64])) + 4;
 const secret = inner.subarray(at, at + 32);
 const secrets = [...lines, secret.toString("latin1"), secret.toString("hex"), secret.toString("base64")];
+/** The room on the node of the reader. */
+const here = room.replace("https://freenet.org/open#", `${new URL(url).origin}/v1/contract/web/`);
 const name = /^[a-z]+\.[0-9a-f]{6}$/;
 
 // All share the login of this node.
@@ -267,7 +269,7 @@ test("a new member makes a key here, and gets in with it and its certificate", a
   await button(app, "Take this name").click();
   await expect(app.getByRole("dialog")).toContainText(mine);
   // The page goes on only when the key is saved.
-  const line = app.getByLabel("Public key");
+  const line = app.getByLabel("Line to send");
   await expect(app.getByLabel("Secret key")).toBeVisible();
   await expect(line).toHaveCount(0);
   await expect(button(app, "I have saved it")).toBeDisabled();
@@ -280,9 +282,15 @@ test("a new member makes a key here, and gets in with it and its certificate", a
   await button(app, "I have saved it").click();
   // Now nobody can send the wrong one.
   await expect(app.getByLabel("Secret key")).toHaveCount(0);
-  await expect(app.getByRole("dialog")).toContainText("Send this line to the person who invited you.");
+  await expect(app.getByRole("dialog")).toContainText(`your name on this board, ${mine}.`);
+  const link = app.getByRole("dialog").getByRole("link", { name: "the room" });
+  const opening = page.context().waitForEvent("page");
+  await link.click();
+  const river = await opening;
+  await river.waitForURL(here);
+  await river.close();
   const open = await line.inputValue();
-  expect(open).toMatch(/^ssh-ed25519 AAAA\S+ [a-z]+\.[0-9a-f]{6}$/);
+  expect(open).toMatch(/^\/skellybot sign ssh-ed25519 AAAA\S+ [a-z]+\.[0-9a-f]{6}$/);
   expect(open.endsWith(` ${mine}`)).toBe(true);
   // Nothing of the secret left the page.
   const bytes = Buffer.from(/KEY-----\n([^-]*)-----END/.exec(secret)![1], "base64");
@@ -306,9 +314,10 @@ test("a new member makes a key here, and gets in with it and its certificate", a
   await app.getByLabel("File with your SkeletonKey").setInputFiles(await saved.path());
   await expect(box(app)).toHaveValue(secret);
   await bring("");
-  await expect(alert).toContainText(`If you have it, add it below your secret key. If not, send this line to the person who invited you: ${open}`);
+  await expect(alert).toContainText(`If you have it, add it below your secret key. If not, open the room and send this line there: ${open}`);
+  await expect(alert.getByRole("link", { name: "the room" })).toHaveAttribute("href", new URL(here).pathname + new URL(here).search);
   const programs = `${process.env.CARGO_TARGET_DIR ?? "../../target"}/x86_64-unknown-linux-gnu/debug`;
-  const { stdout: certificate } = await promisify(execFile)(`${programs}/freechan-admin`, ["certify", folder, open]);
+  const { stdout: certificate } = await promisify(execFile)(`${programs}/freechan-admin`, ["certify", folder, open.replace("/skellybot sign ", "")]);
   await bring(second.slice(second.indexOf("-----BEGIN SKELETONKEY")));
   await expect(alert).toContainText("belongs to another key");
   await bring(certificate.replace(/AAAA.{200}/, (part) => part.slice(0, -9) + "AAAAAAAAA"));

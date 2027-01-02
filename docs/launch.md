@@ -115,12 +115,15 @@ Nothing before step 7 reaches Freenet, so until then every mistake can be undone
    version 1.1.0 of the package. The lines for `rc.local` are not tried yet.)
 
    From now on, read the name of the agent in each window of Qubes. `certify` and `members` use `issuer`,
-   `page` uses `page`, `send` uses none, and everything else uses `admin`. Say no to a window that names
+   `page` uses `page`, `send` and `room` use none, and everything else uses `admin`. Say no to a window that names
    another key, or that you did not expect. Then nothing is signed, and nothing is sent.
-6. **Approve the issuer, and build the webUI**, in this order, because the webUI contains the approval:
+6. **Approve the issuer, and build the webUI**, in this order, because the webUI contains the approval. The command in the middle is
+   only for a board whose bot certifies keys in a room on River: "New ID" then leads to that room, and otherwise to you. The link is
+   in "Room details" there.
 
    ```
    freechan-admin approve ${board} ${board}/issuer.pub
+   freechan-admin room ${board} "https://freenet.org/open#raAq.../?room=DBrn..."
    tools/build.sh page ${board}
    ```
 
@@ -158,7 +161,7 @@ freechan-admin members ${board} 10                      whole SkeletonKeys, in $
 Qubes asks once for each member. `certify` is better, because then you never have their secret:
 
 1. In the webUI, the member clicks "New ID", takes a name, saves the secret key, and sends you one line:
-   `ssh-ed25519 AAAA... zhoosughzuul.c6de3d`
+   `ssh-ed25519 AAAA... zhoosughzuul.c6de3d`. If the board has a room, the line starts with `/skellybot sign`: leave that out.
 2. Put that line in quotes after `certify`. It prints a certificate in a frame, with the member's name. Compare
    the name with the one in the line, which anyone could have changed.
 3. Send them the whole certificate. They add it below their secret key, in the same file: together they are the SkeletonKey.
@@ -236,11 +239,12 @@ freechan-admin remove-tag ${board} <tag>
 freechan-admin hide       ${board} <link> "<reason>"     everyone can read the reason
 freechan-admin ban        ${board} <link> "<reason>"     the author of this post
 freechan-admin close      ${board} <link>
+freechan-admin room       ${board} "<public link>"       where a bot certifies keys. Without a link: nowhere
 freechan-admin page       ${board}                       after tools/build.sh page ${board}
 freechan-admin move       ${board} <contracts>           see "Moving to new contracts"
 ```
 
-Each shows what will happen and asks. After your `yes` it has the agent sign, keeps the result in
+Each but `room` shows what will happen and asks. After your `yes` it has the agent sign, keeps the result in
 `${board}/sent`, sends it to every box that needs it, and reads each again. If it says "NOT FINISHED", it also
 prints the command to send the same again. That is always safe: of two bans of the same key, it sends only
 the newer one.

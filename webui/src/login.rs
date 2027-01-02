@@ -4,12 +4,10 @@ use crate::{
     compose::{key_holder, Session},
     now,
     thread::By,
-    window,
+    window, Web,
 };
 use dioxus::{core::spawn_forever, prelude::*, web::WebEventExt};
-use freechan_client::{
-    name, new_key, public, public_text, secret_text, Author, Board, Id, Member, Signer,
-};
+use freechan_client::{name, new_key, public, secret_text, Author, Board, Id, Member, Signer};
 use std::future::Future;
 use wasm_bindgen::JsCast;
 
@@ -52,7 +50,7 @@ pub fn Login(board: Board) -> Element {
                 },
                 oncancel: move |_| open.set(None),
                 match what {
-                    Open::New => rsx! { New { done } },
+                    Open::New => rsx! { New { board, done } },
                     Open::Import => rsx! { Import { board, done } },
                     Open::Export => rsx! { Export { board, done } },
                     Open::LogOut => rsx! { LogOut { done } },
@@ -118,9 +116,20 @@ fn LogOut(done: EventHandler<()>) -> Element {
     }
 }
 
+const TOGETHER: &str = "Add it below your secret key, in the same file. Together they are your SkeletonKey. Then click \"Import ID\".";
+
+/// On the reader's own node. The public link would lead to a page on the web that asks where to open it.
+#[component]
+fn Room(link: String) -> Element {
+    let here = link.replacen("https://freenet.org/open#", "/v1/contract/web/", 1);
+    rsx! {
+        Web { address: here, "the room" }
+    }
+}
+
 /// Makes a key. freechan does not keep it: the member brings it back with the certificate.
 #[component]
-fn New(done: EventHandler<()>) -> Element {
+fn New(board: Board, done: EventHandler<()>) -> Element {
     let mut key = use_signal(new_key);
     let mut taken = use_signal(|| false);
     // The member took a copy, and then said that it is safe.
@@ -152,9 +161,21 @@ fn New(done: EventHandler<()>) -> Element {
                 button { disabled: !copied(), onclick: move |_| saved.set(true), "I have saved it" }
             }
         } else {
-            p { "Send this line to the person who invited you. It is not secret, but whoever sees it knows your name here." }
-            Text { label: "Public key", text: public_text(&id, &own).trim_end(), done }
-            p { "You get a certificate back. Add it below your secret key, in the same file. Together they are your SkeletonKey. Then click \"Import ID\"." }
+            if let Some(room) = &board.room {
+                p { "Now you need a certificate. You get it in our chat room on River, from a bot called skellybot." }
+                p {
+                    "1. Open "
+                    Room { link: room }
+                    ", and send the line below there. It is not secret, but everyone there can see that it belongs to your name on this board, {own}."
+                }
+                p { "2. If River asks for a display name, best keep the random one that it suggests." }
+                p { "3. The bot answers with a certificate. {TOGETHER}" }
+                Text { label: "Line to send", text: board.request(&id), done }
+            } else {
+                p { "Now you need a certificate. Send this line to the admin of this board. It is not secret, but whoever sees it knows your name here." }
+                Text { label: "Line to send", text: board.request(&id), done }
+                p { "You get a certificate back. {TOGETHER}" }
+            }
         }
     }
 }
@@ -172,6 +193,7 @@ fn Import(board: Board, done: EventHandler<()>) -> Element {
     let waits = use_signal(|| false);
     let mut text = use_signal(String::new);
     let mut wrong = use_signal(|| None::<String>);
+    let room = board.room.clone().unwrap_or_default();
     let import = move |_| {
         let (board, text) = (board.clone(), text());
         finish(waits, wrong, done, async move {
@@ -209,7 +231,16 @@ fn Import(board: Board, done: EventHandler<()>) -> Element {
             },
         }
         if let Some(wrong) = &*wrong.read() {
-            p { role: "alert", "{wrong}" }
+            p { role: "alert",
+                match wrong.split_once(&room) {
+                    Some((before, after)) if !room.is_empty() => rsx! {
+                        "{before}"
+                        Room { link: room }
+                        "{after}"
+                    },
+                    _ => rsx! { "{wrong}" },
+                }
+            }
         }
         p { class: "buttons",
             button { disabled: waits(), onclick: move |_| done.call(()), "Cancel" }

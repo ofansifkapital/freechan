@@ -24,8 +24,9 @@ talks to a running Freenet and signs with a member's key.
 - **Readers** need no key. They read on Freenet, or on an ordinary website that shows the
   same posts and cannot be used to post. If the website is blocked, the board carries on.
 - **Members** have a key, called a SkeletonKey, and with it they post and vote. Anyone who
-  pays for a key in Monero gets one. During the trial, the admin hands keys to friends.
-  To post or vote, a member needs Freenet running, normally on their own computer.
+  pays for a key in Monero gets one. During the trial keys are free, and a bot in our chat
+  room on River gives them out. To post or vote, a member needs Freenet running, normally
+  on their own computer.
 - **The admin** runs the board: chooses the tags, hides posts and bans keys. A ban is
   permanent, and removes everything the member wrote, except the first posts of threads
   they started. The admin can stop giving out keys, or raise the price.

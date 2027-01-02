@@ -276,6 +276,14 @@ fn an_issuer_admits_members_and_keeps_the_list_of_them() {
     assert!(again.unwrap_err().contains("approved already"));
     assert_eq!(text("b/board.json"), board);
 
+    let link = "https://freenet.org/open#raAq/?room=DBrn";
+    vault.admin(&["room", "b", link]).unwrap();
+    assert!(text("b/board.json").contains(link));
+    assert!(vault.admin(&["room", "b", "DBrn"]).is_err());
+    assert!(text("b/board.json").contains(link));
+    vault.admin(&["room", "b"]).unwrap();
+    assert_eq!(text("b/board.json"), board);
+
     for name in ["admin.pub", "issuer.pub", "page.pub"] {
         assert!(certify(&text(name))
             .unwrap_err()

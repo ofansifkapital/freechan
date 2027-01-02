@@ -99,6 +99,7 @@ start)
     echo 0 > "${folder}/keys/page.number"
     admin start 127.0.0.1:7571 "${folder}/keys" "${folder}/built" freechan "a motto for tests" test
     admin approve "${folder}/issuer.pub"
+    admin room "https://freenet.org/open#River/?room=Room"
     "${programs}/test-board" "${folder}" "${threads}"
     publish ;;
 page) publish ;;

@@ -29,6 +29,7 @@ const USAGE: &str = "usage:
       contracts. page.number is a text file with the number that was found for the address of the
       webUI, or 0 if any address will do
   freechan-admin approve <folder> <issuer.pub>        lets an issuer admit members
+  freechan-admin room <folder> [<public link>]        where a bot certifies keys, or without a link nowhere
   freechan-admin certify <folder> <public key>        admits a member, and prints the certificate
   freechan-admin members <folder> <number>            makes whole SkeletonKeys, to hand out
   freechan-admin tags <folder> <tag>...               adds tags to those that the board has
@@ -738,6 +739,14 @@ fn moved(board: &Board, new: Contracts) -> Result<Board, String> {
     })
 }
 
+/// Not an invitation, which is a secret.
+fn is_room(link: &str) -> bool {
+    let after = link.strip_prefix("https://freenet.org/open#");
+    let parts = after.and_then(|after| after.split_once("/?room="));
+    let word = |text: &str| !text.is_empty() && text.chars().all(|c| c.is_ascii_alphanumeric());
+    parts.is_some_and(|(river, room)| word(river) && word(room))
+}
+
 fn start(args: [&str; 7]) -> Result<(), String> {
     let [folder, node, keys, contracts, name, motto, tag] = args;
     let path = PathBuf::from(folder);
@@ -769,6 +778,7 @@ fn start(args: [&str; 7]) -> Result<(), String> {
             tag: tag.into(),
             admin: public[0],
             issuers: vec![],
+            room: None,
             contracts,
             earlier: vec![],
         },
@@ -831,6 +841,25 @@ async fn run() -> Result<(), String> {
             folder.save()?;
             println!("approved. Members of this issuer can log in with the next webUI:");
             println!("  tools/build.sh page, and then freechan-admin page");
+            Ok(())
+        }
+        ["room", folder, ref link @ ..] if link.len() < 2 => {
+            let mut folder = Folder::open(folder)?;
+            if link.iter().any(|link| !is_room(link)) {
+                return Err(
+                    "this is not the public link of a room. River shows it in \"Room details\", \
+                    and it is like https://freenet.org/open#raAq.../?room=DBrn..."
+                        .into(),
+                );
+            }
+            folder.board.room = link.first().map(|link| link.to_string());
+            folder.save()?;
+            match &folder.board.room {
+                Some(room) => println!(
+                    "saved {room}\nwith the next webUI, \"New ID\" opens this room on the reader's own node"
+                ),
+                None => println!("with the next webUI, \"New ID\" leads to the admin"),
+            }
             Ok(())
         }
         ["certify", folder, key] => {
@@ -1085,6 +1114,7 @@ mod tests {
         };
         let first = Board {
             contracts: named("one"),
+            room: Some("a room".into()),
             ..board()
         };
         assert!(moved(&first, named("one")).is_err());
@@ -1092,9 +1122,29 @@ mod tests {
         assert_eq!(third.contracts, named("three"));
         assert_eq!(third.earlier, [named("two"), named("one")]);
         assert_eq!((&third.admin, &third.tag), (&first.admin, &first.tag));
+        assert_eq!(third.room, first.room);
         let back = moved(&third, named("one")).unwrap();
         assert_eq!(back.contracts, named("one"));
         assert_eq!(back.earlier, [named("three"), named("two")]);
+    }
+
+    #[test]
+    fn only_a_public_link_of_a_room_is_taken() {
+        let link = "https://freenet.org/open#raAq/?room=DBrn";
+        assert!(is_room(link));
+        for wrong in [
+            "",
+            "DBrn",
+            "https://freenet.org/open#raAq/",
+            "https://freenet.org/open#raAq/?room=",
+            // This one is a secret, and lets in only one.
+            "https://freenet.org/open#raAq/?invitation=DBrn",
+            "https://freenet.org/open#raAq/?room=DBrn&invitation=DBrn",
+            "https://example.org/open#raAq/?room=DBrn",
+            "javascript:alert(1)//?room=DBrn",
+        ] {
+            assert!(!is_room(wrong), "{wrong}");
+        }
     }
 
     fn folder_on_disk(name: &str) -> Folder {
